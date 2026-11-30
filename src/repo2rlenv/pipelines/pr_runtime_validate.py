@@ -34,7 +34,6 @@ import hashlib
 import logging
 import re
 import shlex
-import shutil
 import subprocess
 import tempfile
 import time
@@ -42,7 +41,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo2rlenv.bootstrap.docker import DockerSandbox
+from repo2rlenv.bootstrap.docker import DockerError, DockerSandbox
 from repo2rlenv.log_parsers import parse_logs
 from repo2rlenv.pipelines._eval_script import upload
 from repo2rlenv.pipelines._grading_time import GradingTime, fit_runs, measure
@@ -170,12 +169,10 @@ class _StageHost:
             self.image = f"r2e-validate/{uuid.uuid4().hex[:12]}:stage"
             self.sandbox.commit(self.image, message="repo2rlenv validation snapshot")
         self._release()
-        marker = Path(tempfile.mkdtemp(prefix="r2e-stage-"))
-        (marker / ".keep").write_text("")
-        try:
+        with tempfile.TemporaryDirectory(prefix="r2e-stage-") as directory:
+            marker = Path(directory)
+            (marker / ".keep").write_text("")
             self.current = DockerSandbox.start(self.image, marker, platform=self.sandbox.platform)
-        finally:
-            shutil.rmtree(marker, ignore_errors=True)
         return self.current
 
     def reader(self) -> DockerSandbox:
@@ -184,27 +181,31 @@ class _StageHost:
 
     def _release(self) -> None:
         if self.current is not None:
-            # SIGKILL first: `sleep infinity` as PID 1 ignores SIGTERM, and removal
-            # would otherwise wait out Docker's stop grace period on every stage.
-            subprocess.run(
-                ["docker", "kill", self.current.container_id],
-                capture_output=True,
-                timeout=60,
-                check=False,
-            )
+            # cleanup uses `docker rm -f`, which already sends SIGKILL.
             self.current.cleanup()
             self.current = None
 
     def close(self) -> None:
-        self._release()
+        # Do not hide a candidate error or skip image removal if the daemon fails.
+        try:
+            self._release()
+        except (OSError, subprocess.SubprocessError, DockerError) as exc:
+            logger.warning("Could not remove validation stage container: %s", exc)
         if self.image is not None:
-            subprocess.run(
-                ["docker", "image", "rm", "-f", self.image],
-                capture_output=True,
-                timeout=60,
-                check=False,
-            )
-            self.image = None
+            try:
+                result = subprocess.run(
+                    ["docker", "image", "rm", "-f", self.image],
+                    capture_output=True,
+                    timeout=60,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                logger.warning("Could not remove validation snapshot %s: %s", self.image, exc)
+            else:
+                if result.returncode:
+                    logger.warning("Could not remove validation snapshot %s", self.image)
+                else:
+                    self.image = None
 
 
 def _status(found: re.Match | None) -> str:
@@ -540,9 +541,9 @@ def validate_pr(
             status="failed",
             reason="no system python3 for the grader launcher in the bootstrap image",
         )
+    host = _StageHost(sandbox, fresh=fresh_stages)
     try:
         clock = _Stopwatch()
-        host = _StageHost(sandbox, fresh=fresh_stages)
 
         def read_base(path: str) -> str | None:
             shown = sandbox.exec(

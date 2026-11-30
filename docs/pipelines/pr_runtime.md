@@ -124,6 +124,21 @@ replace the validation container. This does **not** provide a new dependency ima
 or container for every PR. Revision-aware dependencies and stronger per-candidate
 isolation remain tracked in [#253](https://github.com/huggingface/Repo2RLEnv/issues/253).
 
+### Fresh validation stages
+
+Use `--pipeline-opt fresh_validation_stages=true` to snapshot the prepared
+validation container once per candidate and run pre-fix, post-fix, stability
+reruns and mutant checks in separate containers. Stage-written files and running
+processes do not carry into the next stage. Containers and the temporary snapshot
+are removed when validation finishes, including on early rejection or failure;
+cleanup failures are logged without hiding the original error.
+
+The default remains `false`. This adds snapshot/startup overhead and inherits the
+prepared container's installed dependencies. It does not reinstall them at the
+historical base revision, change validation networking, or isolate an existing
+mounted volume (Docker snapshots exclude volume contents). Use images whose source
+and dependencies live in the container filesystem. Published tasks are unchanged.
+
 ## Options
 
 Pass each option with `--pipeline-opt key=value`.
@@ -136,6 +151,7 @@ Pass each option with `--pipeline-opt key=value`.
 | `require_fail_to_pass` | `true` | Skip PRs with fewer than `min_fail_to_pass` F2P tests after validation |
 | `min_fail_to_pass` | `1` | Minimum number of F2P tests |
 | `validation_timeout_sec` | `600` | Whole-stage deadline; the test launcher reserves part of it for setup and cleanup |
+| `fresh_validation_stages` | `false` | Run each validation stage in a new container from one prepared snapshot per candidate |
 | `skip_validation` | `false` | Emit candidates without running tests. Tasks then have no F2P/P2P lists, a pass/fail exit-code reward and, with nothing measured, a 300 s per-run limit. For debugging |
 | `require_new_test_funcs` | `true` | Require the test patch to add at least one test function or class |
 | `skip_ci_only` | `true` | Skip PRs whose source changes are all under `.github/` |
