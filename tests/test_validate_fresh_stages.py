@@ -19,7 +19,7 @@ class _Sandbox:
         self.committed.append(tag)
         return tag
 
-    def cleanup(self):
+    def cleanup(self, *, strict=False):
         self.cleaned = True
 
 
@@ -72,7 +72,8 @@ def test_cleanup_attempts_image_removal_even_if_container_cleanup_fails(monkeypa
     host.current = _Sandbox("stage")
     calls = []
 
-    def broken_cleanup():
+    def broken_cleanup(*, strict):
+        assert strict
         raise OSError("daemon unavailable")
 
     monkeypatch.setattr(host.current, "cleanup", broken_cleanup)
@@ -131,3 +132,34 @@ def test_start_failure_removes_temporary_directory_and_snapshot(monkeypatch):
     assert len(removals) == 1 and removals[0][:4] == ["docker", "image", "rm", "-f"]
     host.close()
     assert len(removals) == 1
+
+
+@pytest.mark.parametrize("exit_code", [1, 124])
+def test_failed_container_removal_blocks_next_stage_and_can_be_retried(
+    monkeypatch, caplog, exit_code
+):
+    from repo2rlenv.bootstrap import docker
+
+    current = docker.DockerSandbox("stage", "/workspace", "linux/amd64")
+    host = validate._StageHost(_Sandbox("anchor"), fresh=True)
+    host.current = current
+    host.image = "r2e-validate/test:stage"
+    monkeypatch.setattr(
+        docker,
+        "_run",
+        lambda *a, **k: docker.ExecResult(exit_code, "", "removal failed", 0),
+    )
+    monkeypatch.setattr(
+        validate.subprocess,
+        "run",
+        lambda args, **kwargs: subprocess.CompletedProcess(args, 0),
+    )
+    with pytest.raises(docker.DockerError, match="removal failed"):
+        host.stage()
+    assert host.current is current and current._alive
+    host.close()
+    assert "Could not remove validation stage container" in caplog.text
+    assert host.current is current
+    monkeypatch.setattr(docker, "_run", lambda *a, **k: docker.ExecResult(0, "", "", 0))
+    host.close()
+    assert host.current is None and not current._alive

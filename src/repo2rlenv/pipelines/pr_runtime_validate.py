@@ -182,7 +182,7 @@ class _StageHost:
     def _release(self) -> None:
         if self.current is not None:
             # cleanup uses `docker rm -f`, which already sends SIGKILL.
-            self.current.cleanup()
+            self.current.cleanup(strict=True)
             self.current = None
 
     def close(self) -> None:
