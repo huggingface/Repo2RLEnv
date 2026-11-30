@@ -358,11 +358,16 @@ class DockerSandbox:
             return False
         return True
 
-    def cleanup(self) -> None:
+    def cleanup(self, *, strict: bool = False) -> None:
+        """Remove the container; strict callers require confirmed removal."""
         if not self._alive:
             return
         # `rm -f` stops + removes in one go
-        _run(["docker", "rm", "-f", self.container_id], timeout=30)
+        result = _run(["docker", "rm", "-f", self.container_id], timeout=30)
+        if strict and not result.ok:
+            raise DockerError(
+                f"could not remove {self.container_id}: {result.stderr.strip()[:400]}"
+            )
         self._alive = False
 
     def __enter__(self) -> DockerSandbox:
