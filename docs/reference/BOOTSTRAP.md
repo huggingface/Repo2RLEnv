@@ -307,7 +307,17 @@ Some ML kernels (e.g. CUDA extensions) can't build on a CPU sandbox. Run on a GP
 
 ### PR introduces a new dependency
 
-Each pipeline that generates per-PR tasks defaults to **re-installing dependencies after `git checkout`**. So an additive dep introduced by a PR is captured automatically; you don't need to re-bootstrap. If a PR replaces the build system entirely, you'll want a fresh bootstrap for that commit, so pass `--force-bootstrap`.
+`pr_runtime` resets source to each PR's base commit, but it keeps the dependencies
+installed in the bootstrap image. It does **not** automatically reinstall them
+for that revision or fetch a new dependency introduced by the gold patch. Older
+PRs can therefore fail validation even when their fix is valid.
+
+Use a bootstrap image with dependencies and a toolchain compatible with the
+candidate, and verify the gold patch, unchanged base and regression tests in the
+emitted task. `--force-bootstrap` refreshes the bootstrap at the selected repository
+ref; it does not create a separate dependency environment for every historical PR.
+Per-candidate dependency installation is tracked in
+[#253](https://github.com/huggingface/Repo2RLEnv/issues/253).
 
 ### Stale cached image
 
