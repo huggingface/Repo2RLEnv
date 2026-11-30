@@ -142,8 +142,10 @@ exercises the installed SDKs against loopback HTTP: provider requests, usage,
 Responses tool arguments, authentication errors and revision-pinned Hub downloads.
 Run it alongside the all-extras suite when updating these clients.
 
-Pi's scoped minimatch override selects 11.0.3 while preserving the
-tested Pi 1.4 tool-validation behavior; Pi 1.5 changes argument coercion.
+Pi's scoped minimatch override selects 11.0.3. Pi 1.5.2 enables argument
+coercion in its SDK; our adapter uses `prepareArguments` with a non-coercing
+`@earendil-works/pi-schema` validator before the bridge runs a tool. Keep the
+malformed-argument rejection tests when upgrading Pi or its schema package.
 
 Dependabot checks Actions, Python, coding-agent runtimes and website dependencies weekly.
 Every update still needs review and passing CI. Keep Actions pinned to full
