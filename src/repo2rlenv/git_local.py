@@ -78,6 +78,7 @@ def _run_git(args: list[str], cwd: Path, *, timeout: int = 60) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=False,
     )
@@ -172,8 +173,8 @@ def show_diff(clone_dir: Path, commit_sha: str) -> str:
 def changed_files(clone_dir: Path, commit_sha: str) -> list[str]:
     """Return the list of paths touched by `commit_sha` (relative to repo root)."""
     raw = _run_git(
-        ["show", "--no-color", "--format=", "--name-only", commit_sha],
+        ["show", "--no-color", "--format=", "--name-only", "-z", commit_sha],
         clone_dir,
         timeout=30,
     )
-    return [line for line in raw.splitlines() if line.strip()]
+    return [path for path in raw.split("\0") if path]
