@@ -1,4 +1,5 @@
 import subprocess
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -90,3 +91,17 @@ def test_github_read_recovers_after_server_error(monkeypatch):
     monkeypatch.setattr("repo2rlenv.github.subprocess.run", run)
     assert _run_gh(["pr", "list", "--repo", "a/b"]) == "[]"
     assert run.call_count == 2
+
+
+def test_github_run_gh_replaces_invalid_utf8_bytes(monkeypatch):
+    monkeypatch.setattr("repo2rlenv.github.shutil.which", lambda _: "/usr/bin/gh")
+    real_run = subprocess.run
+    script = (
+        "import sys; sys.stdout.buffer.write(b'+caf\\xe9\\n'); sys.stderr.buffer.write(b'\\xff')"
+    )
+
+    def run_python(cmd, **kwargs):
+        return real_run([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr("repo2rlenv.github.subprocess.run", run_python)
+    assert _run_gh(["pr", "diff", "1", "--repo", "a/b"]) == "+caf\ufffd\n"
