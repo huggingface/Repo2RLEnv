@@ -38,6 +38,7 @@ Released under Apache-2.0 along with the rest of Repo2RLEnv.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import posixpath
@@ -200,8 +201,59 @@ def _reflow_pr_body(body: str) -> str:
 _path_is_test = is_test_path
 
 
-# Match `diff --git a/<path> b/<path>` block boundaries to split a unified diff
-_DIFF_HEADER_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)$", re.MULTILINE)
+# File boundaries must not depend on whether Git quotes or spaces a path.
+_DIFF_HEADER_RE = re.compile(r'^diff --git (?:a/|"a/).+$', re.MULTILINE)
+_QUOTED_GIT_PATH = r'"(?:\\.|[^"\\])*"'
+_DIFF_PATH_RE = re.compile(
+    rf"^diff --git (?P<source>{_QUOTED_GIT_PATH}|a/.*) (?P<target>{_QUOTED_GIT_PATH}|b/.*)$"
+)
+
+
+def _git_path(raw: str) -> str:
+    """Decode a Git path, including UTF-8 bytes in C-quoted octal escapes."""
+    if raw.startswith('"') and raw.endswith('"'):
+        try:
+            raw = ast.literal_eval(raw)
+            try:
+                raw = raw.encode("latin-1").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                pass
+        except (SyntaxError, ValueError):
+            return ""
+    return raw[2:] if raw.startswith(("a/", "b/")) else raw
+
+
+def _paths_in_diff_block(block: str) -> tuple[str, str]:
+    """Use file markers to disambiguate paths containing header separators."""
+    match = _DIFF_PATH_RE.match(block.split("\n", 1)[0])
+    source = _git_path(match.group("source")) if match else ""
+    target = _git_path(match.group("target")) if match else ""
+    for line in block.splitlines()[1:]:
+        if line.startswith(("--- ", "+++ ")):
+            path = _git_path(line[4:].split("\t", 1)[0])
+            if path == "/dev/null":
+                continue
+            if line.startswith("--- "):
+                source = path
+            else:
+                target = path
+        elif line.startswith(("rename from ", "copy from ")):
+            source = _git_path(line.split(" ", 2)[2])
+        elif line.startswith(("rename to ", "copy to ")):
+            target = _git_path(line.split(" ", 2)[2])
+        elif line.startswith("@@ "):
+            break
+    return source, target
+
+
+def _diff_blocks(unified_diff: str) -> list[str]:
+    matches = list(_DIFF_HEADER_RE.finditer(unified_diff))
+    return [
+        unified_diff[
+            match.start() : matches[i + 1].start() if i + 1 < len(matches) else len(unified_diff)
+        ]
+        for i, match in enumerate(matches)
+    ]
 
 
 def split_patch_and_test_patch(unified_diff: str) -> tuple[str, str]:
@@ -216,20 +268,15 @@ def split_patch_and_test_patch(unified_diff: str) -> tuple[str, str]:
     if not unified_diff.strip():
         return "", ""
 
-    # Find each "diff --git a/X b/Y" header and the byte offset where its block starts
-    matches = list(_DIFF_HEADER_RE.finditer(unified_diff))
-    if not matches:
+    blocks = _diff_blocks(unified_diff)
+    if not blocks:
         # Empty / malformed — return whole thing as patch
         return unified_diff, ""
 
     patch_parts: list[str] = []
     test_parts: list[str] = []
-    for i, m in enumerate(matches):
-        start = m.start()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(unified_diff)
-        block = unified_diff[start:end]
-        path_a = m.group(1)
-        path_b = m.group(2)
+    for block in blocks:
+        path_a, path_b = _paths_in_diff_block(block)
         # If EITHER path looks like a test file (covers renames, new files), it's a test
         if _path_is_test(path_a) or _path_is_test(path_b):
             test_parts.append(block)
@@ -993,10 +1040,10 @@ def _files_in_patch(unified_diff: str) -> list[str]:
     if not unified_diff.strip():
         return []
     seen: list[str] = []
-    for m in _DIFF_HEADER_RE.finditer(unified_diff):
-        b = m.group(2)
-        if b not in seen:
-            seen.append(b)
+    for block in _diff_blocks(unified_diff):
+        _, target = _paths_in_diff_block(block)
+        if target and target not in seen:
+            seen.append(target)
     return seen
 
 
