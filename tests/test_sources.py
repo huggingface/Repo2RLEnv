@@ -121,7 +121,23 @@ def test_issues_capability_present_on_remotes_only():
 def test_detect_source_kind():
     assert detect_source_kind("https://github.com/a/b") == SourceKind.GITHUB
     assert detect_source_kind("https://gitlab.com/a/b") == SourceKind.GITLAB
+    assert detect_source_kind("https://GITLAB.COM/a/b") == SourceKind.GITLAB
+    assert detect_source_kind("git@gitlab.com:a/b") == SourceKind.GITLAB
+    assert detect_source_kind("ssh://git@gitlab.com/a/b") == SourceKind.GITLAB
     assert detect_source_kind("file:///tmp/a") == SourceKind.LOCAL
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/myorg/gitlab.com-mirror",
+        "git@github.com:myorg/gitlab.com-mirror",
+        "https://mygitlab.com/org/repo",
+        "git@gitlab.com.example.org:org/repo",
+    ],
+)
+def test_detect_source_kind_ignores_non_gitlab_hosts_containing_gitlab_substring(url):
+    assert detect_source_kind(url) == SourceKind.GITHUB
 
 
 def _allowed(name: str, kind: SourceKind) -> bool:
