@@ -280,7 +280,7 @@ What deep validation deliberately does **not** do:
 - **Require `solution/`** without `--oracle`. Harbor solutions are optional.
 - **Check the executable bit.** Harbor `chmod +x`es scripts itself.
 - **Reject text-only `pr_diff` output** for lacking `environment/` and `tests/`. That's a supported shape.
-- **Prove the task runs.** It's static: it can't tell whether the Dockerfile builds, whether a shell script's dependencies exist, or whether the patch applies at `base_commit`. Pre-v0.2 datasets without a reproducibility subtable, and non-Repo2RLEnv Harbor tasks, only get the checks for assets they actually ship; multi-step `[[steps]]` tasks skip the layout checks. `harbor run --agent oracle` remains the ground truth.
+- **Prove the task runs.** It's static: it can't tell whether the Dockerfile builds, whether a shell script's dependencies exist, or whether the patch applies at `base_commit`. Pre-v0.2 datasets without a reproducibility subtable, and non-Repo2RLEnv Harbor tasks, only get the checks for assets they actually ship; multi-step `[[steps]]` tasks get per-step instruction, test-script and (with `--oracle`) solution checks, but no pipeline-specific verifier checks. `harbor run --agent oracle` remains the ground truth.
 
 ## Versioning
 
