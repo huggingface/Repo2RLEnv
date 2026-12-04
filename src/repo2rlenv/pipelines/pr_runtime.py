@@ -1216,6 +1216,29 @@ def _go_packages_from_test_files(test_files: list[str]) -> list[str]:
     return pkgs
 
 
+def _go_packages_under_cwd(go_pkgs: list[str]) -> str:
+    """Shell substitution listing the targeted packages of the module `go test` runs in.
+
+    A repository with nested Go modules is tested by a command that changes into
+    each module, where a path from the repository root names no package. A package
+    belongs to the nearest directory above it that has a `go.mod`, so a module
+    nested in another is left to its own run. A module holding none of the
+    packages gets `unsafe`, which has no tests, so `go test` succeeds there
+    without a result. Outside a git checkout the module's whole suite runs.
+    """
+    dirs = " ".join(shlex.quote(pkg.removeprefix("./").strip("/")) for pkg in go_pkgs)
+    return (
+        "$(top=$(git rev-parse --show-toplevel) || { echo ./...; exit; }; here=$(pwd -P); found=; "
+        f"for pkg in {dirs}; do "
+        'dir="$top${pkg:+/$pkg}"; '
+        'while [ "$dir" != "$here" ] && [ "$dir" != "$top" ] && [ ! -f "$dir/go.mod" ]; '
+        'do dir=$(dirname "$dir"); done; '
+        'if [ "$dir" = "$here" ]; then dir="$top${pkg:+/$pkg}/"; echo "./${dir#"$here"/}"; found=1; fi; '
+        "done; "
+        '[ -n "$found" ] || echo unsafe)'
+    )
+
+
 def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> list[str]:
     """Limit the test invocation to the file paths the PR's test_patch touches.
 
@@ -1226,7 +1249,8 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
       pytest / py.test: append the changed .py test files as positional args
       jest:    append the changed .js/.ts test files as positional args
       go test: replace `./...` (or trailing nothing) with the package
-               directories containing changed `*_test.go` files
+               directories containing changed `*_test.go` files; a command
+               that `cd`s into nested modules gets each module's own packages
       cargo:   no targeting — Rust's filter is name-substring, not file
                (we'd need to introspect test names; whole-suite is fine)
 
@@ -1264,7 +1288,12 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
         elif re.search(r"\bgo\s+test\b", cmd) and go_pkgs:
             # Replace `./...` with the targeted packages; if neither is present,
             # append the packages
-            if "./..." in cmd:
+            if "./..." in cmd and re.search(r"\bcd\s", cmd):
+                # Unquoted, so the substitution expands to one argument per package.
+                cmd = re.sub(
+                    r"""(["']?)\./\.\.\.\1""", lambda _: _go_packages_under_cwd(go_pkgs), cmd
+                )
+            elif "./..." in cmd:
                 cmd = cmd.replace("./...", " ".join(go_pkgs))
             elif not re.search(r"\b\./\S+\b", cmd):
                 cmd = cmd.rstrip() + " " + " ".join(go_pkgs)
