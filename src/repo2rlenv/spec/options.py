@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from repo2rlenv.spec.recipe_options import (
     CodeMidasOptions,
@@ -58,6 +58,10 @@ class PRRuntimeOptions(_BaseOptions):
     # Run each validation stage in a new container from a snapshot of the prepared
     # sandbox, so nothing one stage leaves behind reaches the next.
     fresh_validation_stages: bool = False
+    # Largest source diff the grader rebuilds from the agent's tree; larger is
+    # graded 0 (`submission_too_large`). None keeps the grader's 16 MiB. Raise
+    # it for repositories that commit large generated files.
+    max_submission_bytes: int | None = Field(default=None, ge=1)
 
     # --- Quality (SWE-bench Lite-style sampling) ---
     lite_filter: bool = False

@@ -246,6 +246,18 @@ def test_build_eval_script_maps_rebuild_exit_statuses():
     assert "*) r2e_finish graded submission_rebuild_crashed" in script
 
 
+def test_build_eval_script_passes_the_submission_limit_to_the_rebuild():
+    default = build_eval_script(base_commit="a" * 40, test_patch="", test_cmds=["pytest"])
+    raised = build_eval_script(
+        base_commit="a" * 40,
+        test_patch="",
+        test_cmds=["pytest"],
+        max_submission_bytes=64 * 1024 * 1024,
+    )
+    assert "--max-bytes" not in default
+    assert "--pristine /opt/r2e/pristine --max-bytes 67108864 " in raised
+
+
 def test_runtime_aux_files_shape():
     """The graded path ships verifier.py + f2p.json + p2p.json as task files."""
     from repo2rlenv.pipelines.pr_runtime import _runtime_aux_files
