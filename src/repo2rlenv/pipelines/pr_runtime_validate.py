@@ -262,6 +262,7 @@ def _build_stage_script(
     staged: dict[str, str] | None = None,
     keep_collecting: bool = False,
     test_timeout: int | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """Build the shell script for one validation stage (pre-fix or post-fix).
 
@@ -309,10 +310,11 @@ def _build_stage_script(
     parts.append(f"cp -a /workspace {_LOG_DIR}/pristine")
     if apply_patch and apply_patch.strip():
         parts.append(_apply(apply_patch, staged, _PATCH))
+    limit = f" --max-bytes {int(max_submission_bytes)}" if max_submission_bytes else ""
     parts.append(
         f'R2E_SUBMISSION="$("$R2E_PY" -B -I -S {_LOG_DIR}/grader_tools.py rebuild --agent /workspace '
         f"--pristine {_LOG_DIR}/pristine --patch-out {_LOG_DIR}/submission.patch "
-        f'--report-out {_LOG_DIR}/submission.json --aside-dir {_LOG_DIR}/aside)"'
+        f'--report-out {_LOG_DIR}/submission.json --aside-dir {_LOG_DIR}/aside{limit})"'
     )
     parts.append('echo "R2E_REBUILD_STATUS=${R2E_SUBMISSION}"')
     parts.append('[ "$R2E_SUBMISSION" = ok ] || exit 1')
@@ -511,6 +513,7 @@ def validate_pr(
     language: str | None = None,
     timeout: int = 600,
     fresh_stages: bool = False,
+    max_submission_bytes: int | None = None,
 ) -> ValidationOutcome:
     """Run the two-stage validation and return the resulting outcome.
 
@@ -521,6 +524,9 @@ def validate_pr(
     `language` is the LanguageHint value (e.g. "python", "go") used as a
     fallback when test_cmds doesn't name a known runner. Almost always the
     runner is inferred from test_cmds — language is just a safety net.
+
+    `max_submission_bytes` raises or lowers the grader's limit on the source
+    diff it rebuilds (see `rebuild_submission`), as the task's verifier will.
     """
     if not test_cmds:
         return ValidationOutcome(
@@ -565,6 +571,7 @@ def validate_pr(
             staged=_stage(stage, test_patch=test_patch),
             keep_collecting=True,
             test_timeout=_test_timeout(timeout),
+            max_submission_bytes=max_submission_bytes,
         )
         logger.info("validate_pr: running pre-fix stage at %s", base_commit[:12])
         pre = clock.run(stage, pre_script, timeout)
@@ -608,6 +615,7 @@ def validate_pr(
             language=language,
             staged=_stage(stage, patch=patch, test_patch=test_patch),
             test_timeout=_test_timeout(timeout),
+            max_submission_bytes=max_submission_bytes,
         )
         logger.info("validate_pr: running post-fix stage")
         post = clock.run(stage, post_script, timeout)
@@ -724,6 +732,7 @@ def validate_pr(
             tracked=sorted(fail_to_pass) + sorted(pass_to_pass),
             post_status=post_status,
             clock=clock,
+            max_submission_bytes=max_submission_bytes,
         )
         timing = measure(clock.samples, clock.copies)
         timing, checked = fit_runs(timing, mutants is not None)
@@ -786,6 +795,7 @@ def _validate_mutants(
     tracked: list[str],
     post_status: dict[str, str],
     clock: _Stopwatch,
+    max_submission_bytes: int | None = None,
 ) -> Mutants | None:
     """Mutants (of fail-to-pass `targets`) that fail on the reference fix, and
     decoys (of other `tracked` tests) that don't move, through the grading path.
@@ -827,6 +837,7 @@ def _validate_mutants(
         language=language,
         staged=_stage(stage, patch=patch, test_patch=test_patch, mutants=mutants),
         test_timeout=_test_timeout(timeout),
+        max_submission_bytes=max_submission_bytes,
     )
     logger.info("validate_pr: running the mutant stage (%d tests)", len(mutants.ids))
     output = clock.run(stage, script, timeout).truncated(max_chars=5_000_000)

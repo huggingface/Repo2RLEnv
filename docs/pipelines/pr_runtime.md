@@ -152,6 +152,7 @@ Pass each option with `--pipeline-opt key=value`.
 | `min_fail_to_pass` | `1` | Minimum number of F2P tests |
 | `validation_timeout_sec` | `600` | Whole-stage deadline; the test launcher reserves part of it for setup and cleanup |
 | `fresh_validation_stages` | `false` | Run each validation stage in a new container from one prepared snapshot per candidate |
+| `max_submission_bytes` | none (16 MiB) | Largest source diff the grader rebuilds from the agent's tree, in validation and in the task's verifier. Raise it for repositories that commit large generated files |
 | `skip_validation` | `false` | Emit candidates without running tests. Tasks then have no F2P/P2P lists, a pass/fail exit-code reward and, with nothing measured, a 300 s per-run limit. For debugging |
 | `require_new_test_funcs` | `true` | Require the test patch to add at least one test function or class |
 | `skip_ci_only` | `true` | Skip PRs whose source changes are all under `.github/` |
@@ -256,7 +257,7 @@ part of a submission either, as in SWE-bench Pro V2: added ones (an extra
 and edits to existing ones reverted. The same rule splits the PR into source and
 hidden tests at generation, and validation passes the reference fix through the
 same rebuild, so the oracle is graded exactly as a submission is. A diff over 16
-MiB or 5,000 files, a symlink that resolves outside the repository (checked after
+MiB (`max_submission_bytes`) or 5,000 files, a symlink that resolves outside the repository (checked after
 every link is in place, so a chain can't escape), a tree the rebuild can't read,
 a diff that does not apply, or a disk filled by the agent's uploaded tree scores 0
 (`parse_status` `submission_too_large`, `submission_unsafe_symlink`,

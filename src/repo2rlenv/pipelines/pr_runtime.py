@@ -566,18 +566,20 @@ def _trusted_python() -> str:
     )
 
 
-def rebuild_submission(copy_timeout: int | None) -> str:
+def rebuild_submission(copy_timeout: int | None, max_bytes: int | None = None) -> str:
     """Shell block: rebuild /workspace from the image's copy plus the agent's diff.
 
     Exit statuses of `grader_tools.py rebuild`: 3 (before the agent's tree is
     read) and 4 (copying the image's repository) are grader infrastructure,
     ungraded. A word other than `ok` is the submission's doing, and so is any
-    other failure, an out-of-memory kill included: graded 0.
+    other failure, an out-of-memory kill included: graded 0. A source diff over
+    `max_bytes` (the tool's 16 MiB default when unset) is `too_large`.
     """
     copy = f" --copy-timeout {int(copy_timeout)}" if copy_timeout else ""
+    limit = f" --max-bytes {int(max_bytes)}" if max_bytes else ""
     return (
         'R2E_SUBMISSION="$("$R2E_PY" -B -I -S "$SCRIPT_DIR/grader_tools.py" rebuild '
-        f"--agent /workspace --pristine {PRISTINE}{copy} "
+        f"--agent /workspace --pristine {PRISTINE}{copy}{limit} "
         "--patch-out /logs/verifier/submission.patch "
         '--report-out /logs/verifier/submission.json)"\n'
         "R2E_REBUILD_RC=$?\n"
@@ -837,6 +839,7 @@ def build_separate_eval_script(
     run_timeout: int | None = None,
     copy_timeout: int | None = None,
     mutants: Mutants | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """`tests/test.sh` for Harbor's separate verifier (``SEPARATE_VERIFIER``).
 
@@ -889,7 +892,9 @@ def build_separate_eval_script(
         '--mutants "$SCRIPT_DIR/mutants.json"'
     )
     script = (
-        separate_head(language) + rebuild_submission(copy_timeout) + "cd /workspace\n"
+        separate_head(language)
+        + rebuild_submission(copy_timeout, max_submission_bytes)
+        + "cd /workspace\n"
         "git config --global --add safe.directory /workspace\n"
         f"{reset} || true\n"  # tolerate test files that didn't exist at base
         # The configuration guard restores runner configuration from base and
@@ -958,6 +963,7 @@ def build_eval_script(
     run_timeout: int | None = None,
     copy_timeout: int | None = None,
     mutants: Mutants | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """The `tests/test.sh` every native runtime task ships (see
     ``build_separate_eval_script``): graded in Harbor's separate verifier."""
@@ -971,6 +977,7 @@ def build_eval_script(
         run_timeout=run_timeout,
         copy_timeout=copy_timeout,
         mutants=mutants,
+        max_submission_bytes=max_submission_bytes,
     )
 
 
@@ -1427,6 +1434,7 @@ class PRRuntimePipeline:
                             language=self.bootstrap.language.value,
                             timeout=self.options.validation_timeout_sec,
                             fresh_stages=self.options.fresh_validation_stages,
+                            max_submission_bytes=self.options.max_submission_bytes,
                         )
                         fail_to_pass = outcome.fail_to_pass
                         pass_to_pass = outcome.pass_to_pass
@@ -1628,6 +1636,7 @@ class PRRuntimePipeline:
             run_timeout=timing.run_timeout if timing is not None else None,
             copy_timeout=timing.copy_timeout if timing is not None else None,
             mutants=mutants,
+            max_submission_bytes=self.options.max_submission_bytes,
         )
         # Use image_tag for local-only bootstraps (Docker can resolve locally),
         # image_digest only when the image is in a registry that BuildKit can
