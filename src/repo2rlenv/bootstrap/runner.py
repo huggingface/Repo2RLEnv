@@ -59,8 +59,8 @@ def _cache_options(spec: BootstrapSpec) -> dict[str, object]:
     """Stable, image-identity-affecting subset of the spec for the cache key.
 
     Anything that would produce a *different* image must go here. We
-    deliberately exclude max_iterations / max_seconds / max_llm_spend_usd
-    since those bound the build process, not the result.
+    deliberately exclude max_iterations / max_seconds / max_llm_spend_usd /
+    commit_timeout_sec since those bound the build process, not the result.
     """
     return {
         "platform": spec.platform,
@@ -670,7 +670,11 @@ def ensure_bootstrap(
             slug = f"{owner}__{name}".replace("/", "__").lower()
             tag = f"{tag_base}/{slug}:{ref_sha[:12]}".lstrip("/")
             _emit("commit_start", {"detail": tag})
-            image_digest = sandbox.commit(tag, message=f"r2e bootstrap {owner_name}@{ref_sha[:12]}")
+            image_digest = sandbox.commit(
+                tag,
+                message=f"r2e bootstrap {owner_name}@{ref_sha[:12]}",
+                timeout=spec.commit_timeout_sec,
+            )
             _emit("commit_done", {"detail": image_digest[-24:]})
 
             # Authoritative verify: spin a FRESH container from the committed image
