@@ -92,7 +92,7 @@ harbor = [
     "semver>=3.1.3,<4",
 ]
 mutants = [
-    "tree-sitter==0.26.1",
+    "tree-sitter==0.27.0",
     "tree-sitter-go==0.25.0",
     "tree-sitter-javascript==0.25.0",
     "tree-sitter-rust==0.24.2",
