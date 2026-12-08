@@ -62,6 +62,11 @@ class PRRuntimeOptions(_BaseOptions):
     # graded 0 (`submission_too_large`). None keeps the grader's 16 MiB. Raise
     # it for repositories that commit large generated files.
     max_submission_bytes: int | None = Field(default=None, ge=1)
+    # Hidden tests that don't compile at the base commit call names only the gold
+    # patch defines. "describe" (Go only) lists the minimum declarations they need
+    # in the instruction, when they can be derived with certainty; "ignore" leaves
+    # the instruction as it is. See docs/pipelines/pr_runtime.md.
+    test_interface: Literal["ignore", "describe"] = "ignore"
 
     # --- Quality (SWE-bench Lite-style sampling) ---
     lite_filter: bool = False

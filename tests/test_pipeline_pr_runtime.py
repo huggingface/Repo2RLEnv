@@ -1093,3 +1093,53 @@ def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
     pipeline.run(tmp_path)
 
     assert validated == [["pytest -m unit -v tests/test_foo.py"]]
+
+
+# --- test_interface="describe" -------------------------------------------------
+
+
+def test_a_described_interface_is_appended_to_the_instruction_and_recorded():
+    from repo2rlenv.pipelines._go_interface import InterfaceReport
+
+    pipeline = _make_pipeline(None)
+    pr = _make_pr("Add rectangles.\n\nNo issue link here.")
+    args = ("+fix\n", "+test\n")
+    kwargs = {"fail_to_pass": ["t"], "pass_to_pass": [], "validation_status": "verified"}
+    plain = pipeline._build_task(pr, *args, **kwargs)
+    section = "## Interface the tests use\n\n```go\nfunc Area() int\n```"
+    described = pipeline._build_task(
+        pr, *args, **kwargs, interface=InterfaceReport("described", section=section)
+    )
+    assert described.instruction == f"{plain.instruction}\n\n{section}"
+    assert described.repo2env["pr_runtime"]["test_interface"] == {
+        "status": "described",
+        "unresolved": [],
+    }
+    assert described.test_script == plain.test_script
+    assert "test_interface" not in plain.repo2env["pr_runtime"]
+
+
+def test_an_uncertain_interface_leaves_the_instruction_unchanged():
+    from repo2rlenv.pipelines._go_interface import InterfaceReport
+
+    pipeline = _make_pipeline(None)
+    pr = _make_pr("Add rectangles.\n\nNo issue link here.")
+    kwargs = {"fail_to_pass": ["t"], "pass_to_pass": [], "validation_status": "verified"}
+    plain = pipeline._build_task(pr, "+fix\n", "+test\n", **kwargs)
+    uncertain = pipeline._build_task(
+        pr,
+        "+fix\n",
+        "+test\n",
+        **kwargs,
+        interface=InterfaceReport("uncertain", unresolved=("Perimeter",)),
+    )
+    assert uncertain.instruction == plain.instruction
+    assert uncertain.repo2env["pr_runtime"]["test_interface"] == {
+        "status": "uncertain",
+        "unresolved": ["Perimeter"],
+    }
+
+
+def test_describe_is_unsupported_outside_go():
+    report = _make_pipeline(None)._describe_interface(None, "a" * 40, "+fix\n", "+test\n", "")
+    assert report.status == "unsupported"

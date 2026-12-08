@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import posixpath
 import re
 import shlex
 import subprocess
@@ -779,6 +780,72 @@ def _read_workspace_file(sandbox: DockerSandbox, path: str) -> str | None:
         return base64.b64decode(result.stdout.strip()).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return None
+
+
+@dataclass(frozen=True, slots=True)
+class GoSources:
+    """The Go files `describe_interface` reads, at the base commit and with the patches."""
+
+    before: dict[str, str | None]
+    after: dict[str, str | None]
+    tests: dict[str, str]
+    modules: dict[str, str]
+
+
+_INTERFACE_INDEX = "/tmp/r2e-interface.index"
+_MODULE_LINE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
+
+
+def _git_blob(sandbox: DockerSandbox, spec: str, *, index: bool = False) -> str | None:
+    env = f"GIT_INDEX_FILE={_INTERFACE_INDEX} " if index else ""
+    result = sandbox.exec(
+        f"{env}git -C /workspace show {shlex.quote(spec)} 2>/dev/null | base64 | tr -d '\\n'",
+        timeout=30,
+    )
+    if not result.ok or not result.stdout.strip():
+        return None
+    try:
+        return base64.b64decode(result.stdout.strip()).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def go_interface_sources(
+    sandbox: DockerSandbox, base_commit: str, patch: str, test_patch: str, files: list[str]
+) -> GoSources | None:
+    """`files` (the Go files either patch touches) at `base_commit` and with both patches,
+    and the repository's Go modules. Applies the patches to a scratch index, so the
+    working tree is untouched. None when the patches don't apply there."""
+    applied = sandbox.exec(
+        f"cd /workspace && export GIT_INDEX_FILE={_INTERFACE_INDEX} && "
+        f"git read-tree {shlex.quote(base_commit)} && "
+        f"git apply --cached - <<'{_HEREDOC}'\n{patch}\n{_HEREDOC}\n"
+        f"git apply --cached - <<'{_HEREDOC}'\n{test_patch}\n{_HEREDOC}\n",
+        timeout=60,
+    )
+    if not applied.ok:
+        return None
+    listed = sandbox.exec(
+        f"git -C /workspace ls-tree -r --name-only {shlex.quote(base_commit)}", timeout=30
+    )
+    modules: dict[str, str] = {}
+    for path in listed.stdout.splitlines() if listed.ok else []:
+        if path == "go.mod" or path.endswith("/go.mod"):
+            found = _MODULE_LINE.search(_git_blob(sandbox, f"{base_commit}:{path}") or "")
+            if found:
+                modules[posixpath.dirname(path) or "."] = found.group(1)
+    before: dict[str, str | None] = {}
+    after: dict[str, str | None] = {}
+    tests: dict[str, str] = {}
+    for path in files:
+        content = _git_blob(sandbox, f":{path}", index=True)
+        if path.endswith("_test.go"):
+            if content is not None:
+                tests[path] = content
+            continue
+        before[path] = _git_blob(sandbox, f"{base_commit}:{path}")
+        after[path] = content
+    return GoSources(before, after, tests, modules)
 
 
 def _validate_mutants(
