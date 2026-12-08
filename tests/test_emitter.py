@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
+from repo2rlenv.emitter.harbor import HarborStep, HarborTask, write_harbor_task
 
 
 def _assert_executable(path: Path) -> None:
@@ -231,3 +231,126 @@ def test_shared_verifier_by_default(tmp_path: Path):
     config = tomllib.loads((write_harbor_task(_make_task(), tmp_path) / "task.toml").read_text())
     assert config["verifier"] == {"timeout_sec": 300.0}
     assert "artifacts" not in config
+
+
+def _make_multi_step_task(**kwargs) -> HarborTask:
+    task = _make_task()
+    task.instruction = ""
+    task.oracle_diff = ""
+    task.steps = [
+        HarborStep(
+            name="implement",
+            instruction="add the feature",
+            oracle_diff="--- a/x.py\n+++ b/x.py\n@@\n-1\n+2\n",
+            test_script="#!/bin/bash\necho implement\n",
+            aux_files={"tests/f2p.json": "[]"},
+            min_reward=1.0,
+        ),
+        HarborStep(name="extend", instruction="extend it", oracle_diff="--- a/y.py\n"),
+    ]
+    for key, value in kwargs.items():
+        setattr(task, key, value)
+    return task
+
+
+def test_multi_step_task_toml_and_layout(tmp_path: Path):
+    out = write_harbor_task(_make_multi_step_task(multi_step_reward_strategy="mean"), tmp_path)
+    data = tomllib.loads((out / "task.toml").read_text(encoding="utf-8"))
+    assert data["version"] == "1.1"
+    assert data["multi_step_reward_strategy"] == "mean"
+    assert data["steps"] == [
+        {
+            "name": "implement",
+            "agent": {"timeout_sec": 1800.0},
+            "verifier": {"timeout_sec": 300.0},
+            "min_reward": 1.0,
+        },
+        {"name": "extend", "agent": {"timeout_sec": 1800.0}, "verifier": {"timeout_sec": 300.0}},
+    ]
+    assert not (out / "instruction.md").exists()
+    assert not (out / "solution").exists()
+    step = out / "steps" / "implement"
+    assert (step / "instruction.md").read_text(encoding="utf-8") == "add the feature"
+    assert (step / "solution" / "patch.diff").read_text(encoding="utf-8").startswith("--- a/x.py")
+    assert (step / "tests" / "f2p.json").read_text(encoding="utf-8") == "[]"
+    _assert_executable(step / "tests" / "test.sh")
+    _assert_executable(step / "solution" / "solve.sh")
+    assert not (out / "steps" / "extend" / "tests").exists()
+
+
+def test_multi_step_content_hash_covers_every_step(tmp_path: Path):
+    def digest(task: HarborTask, dest: Path) -> str:
+        out = write_harbor_task(task, dest)
+        data = tomllib.loads((out / "task.toml").read_text(encoding="utf-8"))
+        return data["metadata"]["repo2env"]["content_hash"]
+
+    base = digest(_make_multi_step_task(), tmp_path / "a")
+    changed = _make_multi_step_task()
+    changed.steps[1].instruction = "extend it differently"
+    assert digest(changed, tmp_path / "b") != base
+
+
+def test_step_tests_set_executable_reward_metadata(tmp_path: Path):
+    out = write_harbor_task(_make_multi_step_task(), tmp_path)
+    data = tomllib.loads((out / "task.toml").read_text(encoding="utf-8"))
+    assert "test_execution" in data["metadata"]["repo2env"]["reward_kinds"]
+
+
+@pytest.mark.parametrize("name", ["round 1", "caf\u00e9", "x" * 255])
+def test_multi_step_names_match_real_harbor_contract(tmp_path: Path, name: str):
+    pytest.importorskip("harbor")
+    from harbor.models.task.task import Task
+
+    task = _make_multi_step_task(test_script="#!/bin/bash\necho 1\n")
+    task.steps[0].name = name
+    out = write_harbor_task(task, tmp_path)
+    loaded = Task(out)
+    assert loaded.has_steps
+    assert loaded.step_instruction(name) == task.steps[0].instruction
+    assert [step.name for step in loaded.config.steps] == [name, "extend"]
+
+
+@pytest.mark.parametrize("path", ["../implement-backup/escape.txt", "../../outside.txt"])
+def test_step_aux_files_remain_in_step_directory(tmp_path: Path, path: str):
+    task = _make_multi_step_task()
+    task.steps[0].aux_files = {path: "must not escape"}
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+    assert not list(tmp_path.rglob("escape.txt"))
+    assert not list(tmp_path.rglob("outside.txt"))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"instruction": "top-level instruction"},
+        {"oracle_diff": "--- a/z.py\n"},
+        {"multi_step_reward_strategy": "max"},
+    ],
+)
+def test_multi_step_rejects_task_level_fields(tmp_path: Path, kwargs):
+    with pytest.raises(ValueError):
+        write_harbor_task(_make_multi_step_task(**kwargs), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["a/b"],
+        ["../up"],
+        ["CON"],
+        ["nul.txt"],
+        ["step."],
+        ["step "],
+        ["x" * 256],
+        ["dup", "DUP"],
+        ["caf\u00e9", "cafe\u0301"],
+        ["\ud800"],
+    ],
+)
+def test_multi_step_rejects_bad_step_names(tmp_path: Path, names):
+    task = _make_multi_step_task()
+    task.steps = [HarborStep(name=n, instruction="x", oracle_diff="y") for n in names]
+    with pytest.raises(ValueError):
+        write_harbor_task(task, tmp_path)
+    assert not (tmp_path / task.name).exists()

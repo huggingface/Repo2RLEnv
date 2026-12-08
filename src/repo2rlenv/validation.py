@@ -24,8 +24,13 @@ variants don't fail:
 Limits: this is static validation. It cannot tell whether a Dockerfile builds,
 whether a shell script's dependencies exist, or whether the oracle patch applies
 at `base_commit` — `harbor run --agent oracle` is still the ground truth. Only
-the verifier assets Repo2RLEnv itself emits are checked in detail. Multi-step
-(`[[steps]]`) Harbor tasks skip the asset-layout checks.
+the verifier assets Repo2RLEnv itself emits are checked in detail.
+
+Multi-step (`[[steps]]`) tasks are checked per step: each step needs
+steps/<name>/instruction.md, and a test script either in steps/<name>/tests/
+or at the top-level tests/ Harbor falls back to. Pipeline-specific verifier
+assets and separate-verifier contracts are not checked per step; these gaps
+produce warnings instead of silently reporting a complete validation.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ from typing import Any, Literal, get_args
 
 from repo2rlenv.registry.integration import ReproMode
 from repo2rlenv.spec.input import PipelineName
+from repo2rlenv.spec.step_names import is_portable_step_name, step_name_key
 
 Severity = Literal["error", "warning"]
 
@@ -111,18 +117,41 @@ def validate_task(task_dir: Path, data: dict[str, Any], *, oracle: bool = False)
         report.error("task.toml", "[metadata.repo2env] must be a table")
         r2e = None
 
-    if data.get("steps"):
-        report.warn(
-            "task.toml",
-            "multi-step [[steps]] task: per-step instruction/tests/solution are not checked",
-        )
+    steps = data.get("steps")
+    if steps:
+        step_names = _check_steps_layout(task_dir, steps, env_cfg, r2e, script_ext, report)
+        if r2e is not None:
+            _reward_kinds(r2e, report)
+            pipeline = r2e.get("pipeline")
+            if pipeline is not None:
+                report.warn(
+                    "task.toml",
+                    f"multi-step task: pipeline-specific verifier assets for {pipeline!r} "
+                    "are not checked; validate every step with Harbor controls",
+                )
+        verifier = data.get("verifier", {})
+        configs = [verifier]
+        if isinstance(steps, list):
+            configs.extend(step.get("verifier", {}) for step in steps if isinstance(step, dict))
+        if any(
+            isinstance(cfg, dict) and cfg.get("environment_mode") == "separate" for cfg in configs
+        ):
+            report.warn(
+                "task.toml",
+                "multi-step separate-verifier contracts are not checked; validate artifact "
+                "transfer and verifier isolation in Harbor for every step",
+            )
     else:
+        step_names = []
         _check_layout(task_dir, env_cfg, r2e, script_ext, report)
         _check_separate_verifier(task_dir, data, r2e, report)
 
     if r2e is not None:
         _check_repro(task_dir, r2e, report)
-        if oracle and not data.get("steps"):
+        if oracle and steps:
+            for name in step_names:
+                _check_oracle(task_dir, r2e, script_ext, report, prefix=f"steps/{name}/")
+        elif oracle:
             _check_oracle(task_dir, r2e, script_ext, report)
 
     return report.findings
@@ -138,9 +167,7 @@ def _check_layout(
     _check_nonempty_file(task_dir, "instruction.md", report)
 
     env_dir = task_dir / "environment"
-    has_env_definition = bool(env_cfg.get("docker_image")) or any(
-        (env_dir / name).is_file() for name in ("Dockerfile", "docker-compose.yaml")
-    )
+    has_env_definition = _has_env_definition(task_dir, env_cfg)
     test_script = f"tests/test{script_ext}"
     has_tests_dir = (task_dir / "tests").is_dir()
 
@@ -182,6 +209,62 @@ def _check_layout(
         _check_test_file(task_dir, sub["test_filename"], report)
     if pipeline in DIFF_VERIFIER_PIPELINES and has_env_definition:
         _check_diff_verifier(task_dir, report)
+
+
+def _has_env_definition(task_dir: Path, env_cfg: dict[str, Any]) -> bool:
+    env_dir = task_dir / "environment"
+    return bool(env_cfg.get("docker_image")) or any(
+        (env_dir / name).is_file() for name in ("Dockerfile", "docker-compose.yaml")
+    )
+
+
+def _check_steps_layout(
+    task_dir: Path,
+    steps: Any,
+    env_cfg: dict[str, Any],
+    r2e: dict[str, Any] | None,
+    script_ext: str,
+    report: _Report,
+) -> list[str]:
+    """Check a multi-step task's shared environment and per-step assets.
+
+    Returns the usable step names, in order. Harbor runs a step's verifier
+    with steps/<name>/tests/ when it ships a test script and falls back to
+    the task-level tests/ otherwise, so either location satisfies a step.
+    """
+    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+        report.error("task.toml", "[[steps]] must be an array of tables")
+        return []
+
+    env_dir = task_dir / "environment"
+    if (r2e is not None or env_dir.is_dir()) and not _has_env_definition(task_dir, env_cfg):
+        report.error("environment", _no_env_definition_msg())
+
+    test_script = f"tests/test{script_ext}"
+    if (task_dir / "tests").is_dir():
+        _check_nonempty_file(task_dir, test_script, report)
+    has_fallback_tests = (task_dir / test_script).is_file()
+
+    names: list[str] = []
+    seen: set[str] = set()
+    for index, step in enumerate(steps):
+        name = step.get("name")
+        if not is_portable_step_name(name):
+            report.error("task.toml", f"steps[{index}].name is not a portable name: {name!r}")
+            continue
+        key = step_name_key(name)
+        if key in seen:
+            report.error("task.toml", f"duplicate step name {name!r}")
+            continue
+        seen.add(key)
+        names.append(name)
+
+        prefix = f"steps/{name}/"
+        _check_nonempty_file(task_dir, f"{prefix}instruction.md", report)
+        step_tests = task_dir / prefix / "tests"
+        if step_tests.is_dir() or (r2e is not None and not has_fallback_tests):
+            _check_nonempty_file(task_dir, f"{prefix}{test_script}", report)
+    return names
 
 
 def _reward_kinds(r2e: dict[str, Any], report: _Report) -> list[str]:
@@ -378,21 +461,23 @@ def _check_repro(task_dir: Path, r2e: dict[str, Any], report: _Report) -> None:
             report.error("task.toml", f"{where}.inline_recipe_lines must be a non-negative integer")
 
 
-def _check_oracle(task_dir: Path, r2e: dict[str, Any], script_ext: str, report: _Report) -> None:
+def _check_oracle(
+    task_dir: Path, r2e: dict[str, Any], script_ext: str, report: _Report, *, prefix: str = ""
+) -> None:
+    # `prefix` is "steps/<name>/" for a step of a multi-step task.
     # Named recipes can restore files or run commands directly in solve.sh.
     # Preserve the stricter patch contract for existing native tasks, and
     # validate any patch a recipe actually includes.
     requires_patch = r2e.get("recipe", "native") == "native"
     patch = None
-    if requires_patch or (task_dir / "solution/patch.diff").exists():
-        patch = _check_nonempty_file(task_dir, "solution/patch.diff", report)
+    patch_rel = f"{prefix}solution/patch.diff"
+    if requires_patch or (task_dir / patch_rel).exists():
+        patch = _check_nonempty_file(task_dir, patch_rel, report)
     pr_diff = r2e.get("pr_diff")
     search_replace = isinstance(pr_diff, dict) and pr_diff.get("diff_format") == "search_replace"
     if patch is not None and not search_replace and not _DIFF_FILE_HEADER_RE.search(patch):
-        report.error(
-            "solution/patch.diff", "not a unified diff (no 'diff --git' or '+++' file header)"
-        )
-    _check_nonempty_file(task_dir, f"solution/solve{script_ext}", report)
+        report.error(patch_rel, "not a unified diff (no 'diff --git' or '+++' file header)")
+    _check_nonempty_file(task_dir, f"{prefix}solution/solve{script_ext}", report)
 
 
 def _check_nonempty_file(task_dir: Path, rel: str, report: _Report) -> str | None:

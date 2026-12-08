@@ -17,7 +17,7 @@ import tomli_w
 from rich.console import Console
 
 from repo2rlenv.cli import main
-from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
+from repo2rlenv.emitter.harbor import HarborStep, HarborTask, write_harbor_task
 from repo2rlenv.pipelines._env_guard import egress_guard_compose
 from repo2rlenv.pipelines.code_instruct import build_code_instruct_dockerfile
 from repo2rlenv.pipelines.pr_diff import (
@@ -312,11 +312,131 @@ def test_non_r2e_task_only_checks_what_exists(tmp_path: Path):
     assert _errors(validate_task(tmp_path, data)) == {"environment", "tests/test.sh"}
 
 
-def test_multi_step_task_skips_layout_checks(tmp_path: Path):
-    data = {"version": "1.0", "task": {"name": "org/steps"}, "steps": [{"name": "one"}]}
-    findings = validate_task(tmp_path, data)
-    assert _errors(findings) == set()
-    assert _warnings(findings) == {"task.toml"}
+def _multi_step(tmp_path: Path, **kwargs) -> Path:
+    steps = [
+        HarborStep(
+            name=name,
+            instruction=f"do {name}",
+            oracle_diff=PATCH,
+            test_script="#!/bin/bash\npytest -q\n",
+        )
+        for name in ("implement", "extend")
+    ]
+    task = HarborTask(
+        name="demo__repo-steps",
+        org="myorg",
+        description="example",
+        instruction="",
+        oracle_diff="",
+        repo2env={
+            "pipeline": "pr_runtime",
+            "repo": "demo/repo",
+            "reward_kinds": ["test_execution"],
+        },
+        environment_dockerfile=build_environment_dockerfile(
+            "local/r2e-bootstrap/demo__repo:abc", BASE
+        ),
+        steps=steps,
+        **kwargs,
+    )
+    return write_harbor_task(task, tmp_path)
+
+
+def test_emitted_multi_step_task_is_valid(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    assert _errors(validate_task(task_dir, _load(task_dir), oracle=True)) == set()
+
+
+@pytest.mark.parametrize("per_step", [False, True])
+def test_multi_step_warns_about_unchecked_verifier_contracts(tmp_path: Path, per_step: bool):
+    task_dir = _multi_step(tmp_path)
+    data = _load(task_dir)
+    config = data["steps"][0] if per_step else data
+    config["verifier"] = {"environment_mode": "separate"}
+    findings = validate_task(task_dir, data, oracle=True)
+    warnings = [f.message for f in findings if f.severity == "warning"]
+    assert any("pipeline-specific verifier assets" in message for message in warnings)
+    assert any("separate-verifier contracts are not checked" in message for message in warnings)
+
+
+def test_multi_step_checks_reward_metadata(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    data = _load(task_dir)
+    data["metadata"]["repo2env"]["reward_kinds"] = "test_execution"
+    assert _errors(validate_task(task_dir, data)) == {"task.toml"}
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "steps/extend/instruction.md",
+        "steps/extend/tests/test.sh",
+        "steps/extend/solution/solve.sh",
+        "steps/extend/solution/patch.diff",
+    ],
+)
+def test_multi_step_missing_step_asset_errors(tmp_path: Path, rel: str):
+    task_dir = _multi_step(tmp_path)
+    (task_dir / rel).unlink()
+    assert _errors(validate_task(task_dir, _load(task_dir), oracle=True)) == {rel}
+
+
+def test_multi_step_solution_only_checked_with_oracle(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    (task_dir / "steps/extend/solution/solve.sh").unlink()
+    assert _errors(validate_task(task_dir, _load(task_dir))) == set()
+
+
+def test_multi_step_falls_back_to_task_level_tests(tmp_path: Path):
+    task_dir = _multi_step(tmp_path, test_script="#!/bin/bash\npytest -q\n")
+    for name in ("implement", "extend"):
+        (task_dir / f"steps/{name}/tests/test.sh").unlink()
+        (task_dir / f"steps/{name}/tests").rmdir()
+    assert _errors(validate_task(task_dir, _load(task_dir))) == set()
+
+
+def test_multi_step_requires_environment(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    (task_dir / "environment" / "Dockerfile").unlink()
+    assert _errors(validate_task(task_dir, _load(task_dir))) == {"environment"}
+
+
+def test_multi_step_windows_uses_bat_scripts(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    for name in ("implement", "extend"):
+        step = task_dir / "steps" / name
+        (step / "tests" / "test.sh").rename(step / "tests" / "test.bat")
+        (step / "solution" / "solve.sh").rename(step / "solution" / "solve.bat")
+    data = _rewrite(task_dir, lambda d: d.update(environment={"os": "windows"}))
+    assert _errors(validate_task(task_dir, data, oracle=True)) == set()
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [{"name": "a/b"}],
+        [{"name": "nul"}],
+        [{"name": "trailing."}],
+        [{"name": "Same"}, {"name": "same"}],
+        [{}],
+        ["implement"],
+    ],
+)
+def test_multi_step_rejects_bad_step_names(tmp_path: Path, steps):
+    (tmp_path / "steps" / "Same").mkdir(parents=True)
+    (tmp_path / "steps" / "Same" / "instruction.md").write_text("x", encoding="utf-8")
+    data = {"version": "1.1", "task": {"name": "org/steps"}, "steps": steps}
+    assert _errors(validate_task(tmp_path, data)) == {"task.toml"}
+
+
+def test_non_r2e_multi_step_task_only_checks_what_exists(tmp_path: Path):
+    (tmp_path / "steps" / "one").mkdir(parents=True)
+    (tmp_path / "steps" / "one" / "instruction.md").write_text("do it", encoding="utf-8")
+    data = {"version": "1.1", "task": {"name": "org/steps"}, "steps": [{"name": "one"}]}
+    assert validate_task(tmp_path, data, oracle=True) == []
+
+    (tmp_path / "steps" / "one" / "tests").mkdir()
+    assert _errors(validate_task(tmp_path, data)) == {"steps/one/tests/test.sh"}
 
 
 def test_unknown_pipeline_and_reward_kind_warn(tmp_path: Path):
