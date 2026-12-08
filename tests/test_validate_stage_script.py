@@ -91,6 +91,28 @@ def test_go_tasks_may_read_the_module_cache():
     assert "--writable /workspace --readable" in script
 
 
+@pytest.mark.parametrize(
+    ("language", "cmd"),
+    [
+        ("python", "uv run pytest"),
+        ("go", "go test ./..."),
+        ("node", "npx jest"),
+        ("rust", "cargo test"),
+        (None, "make test"),
+    ],
+)
+def test_every_image_lets_the_test_user_read_uv_managed_pythons(language, cmd):
+    # A virtualenv `uv sync` built links to an interpreter under root's 0700
+    # home; without read access the test command can't find python.
+    script = _build_stage_script(
+        _BASE, apply_patch=None, apply_test_patch=None, test_cmds=[cmd], language=language
+    )
+    assert (
+        '--readable "${UV_PYTHON_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/python}"'
+        in script
+    )
+
+
 @pytest.mark.parametrize("cmd", ["pytest -v", "go test ./...", "npx jest"])
 def test_config_reset_runs_after_the_fix_and_before_the_test_patch(cmd):
     """Validation grades like test.sh: runner config is back at base before the

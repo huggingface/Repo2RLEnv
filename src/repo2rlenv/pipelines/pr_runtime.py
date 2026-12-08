@@ -537,14 +537,17 @@ def _fresh_copies(language: str | None) -> list[str]:
 def _readable_dirs(language: str | None) -> list[str]:
     """Toolchain dirs under root's 0700 home that the test user only reads."""
     language = (language or "").lower()
+    # A virtualenv uv built links to an interpreter here, in any language's
+    # image (a monorepo's Python package under a node bootstrap).
+    uv_pythons = '"${UV_PYTHON_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/python}"'
     if language == "go":
-        return ['"${GOMODCACHE:-${GOPATH:-$HOME/go}/pkg/mod}"']
+        return ['"${GOMODCACHE:-${GOPATH:-$HOME/go}/pkg/mod}"', uv_pythons]
     if language == "node":
-        return ['"${NVM_DIR:-$HOME/.nvm}"']
+        return ['"${NVM_DIR:-$HOME/.nvm}"', uv_pythons]
     if language == "rust":
         # The rustup proxies in the CARGO_HOME copy run toolchains from here.
-        return ['"${RUSTUP_HOME:-$HOME/.rustup}"']
-    return []
+        return ['"${RUSTUP_HOME:-$HOME/.rustup}"', uv_pythons]
+    return [uv_pythons]
 
 
 def _access_flags(language: str | None) -> str:
