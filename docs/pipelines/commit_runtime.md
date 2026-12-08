@@ -110,6 +110,7 @@ Pass each option with `--pipeline-opt key=value`.
 | `max_pass_to_pass` | `50` | Cap on the P2P set. `0` keeps all of them |
 | `validation_timeout_sec` | `600` | Timeout for each validation test run |
 | `skip_validation` | `false` | Emit without running tests, with a pass/fail exit-code reward. For debugging |
+| `test_cmds` | `[]` | Test commands to validate and grade with, replacing the ones the bootstrap agent recorded, as JSON: `'test_cmds=["go test -tags unit ./..."]'`. Use it when the suite needs flags the agent would not find |
 | `synthesize_with_llm` | `true` | Rewrite the commit or issue into a symptom-only problem statement |
 | `llm_temperature` | `0.3` | Sampling temperature for the rewrite |
 | `max_llm_tokens` | `1024` | Output token limit for the rewrite |

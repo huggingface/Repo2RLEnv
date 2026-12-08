@@ -253,6 +253,7 @@ The bootstrap phase is driven by `BootstrapSpec`. The fields you'll touch most o
 | `enabled` | Toggle the whole phase. Set to `False` if you supply a pre-built image elsewhere. |
 | `max_iterations` | Cap on agent turns (default 20, raise for large repos). |
 | `max_seconds` | Wall-clock cap (default 1800s). |
+| `commit_timeout_sec` | Timeout for `docker commit` of the finished container (default 600s). Raise it when a multi-GB image times out while being written. |
 | `max_llm_spend_usd` | Hard cost cap (default $5.0). Loop aborts cleanly when crossed. |
 | `base_image` | Override the auto-detected Docker base image. |
 | `user_dockerfile` | Path to a Dockerfile that bypasses the agent entirely. |

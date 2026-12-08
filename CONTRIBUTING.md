@@ -119,9 +119,13 @@ for Pi's glob matching. The docs preview uses `sirv-cli` to avoid the affected
 OpenCode plugin to address [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5);
 updating the runtime's direct Zod dependency alone leaves the plugin's nested
 copy vulnerable. Pi pins an affected Undici release; its scoped override selects 8.12.2.
-LiteLLM 1.108.3 supports filelock 4.x. The direct `filelock>=4.2.1,<5`
+LiteLLM 1.108.3 supports filelock 4.x. The direct `filelock>=4.3.3,<5`
 dependency keeps the patched locking library in both the repository lock and
 published wheel metadata; the earlier uv-only override is no longer needed.
+The Harbor extra also requires `semver>=3.1.3,<4` for its build-metadata ReDoS fix,
+including ordinary pip installations. The runtime-wide `cross-spawn` override
+selects 7.1.1 for the Windows command/argument injection fixes
+([GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)).
 Remove an override when the parent supports a patched version.
 OpenCode's plugin pins Effect 4.0.0-beta.83; its scoped override selects
 4.0.0-beta.103 to fix cookie attribute injection
@@ -142,7 +146,8 @@ exercises the installed SDKs against loopback HTTP: provider requests, usage,
 Responses tool arguments, authentication errors and revision-pinned Hub downloads.
 Run it alongside the all-extras suite when updating these clients.
 
-Pi's scoped minimatch override selects 11.0.3. Pi 1.5.2 enables argument
+Pi's scoped minimatch override selects 11.0.10 for wildcard, escaping and matcher-cache
+fixes. Pi 1.5.2 enables argument
 coercion in its SDK; our adapter uses `prepareArguments` with a non-coercing
 `@earendil-works/pi-schema` validator before the bridge runs a tool. Keep the
 malformed-argument rejection tests when upgrading Pi or its schema package.

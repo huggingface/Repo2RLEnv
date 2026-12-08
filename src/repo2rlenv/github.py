@@ -72,6 +72,7 @@ def _run_gh(args: list[str], token: str | None = None) -> str:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 timeout=60,
                 env=env,
                 check=False,
@@ -207,20 +208,22 @@ def fetch_issue(
     grading test names). Mirrors SWE-bench, which builds problem statements
     from issue text.
 
-    `gh issue view` also resolves issue numbers that are actually PRs on the
-    same repo; we tolerate that and just return whatever title/body comes
-    back. Returns None on any error (issue deleted, cross-repo ref, etc.) so
-    the caller can fall back to the PR body.
+    `gh issue view` also resolves numbers that are pull requests on the same
+    repo; those return None, since a PR (`replaces the closed #123`) is not
+    the bug report. Returns None on any error (issue deleted, cross-repo ref,
+    etc.) so the caller can fall back to the PR body.
     """
     import json as _json
 
     try:
         raw = _run_gh(
-            ["issue", "view", str(number), "--repo", f"{owner}/{name}", "--json", "title,body"],
+            ["issue", "view", str(number), "--repo", f"{owner}/{name}", "--json", "title,body,url"],
             token=token,
         )
         data = _json.loads(raw)
     except (GitHubError, _json.JSONDecodeError):
+        return None
+    if re.search(r"/pull/\d+$", data.get("url") or ""):
         return None
     title = (data.get("title") or "").strip()
     body = (data.get("body") or "").strip()

@@ -283,6 +283,9 @@ class BootstrapSpec(BaseModel):
     enabled: bool = True
     max_iterations: int = 20
     max_seconds: int = 1800  # 30-minute timeout per bootstrap
+    # `docker commit` of the finished container; a multi-GB final layer (a
+    # monorepo's build cache) can take longer than the default on a slow disk.
+    commit_timeout_sec: int = Field(default=600, ge=1)
     base_image: str | None = None  # override per-language default
     user_dockerfile: Path | None = None  # bypass agent iteration entirely
     cache_dir: Path = Field(

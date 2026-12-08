@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -231,3 +232,39 @@ def test_commit_info_message_no_body():
         body="",
     )
     assert ci.message == "subject only"
+
+
+def test_show_diff_replaces_invalid_utf8_bytes(tmp_path: Path):
+    """A commit touching a non-UTF-8 fixture must not raise UnicodeDecodeError."""
+    repo = tmp_path / "latin1"
+    repo.mkdir()
+    _git("init", "-q", "-b", "main", cwd=repo)
+    (repo / "fixture.txt").write_bytes(b"caf\xe9\n")
+    _git("add", "fixture.txt", cwd=repo)
+    _git("commit", "-q", "-m", "add latin1 fixture", cwd=repo)
+
+    sha = list_commits(repo, limit=1)[0].sha
+    diff = show_diff(repo, sha)
+    assert "fixture.txt" in diff
+    assert "+caf\ufffd" in diff
+
+
+def test_changed_files_preserves_unquoted_non_ascii_paths(tmp_path: Path):
+    """changed_files must return raw UTF-8 paths rather than git's C-escaped quotes."""
+    repo = tmp_path / "unicode_paths"
+    repo.mkdir()
+    _git("init", "-q", "-b", "main", cwd=repo)
+    (repo / "caf\u00e9.txt").write_text("v1\n", encoding="utf-8")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-q", "-m", "add unicode file", cwd=repo)
+
+    (repo / "caf\u00e9.txt").write_text("v2\n", encoding="utf-8")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-q", "-m", "update unicode file", cwd=repo)
+
+    commits = list_commits(repo, limit=2)
+    for commit in commits:
+        files = changed_files(repo, commit.sha)
+        assert len(files) == 1
+        assert not files[0].startswith('"')
+        assert unicodedata.normalize("NFC", files[0]) == "caf\u00e9.txt"

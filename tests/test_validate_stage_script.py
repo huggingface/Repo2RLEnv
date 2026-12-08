@@ -285,3 +285,17 @@ def test_client_side_stage_timeout_kills_what_the_stage_left(result, killed):
     sandbox = _Sandbox(result)
     _Stopwatch().run(sandbox, "stage", 600)
     assert (sandbox.commands[1:] == [_KILL_STAGE]) is killed
+
+
+def test_the_submission_limit_reaches_the_rebuild():
+    def script(limit: int | None) -> str:
+        return _build_stage_script(
+            _BASE,
+            apply_patch="diff",
+            apply_test_patch=None,
+            test_cmds=["pytest"],
+            max_submission_bytes=limit,
+        )
+
+    assert "/aside)" in script(None)
+    assert "/aside --max-bytes 67108864)" in script(64 * 1024 * 1024)
