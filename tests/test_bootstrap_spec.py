@@ -23,6 +23,7 @@ def test_defaults_are_sensible():
     assert spec.enabled is True
     assert spec.max_iterations == 20
     assert spec.max_seconds == 1800
+    assert spec.commit_timeout_sec == 600
     assert spec.cache_dir == Path("./workspace/bootstrap")
     assert spec.platform == "linux/amd64"
     assert spec.user_dockerfile is None

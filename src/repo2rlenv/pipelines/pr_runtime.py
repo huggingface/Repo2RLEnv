@@ -38,6 +38,7 @@ Released under Apache-2.0 along with the rest of Repo2RLEnv.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import posixpath
@@ -200,8 +201,59 @@ def _reflow_pr_body(body: str) -> str:
 _path_is_test = is_test_path
 
 
-# Match `diff --git a/<path> b/<path>` block boundaries to split a unified diff
-_DIFF_HEADER_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)$", re.MULTILINE)
+# File boundaries must not depend on whether Git quotes or spaces a path.
+_DIFF_HEADER_RE = re.compile(r'^diff --git (?:a/|"a/).+$', re.MULTILINE)
+_QUOTED_GIT_PATH = r'"(?:\\.|[^"\\])*"'
+_DIFF_PATH_RE = re.compile(
+    rf"^diff --git (?P<source>{_QUOTED_GIT_PATH}|a/.*) (?P<target>{_QUOTED_GIT_PATH}|b/.*)$"
+)
+
+
+def _git_path(raw: str, *, prefixed: bool = True) -> str:
+    """Decode a Git path, including UTF-8 bytes in C-quoted octal escapes."""
+    if raw.startswith('"') and raw.endswith('"'):
+        try:
+            raw = ast.literal_eval(raw)
+            try:
+                raw = raw.encode("latin-1").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                pass
+        except (SyntaxError, ValueError):
+            return ""
+    return raw[2:] if prefixed and raw.startswith(("a/", "b/")) else raw
+
+
+def _paths_in_diff_block(block: str) -> tuple[str, str]:
+    """Use file markers to disambiguate paths containing header separators."""
+    match = _DIFF_PATH_RE.match(block.split("\n", 1)[0])
+    source = _git_path(match.group("source")) if match else ""
+    target = _git_path(match.group("target")) if match else ""
+    for line in block.splitlines()[1:]:
+        if line.startswith(("--- ", "+++ ")):
+            path = _git_path(line[4:].split("\t", 1)[0])
+            if path == "/dev/null":
+                continue
+            if line.startswith("--- "):
+                source = path
+            else:
+                target = path
+        elif line.startswith(("rename from ", "copy from ")):
+            source = _git_path(line.split(" ", 2)[2], prefixed=False)
+        elif line.startswith(("rename to ", "copy to ")):
+            target = _git_path(line.split(" ", 2)[2], prefixed=False)
+        elif line.startswith("@@ "):
+            break
+    return source, target
+
+
+def _diff_blocks(unified_diff: str) -> list[str]:
+    matches = list(_DIFF_HEADER_RE.finditer(unified_diff))
+    return [
+        unified_diff[
+            match.start() : matches[i + 1].start() if i + 1 < len(matches) else len(unified_diff)
+        ]
+        for i, match in enumerate(matches)
+    ]
 
 
 def split_patch_and_test_patch(unified_diff: str) -> tuple[str, str]:
@@ -216,20 +268,15 @@ def split_patch_and_test_patch(unified_diff: str) -> tuple[str, str]:
     if not unified_diff.strip():
         return "", ""
 
-    # Find each "diff --git a/X b/Y" header and the byte offset where its block starts
-    matches = list(_DIFF_HEADER_RE.finditer(unified_diff))
-    if not matches:
+    blocks = _diff_blocks(unified_diff)
+    if not blocks:
         # Empty / malformed — return whole thing as patch
         return unified_diff, ""
 
     patch_parts: list[str] = []
     test_parts: list[str] = []
-    for i, m in enumerate(matches):
-        start = m.start()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(unified_diff)
-        block = unified_diff[start:end]
-        path_a = m.group(1)
-        path_b = m.group(2)
+    for block in blocks:
+        path_a, path_b = _paths_in_diff_block(block)
         # If EITHER path looks like a test file (covers renames, new files), it's a test
         if _path_is_test(path_a) or _path_is_test(path_b):
             test_parts.append(block)
@@ -566,18 +613,20 @@ def _trusted_python() -> str:
     )
 
 
-def rebuild_submission(copy_timeout: int | None) -> str:
+def rebuild_submission(copy_timeout: int | None, max_bytes: int | None = None) -> str:
     """Shell block: rebuild /workspace from the image's copy plus the agent's diff.
 
     Exit statuses of `grader_tools.py rebuild`: 3 (before the agent's tree is
     read) and 4 (copying the image's repository) are grader infrastructure,
     ungraded. A word other than `ok` is the submission's doing, and so is any
-    other failure, an out-of-memory kill included: graded 0.
+    other failure, an out-of-memory kill included: graded 0. A source diff over
+    `max_bytes` (the tool's 16 MiB default when unset) is `too_large`.
     """
     copy = f" --copy-timeout {int(copy_timeout)}" if copy_timeout else ""
+    limit = f" --max-bytes {int(max_bytes)}" if max_bytes else ""
     return (
         'R2E_SUBMISSION="$("$R2E_PY" -B -I -S "$SCRIPT_DIR/grader_tools.py" rebuild '
-        f"--agent /workspace --pristine {PRISTINE}{copy} "
+        f"--agent /workspace --pristine {PRISTINE}{copy}{limit} "
         "--patch-out /logs/verifier/submission.patch "
         '--report-out /logs/verifier/submission.json)"\n'
         "R2E_REBUILD_RC=$?\n"
@@ -837,6 +886,7 @@ def build_separate_eval_script(
     run_timeout: int | None = None,
     copy_timeout: int | None = None,
     mutants: Mutants | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """`tests/test.sh` for Harbor's separate verifier (``SEPARATE_VERIFIER``).
 
@@ -889,7 +939,9 @@ def build_separate_eval_script(
         '--mutants "$SCRIPT_DIR/mutants.json"'
     )
     script = (
-        separate_head(language) + rebuild_submission(copy_timeout) + "cd /workspace\n"
+        separate_head(language)
+        + rebuild_submission(copy_timeout, max_submission_bytes)
+        + "cd /workspace\n"
         "git config --global --add safe.directory /workspace\n"
         f"{reset} || true\n"  # tolerate test files that didn't exist at base
         # The configuration guard restores runner configuration from base and
@@ -958,6 +1010,7 @@ def build_eval_script(
     run_timeout: int | None = None,
     copy_timeout: int | None = None,
     mutants: Mutants | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """The `tests/test.sh` every native runtime task ships (see
     ``build_separate_eval_script``): graded in Harbor's separate verifier."""
@@ -971,6 +1024,7 @@ def build_eval_script(
         run_timeout=run_timeout,
         copy_timeout=copy_timeout,
         mutants=mutants,
+        max_submission_bytes=max_submission_bytes,
     )
 
 
@@ -993,10 +1047,10 @@ def _files_in_patch(unified_diff: str) -> list[str]:
     if not unified_diff.strip():
         return []
     seen: list[str] = []
-    for m in _DIFF_HEADER_RE.finditer(unified_diff):
-        b = m.group(2)
-        if b not in seen:
-            seen.append(b)
+    for block in _diff_blocks(unified_diff):
+        _, target = _paths_in_diff_block(block)
+        if target and target not in seen:
+            seen.append(target)
     return seen
 
 
@@ -1216,6 +1270,29 @@ def _go_packages_from_test_files(test_files: list[str]) -> list[str]:
     return pkgs
 
 
+def _go_packages_under_cwd(go_pkgs: list[str]) -> str:
+    """Shell substitution listing the targeted packages of the module `go test` runs in.
+
+    A repository with nested Go modules is tested by a command that changes into
+    each module, where a path from the repository root names no package. A package
+    belongs to the nearest directory above it that has a `go.mod`, so a module
+    nested in another is left to its own run. A module holding none of the
+    packages gets `unsafe`, which has no tests, so `go test` succeeds there
+    without a result. Outside a git checkout the module's whole suite runs.
+    """
+    dirs = " ".join(shlex.quote(pkg.removeprefix("./").strip("/")) for pkg in go_pkgs)
+    return (
+        "$(top=$(git rev-parse --show-toplevel) || { echo ./...; exit; }; here=$(pwd -P); found=; "
+        f"for pkg in {dirs}; do "
+        'dir="$top${pkg:+/$pkg}"; '
+        'while [ "$dir" != "$here" ] && [ "$dir" != "$top" ] && [ ! -f "$dir/go.mod" ]; '
+        'do dir=$(dirname "$dir"); done; '
+        'if [ "$dir" = "$here" ]; then dir="$top${pkg:+/$pkg}/"; echo "./${dir#"$here"/}"; found=1; fi; '
+        "done; "
+        '[ -n "$found" ] || echo unsafe)'
+    )
+
+
 def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> list[str]:
     """Limit the test invocation to the file paths the PR's test_patch touches.
 
@@ -1226,7 +1303,8 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
       pytest / py.test: append the changed .py test files as positional args
       jest:    append the changed .js/.ts test files as positional args
       go test: replace `./...` (or trailing nothing) with the package
-               directories containing changed `*_test.go` files
+               directories containing changed `*_test.go` files; a command
+               that `cd`s into nested modules gets each module's own packages
       cargo:   no targeting — Rust's filter is name-substring, not file
                (we'd need to introspect test names; whole-suite is fine)
 
@@ -1264,7 +1342,12 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
         elif re.search(r"\bgo\s+test\b", cmd) and go_pkgs:
             # Replace `./...` with the targeted packages; if neither is present,
             # append the packages
-            if "./..." in cmd:
+            if "./..." in cmd and re.search(r"\bcd\s", cmd):
+                # Unquoted, so the substitution expands to one argument per package.
+                cmd = re.sub(
+                    r"""(["']?)\./\.\.\.\1""", lambda _: _go_packages_under_cwd(go_pkgs), cmd
+                )
+            elif "./..." in cmd:
                 cmd = cmd.replace("./...", " ".join(go_pkgs))
             elif not re.search(r"\b\./\S+\b", cmd):
                 cmd = cmd.rstrip() + " " + " ".join(go_pkgs)
@@ -1415,7 +1498,7 @@ class PRRuntimePipeline:
                         from repo2rlenv.pipelines.pr_runtime_validate import validate_pr
 
                         targeted_cmds = targeted_test_cmds_for_pr(
-                            normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
+                            normalize_test_cmds_for_runtime(self._test_cmds()),
                             _files_in_patch(test_patch),
                         )
                         outcome = validate_pr(
@@ -1427,6 +1510,7 @@ class PRRuntimePipeline:
                             language=self.bootstrap.language.value,
                             timeout=self.options.validation_timeout_sec,
                             fresh_stages=self.options.fresh_validation_stages,
+                            max_submission_bytes=self.options.max_submission_bytes,
                         )
                         fail_to_pass = outcome.fail_to_pass
                         pass_to_pass = outcome.pass_to_pass
@@ -1574,6 +1658,10 @@ class PRRuntimePipeline:
 
     # ----- sandbox -----------------------------------------------------------
 
+    def _test_cmds(self) -> list[str]:
+        """The configured test commands, else the ones the bootstrap agent recorded."""
+        return self.options.test_cmds or self.bootstrap.test_cmds
+
     def _start_validation_sandbox(self):
         """Spin up a DockerSandbox from the bootstrap image (shared across PRs)."""
         # The bootstrap image already contains the repo at the bootstrap-time HEAD.
@@ -1615,7 +1703,7 @@ class PRRuntimePipeline:
 
         # Grade with exactly what validation ran (Node script indirection resolved).
         resolved_test_cmds = test_cmds or targeted_test_cmds_for_pr(
-            normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
+            normalize_test_cmds_for_runtime(self._test_cmds()),
             _files_in_patch(test_patch),
         )
         eval_script = build_eval_script(
@@ -1628,6 +1716,7 @@ class PRRuntimePipeline:
             run_timeout=timing.run_timeout if timing is not None else None,
             copy_timeout=timing.copy_timeout if timing is not None else None,
             mutants=mutants,
+            max_submission_bytes=self.options.max_submission_bytes,
         )
         # Use image_tag for local-only bootstraps (Docker can resolve locally),
         # image_digest only when the image is in a registry that BuildKit can

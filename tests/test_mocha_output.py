@@ -446,3 +446,154 @@ def test_mocha_windows_check_mark_is_read_as_mocha(parser):
 def test_jest_log_without_glyphs_is_untouched(parser):
     log = "FAIL  b.test.js\n  Suite\n    \u2713 ok (1 ms)\n"
     assert parser(log) == {"b.test.js > Suite > ok": "PASSED"}
+
+
+def test_epilogue_dash_and_numbered_lines_do_not_exit_epilogue(parser):
+    log = (
+        "  Parser\n"
+        "    \u2714 passes\n"
+        "    1) first failure\n"
+        "    2) second failure\n"
+        "\n"
+        "  1 passing (8ms)\n"
+        "  2 failing\n"
+        "\n"
+        "  1) Parser\n"
+        "       first failure:\n"
+        "     AssertionError: validation failed:\n"
+        "      - missing field\n"
+        "      - bad type\n"
+        "      1) numbered detail\n"
+        "      \u2714 quoted check\n"
+        "      at Context.<anonymous> (test/parser.spec.js:4:12)\n"
+        "\n"
+        "  2) Parser\n"
+        "       second failure:\n"
+        "     Error: boom\n"
+        "      - extra detail\n"
+        "      at Context.<anonymous> (test/parser.spec.js:9:12)\n"
+    )
+    assert parser(log) == {
+        "Parser > passes": "PASSED",
+        "Parser > first failure": "FAILED",
+        "Parser > second failure": "FAILED",
+    }
+
+
+def test_final_failure_block_diff_lines_are_ignored(parser):
+    log = (
+        "  Parser\n"
+        "    \u2714 passes\n"
+        "    1) fails with diff\n"
+        "\n"
+        "  1 passing (5ms)\n"
+        "  1 failing\n"
+        "\n"
+        "  1) Parser\n"
+        "       fails with diff:\n"
+        "\n"
+        "      AssertionError: expected strings to match\n"
+        "      + expected - actual\n"
+        "\n"
+        "      - actual line\n"
+        "      + expected line\n"
+        "      2) stray numbered item\n"
+        "\n"
+        "      at Context.<anonymous> (test/parser.spec.js:12:5)\n"
+    )
+    assert parser(log) == {
+        "Parser > passes": "PASSED",
+        "Parser > fails with diff": "FAILED",
+    }
+
+
+def test_epilogue_diff_and_pending_summary_do_not_leak_suites(parser):
+    deep_equal_then_root = (
+        "  API\n"
+        "    1) fails hard\n"
+        "\n"
+        "  0 passing (5ms)\n"
+        "  1 failing\n"
+        "\n"
+        "  1) API\n"
+        "       fails hard:\n"
+        "      AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n"
+        "  {\n"
+        "    nested: {\n"
+        "+     a: 1\n"
+        "-     a: 2\n"
+        "    }\n"
+        "  }\n"
+        "      at Context.<anonymous> (test/api.spec.js:5:10)\n"
+        "\n"
+        "\n"
+        "  \u2714 root test in second run\n"
+        "  API2\n"
+        "    \u2714 works\n"
+        "\n"
+        "  2 passing (2ms)\n"
+    )
+    assert parser(deep_equal_then_root) == {
+        "API > fails hard": "FAILED",
+        "root test in second run": "PASSED",
+        "API2 > works": "PASSED",
+    }
+
+    pending_then_second_run = (
+        "  Math\n"
+        "    \u2714 adds\n"
+        "    - skipped\n"
+        "\n"
+        "  1 passing (4ms)\n"
+        "  1 pending\n"
+        "\n"
+        "  \u2714 root after pending\n"
+        "  API\n"
+        "    \u2714 handles request\n"
+        "\n"
+        "  2 passing (2ms)\n"
+    )
+    assert parser(pending_then_second_run) == {
+        "Math > adds": "PASSED",
+        "Math > skipped": "SKIPPED",
+        "root after pending": "PASSED",
+        "API > handles request": "PASSED",
+    }
+
+
+def test_second_run_nested_suite_after_epilogue_diffs(parser):
+    log = (
+        "  Parser\n"
+        "    1) first\n"
+        "    2) second\n"
+        "\n"
+        "  0 passing (6ms)\n"
+        "  2 failing\n"
+        "\n"
+        "  1) Parser\n"
+        "       first:\n"
+        "     AssertionError: bad\n"
+        "      - first diff\n"
+        "      at Context.<anonymous> (test/p.spec.js:4:5)\n"
+        "\n"
+        "  2) Parser\n"
+        "       second:\n"
+        "     AssertionError: worse\n"
+        "      - second diff\n"
+        "      at Context.<anonymous> (test/p.spec.js:8:5)\n"
+        "\n"
+        "\n"
+        "  API\n"
+        "    GET /items\n"
+        "      1) rejects invalid\n"
+        "      \u2714 accepts valid\n"
+        "\n"
+        "  1 passing (3ms)\n"
+        "  1 failing\n"
+    )
+    assert parser(log) == {
+        "Parser > first": "FAILED",
+        "Parser > second": "FAILED",
+        "API > GET /items > rejects invalid": "FAILED",
+        "API > GET /items > accepts valid": "PASSED",
+    }

@@ -42,6 +42,42 @@ def test_writes_full_directory(tmp_path: Path):
     assert (out / "solution" / "patch.diff").is_file()
 
 
+@pytest.mark.parametrize("sibling", ["demo__repo-1-backup", "outside"])
+def test_aux_files_cannot_escape_into_sibling_directories(tmp_path: Path, sibling: str):
+    task = _make_task()
+    task.aux_files = {f"../{sibling}/escaped.txt": "must not be written"}
+
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+
+    assert not (tmp_path / sibling / "escaped.txt").exists()
+
+
+def test_aux_files_cannot_follow_a_symlink_into_a_sibling(tmp_path: Path):
+    task = _make_task()
+    task_dir = tmp_path / task.name
+    task_dir.mkdir()
+    outside = tmp_path / f"{task.name}-backup"
+    outside.mkdir()
+    try:
+        (task_dir / "linked").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("host does not support directory symlinks")
+    task.aux_files = {"linked/escaped.txt": "must not be written"}
+
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+
+    assert not (outside / "escaped.txt").exists()
+
+
+def test_aux_files_allow_nested_files_within_the_task(tmp_path: Path):
+    task = _make_task()
+    task.aux_files = {"tests/fixtures/input.txt": "input"}
+    out = write_harbor_task(task, tmp_path)
+    assert (out / "tests/fixtures/input.txt").read_text(encoding="utf-8") == "input"
+
+
 def test_task_toml_is_valid_toml_with_harbor_layout(tmp_path: Path):
     task = _make_task()
     out = write_harbor_task(task, tmp_path)
@@ -254,6 +290,36 @@ def test_multi_step_content_hash_covers_every_step(tmp_path: Path):
     assert digest(changed, tmp_path / "b") != base
 
 
+def test_step_tests_set_executable_reward_metadata(tmp_path: Path):
+    out = write_harbor_task(_make_multi_step_task(), tmp_path)
+    data = tomllib.loads((out / "task.toml").read_text(encoding="utf-8"))
+    assert "test_execution" in data["metadata"]["repo2env"]["reward_kinds"]
+
+
+@pytest.mark.parametrize("name", ["round 1", "caf\u00e9", "x" * 255])
+def test_multi_step_names_match_real_harbor_contract(tmp_path: Path, name: str):
+    pytest.importorskip("harbor")
+    from harbor.models.task.task import Task
+
+    task = _make_multi_step_task(test_script="#!/bin/bash\necho 1\n")
+    task.steps[0].name = name
+    out = write_harbor_task(task, tmp_path)
+    loaded = Task(out)
+    assert loaded.has_steps
+    assert loaded.step_instruction(name) == task.steps[0].instruction
+    assert [step.name for step in loaded.config.steps] == [name, "extend"]
+
+
+@pytest.mark.parametrize("path", ["../implement-backup/escape.txt", "../../outside.txt"])
+def test_step_aux_files_remain_in_step_directory(tmp_path: Path, path: str):
+    task = _make_multi_step_task()
+    task.steps[0].aux_files = {path: "must not escape"}
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+    assert not list(tmp_path.rglob("escape.txt"))
+    assert not list(tmp_path.rglob("outside.txt"))
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -267,9 +333,24 @@ def test_multi_step_rejects_task_level_fields(tmp_path: Path, kwargs):
         write_harbor_task(_make_multi_step_task(**kwargs), tmp_path)
 
 
-@pytest.mark.parametrize("names", [["a/b"], ["../up"], ["round 1"], ["dup", "DUP"]])
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["a/b"],
+        ["../up"],
+        ["CON"],
+        ["nul.txt"],
+        ["step."],
+        ["step "],
+        ["x" * 256],
+        ["dup", "DUP"],
+        ["caf\u00e9", "cafe\u0301"],
+        ["\ud800"],
+    ],
+)
 def test_multi_step_rejects_bad_step_names(tmp_path: Path, names):
     task = _make_multi_step_task()
     task.steps = [HarborStep(name=n, instruction="x", oracle_diff="y") for n in names]
     with pytest.raises(ValueError):
         write_harbor_task(task, tmp_path)
+    assert not (tmp_path / task.name).exists()

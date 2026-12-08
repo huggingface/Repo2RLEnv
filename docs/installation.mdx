@@ -102,8 +102,10 @@ is not automatically compatible with the controller or Harbor integration.
 
 ### Filelock security override
 
-Version 0.9.6 and later require patched `filelock>=4.2.1,<5` with a
-compatible stable LiteLLM release. **No filelock override is needed.** The workaround
+The current source tree requires `filelock>=4.3.3,<5` with a compatible stable
+LiteLLM release. **No filelock override is needed.** Releases 0.9.6 and 0.9.7
+only require 4.2.1; refresh Filelock to 4.3.3 or later in those environments to
+pick up the subsequent security fixes. The workaround
 for older 0.9.5 installations is historical; see the
 [0.9.5 release notes](release_notes/HISTORY.md#v095-verifier-hardening-and-stable-dependency-updates).
 Prefer a fresh, supported installation when upgrading.

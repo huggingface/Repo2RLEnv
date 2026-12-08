@@ -347,6 +347,25 @@ def test_emitted_multi_step_task_is_valid(tmp_path: Path):
     assert _errors(validate_task(task_dir, _load(task_dir), oracle=True)) == set()
 
 
+@pytest.mark.parametrize("per_step", [False, True])
+def test_multi_step_warns_about_unchecked_verifier_contracts(tmp_path: Path, per_step: bool):
+    task_dir = _multi_step(tmp_path)
+    data = _load(task_dir)
+    config = data["steps"][0] if per_step else data
+    config["verifier"] = {"environment_mode": "separate"}
+    findings = validate_task(task_dir, data, oracle=True)
+    warnings = [f.message for f in findings if f.severity == "warning"]
+    assert any("pipeline-specific verifier assets" in message for message in warnings)
+    assert any("separate-verifier contracts are not checked" in message for message in warnings)
+
+
+def test_multi_step_checks_reward_metadata(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    data = _load(task_dir)
+    data["metadata"]["repo2env"]["reward_kinds"] = "test_execution"
+    assert _errors(validate_task(task_dir, data)) == {"task.toml"}
+
+
 @pytest.mark.parametrize(
     "rel",
     [

@@ -556,6 +556,7 @@ _VITEST_TEST_RE = re.compile(
 # use it on Windows), so a √-only log is recognized by mocha's epilogue.
 _MOCHA_MARKER_RE = re.compile(r"^\s*(?:\d+ passing \(|✔ )", re.MULTILINE)
 _MOCHA_EPILOGUE_RE = re.compile(r"^\s*\d+ passing \(")
+_MOCHA_PENDING_RE = re.compile(r"^\s*\d+ pending\b")
 _MOCHA_FAILING_RE = re.compile(r"^\s*(?P<count>\d+) failing\b")
 _MOCHA_TEST_RE = re.compile(
     r"^(?P<indent>\s*)(?:(?P<passed>[✔✓√])|(?P<failed>\d+\))|(?P<pending>-))\s"
@@ -569,28 +570,63 @@ def _parse_mocha(log: str) -> dict[str, str]:
     out: dict[str, str] = {}
     suites: list[tuple[int, str]] = []
     in_epilogue = False
+    in_failure_body = False
     failures_left = 0
+    next_failure = 1
     for raw in log.split("\n"):
         line = raw.rstrip()
         stripped = line.lstrip()
         if not stripped:
             continue
         indent = len(line) - len(stripped)
-        if _MOCHA_EPILOGUE_RE.match(line):
-            in_epilogue, failures_left = True, 0
+        if not (in_epilogue and failures_left > 0) and _MOCHA_EPILOGUE_RE.match(line):
+            suites = []
+            in_epilogue = True
+            in_failure_body = False
+            failures_left = 0
+            next_failure = 1
             continue
         if in_epilogue:
-            failing = _MOCHA_FAILING_RE.match(line)
-            if failing:
-                failures_left = int(failing.group("count"))
+            if not in_failure_body:
+                if _MOCHA_PENDING_RE.match(line):
+                    continue
+                failing = _MOCHA_FAILING_RE.match(line)
+                if failing:
+                    failures_left = int(failing.group("count"))
+                    next_failure = 1
+                    continue
+                if failures_left == 0:
+                    in_epilogue = False
+            if in_epilogue and failures_left > 0:
+                m = _MOCHA_TEST_RE.match(line)
+                if m and indent == 2 and m.group("failed") == f"{next_failure})":
+                    failures_left -= 1
+                    next_failure += 1
+                    in_failure_body = True
+                    suites = []
                 continue
+            if in_epilogue and in_failure_body:
+                expected_indent = suites[-1][0] + 2 if suites else 2
+                m = _MOCHA_TEST_RE.match(line)
+                if m:
+                    valid_restart = (indent in (2, expected_indent)) and (
+                        not m.group("failed") or m.group("failed") == "1)"
+                    )
+                    if valid_restart:
+                        in_epilogue = False
+                        in_failure_body = False
+                    else:
+                        suites = []
+                        continue
+                else:
+                    if indent >= 2 and indent % 2 == 0 and indent <= expected_indent:
+                        suites = [(i, t) for i, t in suites if i < indent]
+                        suites.append((indent, stripped))
+                    else:
+                        suites = []
+                    continue
         m = _MOCHA_TEST_RE.match(line)
         if m:
-            if in_epilogue:
-                if m.group("failed") and indent == 2 and failures_left > 0:
-                    failures_left -= 1
-                    continue
-                in_epilogue = False
             status = PASSED if m.group("passed") else FAILED if m.group("failed") else SKIPPED
             describes = [title for ind, title in suites if ind < indent]
             _record_worst(out, " > ".join([*describes, m.group("name")]), status)

@@ -46,9 +46,7 @@ from typing import Any
 
 import tomli_w
 
-# Harbor's portable step-name rule (`harbor.models.task.step_name`), narrowed
-# to the characters every filesystem and shell handles without quoting.
-_STEP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+from repo2rlenv.spec.step_names import is_portable_step_name, step_name_key
 
 
 @dataclass(slots=True)
@@ -124,11 +122,11 @@ def _check_steps(task: HarborTask) -> None:
         )
     seen: set[str] = set()
     for step in task.steps:
-        if not _STEP_NAME_RE.fullmatch(step.name):
-            raise ValueError(f"step name must match {_STEP_NAME_RE.pattern}: {step.name!r}")
-        if step.name.lower() in seen:
+        if not is_portable_step_name(step.name):
+            raise ValueError(f"step name is not a portable name: {step.name!r}")
+        if step_name_key(step.name) in seen:
             raise ValueError(f"duplicate step name: {step.name!r}")
-        seen.add(step.name.lower())
+        seen.add(step_name_key(step.name))
 
 
 def _write_solution(sol_dir: Path, oracle_diff: str) -> None:
@@ -161,7 +159,7 @@ def _write_aux_files(root: Path, aux_files: dict[str, str]) -> None:
     for rel_path, content in aux_files.items():
         # Defensive: keep aux files inside the task dir.
         target = (root / rel_path).resolve()
-        if not str(target).startswith(str(root.resolve())):
+        if not target.is_relative_to(root.resolve()):
             raise ValueError(f"aux_file path escapes task dir: {rel_path!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
@@ -196,7 +194,7 @@ def write_harbor_task(task: HarborTask, dest_dir: Path) -> Path:
     repo2env["evaluation"] = generated_evaluation()
     # Default reward kinds — sandbox-required tasks override with
     # test_execution as the primary signal
-    if task.test_script is not None:
+    if task.test_script is not None or any(step.test_script is not None for step in task.steps):
         repo2env.setdefault("reward_kinds", ["test_execution", "diff_similarity"])
     else:
         repo2env.setdefault("reward_kinds", ["diff_similarity"])

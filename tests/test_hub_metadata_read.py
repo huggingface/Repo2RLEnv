@@ -13,7 +13,7 @@ from unittest import mock
 
 import pytest
 
-from repo2rlenv.hub import _read_task_metadata, push_to_hub
+from repo2rlenv.hub import _read_task_metadata, pull_from_hub, push_to_hub
 from repo2rlenv.spec.input import AuthSpec
 
 
@@ -314,3 +314,114 @@ def test_push_preserves_enriched_manifest(
     assert "validation" in m and m["validation"]["command_resolved"] == 1  # preserved
     assert m["tasks"][0]["title"] == title
     assert "Validation & composition" in uploaded["readme"]  # card reflects it
+
+
+def test_push_discards_stale_staging_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A leftover .r2e_staging dir from an interrupted push must not leak deleted tasks."""
+    import json
+
+    _make_task(tmp_path, pipeline="pr_runtime", repo="o/r", name="current-task")
+    stale_tasks = tmp_path / ".r2e_staging" / "tasks"
+    stale_tasks.mkdir(parents=True)
+    _make_task(stale_tasks, pipeline="pr_runtime", repo="o/r", name="deleted-task")
+
+    monkeypatch.setattr("repo2rlenv.hub.resolve_hf_token", lambda _auth: "fake-token")
+    observed: dict[str, object] = {}
+
+    class _Api:
+        def create_repo(self, *a, **k): ...
+
+        def upload_folder(self, *, folder_path, **k):
+            staging = Path(folder_path)
+            observed["staged_tasks"] = sorted(p.name for p in (staging / "tasks").iterdir())
+            observed["manifest"] = json.loads(
+                (staging / "manifest.json").read_text(encoding="utf-8")
+            )
+
+            class _Op:
+                oid = "deadbeef"
+
+            return _Op()
+
+        def upload_file(self, *a, **k): ...
+
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token=None: _Api())
+
+    result = push_to_hub(tmp_path, "owner/ds", AuthSpec())
+
+    assert result.task_count == 1
+    assert observed["staged_tasks"] == ["current-task"]
+    manifest = observed["manifest"]
+    assert isinstance(manifest, dict)
+    assert [row["task_id"] for row in manifest["tasks"]] == ["current-task"]
+    assert not (tmp_path / ".r2e_staging").exists()
+
+
+def test_push_cleans_staging_on_upload_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Upload errors must not leave .r2e_staging behind in the dataset directory."""
+    _make_task(tmp_path, pipeline="pr_runtime", repo="o/r")
+    monkeypatch.setattr("repo2rlenv.hub.resolve_hf_token", lambda _auth: "fake-token")
+
+    class _FailingApi:
+        def create_repo(self, *a, **k): ...
+
+        def upload_folder(self, *a, **k):
+            raise RuntimeError("upload failed")
+
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token=None: _FailingApi())
+
+    with pytest.raises(RuntimeError, match="upload failed"):
+        push_to_hub(tmp_path, "owner/ds", AuthSpec())
+
+    assert not (tmp_path / ".r2e_staging").exists()
+
+
+def test_pull_discards_stale_snapshot_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leftover .r2e_snapshot dir must not leak stale tasks into a fresh pull."""
+    local_dir = tmp_path / "out"
+    stale_tasks = local_dir / ".r2e_snapshot" / "tasks"
+    stale_tasks.mkdir(parents=True)
+    _make_task(stale_tasks, pipeline="pr_runtime", repo="o/r", name="stale-task")
+
+    monkeypatch.setattr("repo2rlenv.hub.resolve_hf_token", lambda _auth: "fake-token")
+
+    def fake_snapshot_download(*, local_dir: str, **_kwargs):
+        snap = Path(local_dir)
+        tasks = snap / "tasks"
+        tasks.mkdir(parents=True, exist_ok=True)
+        _make_task(tasks, pipeline="pr_runtime", repo="o/r", name="fresh-task")
+        return str(snap)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fake_snapshot_download)
+
+    result = pull_from_hub("owner/ds", local_dir, task="fresh-task")
+
+    assert result.task_count == 1
+    assert (local_dir / "fresh-task" / "task.toml").is_file()
+    assert not (local_dir / "stale-task").exists()
+    assert not (local_dir / ".r2e_snapshot").exists()
+
+
+def test_pull_cleans_snapshot_on_invalid_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing tasks/ in the downloaded snapshot must still clean up .r2e_snapshot."""
+    local_dir = tmp_path / "out"
+    monkeypatch.setattr("repo2rlenv.hub.resolve_hf_token", lambda _auth: "fake-token")
+
+    def fake_snapshot_download(*, local_dir: str, **_kwargs):
+        snap = Path(local_dir)
+        snap.mkdir(parents=True, exist_ok=True)
+        (snap / "README.md").write_text("empty", encoding="utf-8")
+        return str(snap)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fake_snapshot_download)
+
+    with pytest.raises(RuntimeError, match="no `tasks/` subdir"):
+        pull_from_hub("owner/ds", local_dir)
+
+    assert not (local_dir / ".r2e_snapshot").exists()

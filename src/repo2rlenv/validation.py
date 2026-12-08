@@ -29,7 +29,8 @@ the verifier assets Repo2RLEnv itself emits are checked in detail.
 Multi-step (`[[steps]]`) tasks are checked per step: each step needs
 steps/<name>/instruction.md, and a test script either in steps/<name>/tests/
 or at the top-level tests/ Harbor falls back to. Pipeline-specific verifier
-assets are not checked per step.
+assets and separate-verifier contracts are not checked per step; these gaps
+produce warnings instead of silently reporting a complete validation.
 """
 
 from __future__ import annotations
@@ -37,13 +38,13 @@ from __future__ import annotations
 import ast
 import json
 import re
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 from repo2rlenv.registry.integration import ReproMode
 from repo2rlenv.spec.input import PipelineName
+from repo2rlenv.spec.step_names import is_portable_step_name, step_name_key
 
 Severity = Literal["error", "warning"]
 
@@ -71,12 +72,6 @@ DIFF_VERIFIER_PIPELINES = frozenset({"pr_diff"})
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _FROM_LINE_RE = re.compile(r"^\s*FROM\s+(\S+)", re.IGNORECASE | re.MULTILINE)
 _DIFF_FILE_HEADER_RE = re.compile(r"^(diff --git |\+\+\+ )", re.MULTILINE)
-# Harbor's step-name rule (`harbor.models.task.step_name`): one portable
-# directory name on every host OS.
-_STEP_NAME_INVALID_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
-_WINDOWS_DEVICE_NAME_RE = re.compile(
-    r"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$", re.IGNORECASE
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +120,27 @@ def validate_task(task_dir: Path, data: dict[str, Any], *, oracle: bool = False)
     steps = data.get("steps")
     if steps:
         step_names = _check_steps_layout(task_dir, steps, env_cfg, r2e, script_ext, report)
+        if r2e is not None:
+            _reward_kinds(r2e, report)
+            pipeline = r2e.get("pipeline")
+            if pipeline is not None:
+                report.warn(
+                    "task.toml",
+                    f"multi-step task: pipeline-specific verifier assets for {pipeline!r} "
+                    "are not checked; validate every step with Harbor controls",
+                )
+        verifier = data.get("verifier", {})
+        configs = [verifier]
+        if isinstance(steps, list):
+            configs.extend(step.get("verifier", {}) for step in steps if isinstance(step, dict))
+        if any(
+            isinstance(cfg, dict) and cfg.get("environment_mode") == "separate" for cfg in configs
+        ):
+            report.warn(
+                "task.toml",
+                "multi-step separate-verifier contracts are not checked; validate artifact "
+                "transfer and verifier isolation in Harbor for every step",
+            )
     else:
         step_names = []
         _check_layout(task_dir, env_cfg, r2e, script_ext, report)
@@ -233,10 +249,10 @@ def _check_steps_layout(
     seen: set[str] = set()
     for index, step in enumerate(steps):
         name = step.get("name")
-        if not _is_portable_step_name(name):
+        if not is_portable_step_name(name):
             report.error("task.toml", f"steps[{index}].name is not a portable name: {name!r}")
             continue
-        key = unicodedata.normalize("NFC", name).casefold()
+        key = step_name_key(name)
         if key in seen:
             report.error("task.toml", f"duplicate step name {name!r}")
             continue
@@ -249,18 +265,6 @@ def _check_steps_layout(
         if step_tests.is_dir() or (r2e is not None and not has_fallback_tests):
             _check_nonempty_file(task_dir, f"{prefix}{test_script}", report)
     return names
-
-
-def _is_portable_step_name(name: Any) -> bool:
-    return (
-        isinstance(name, str)
-        and bool(name.strip())
-        and name not in (".", "..")
-        and not name.endswith((".", " "))
-        and not _STEP_NAME_INVALID_RE.search(name)
-        and not _WINDOWS_DEVICE_NAME_RE.fullmatch(name.partition(".")[0].rstrip(" "))
-        and len(name.encode("utf-8")) <= 255
-    )
 
 
 def _reward_kinds(r2e: dict[str, Any], report: _Report) -> list[str]:

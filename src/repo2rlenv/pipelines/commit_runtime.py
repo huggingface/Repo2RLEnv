@@ -382,7 +382,7 @@ class CommitRuntimePipeline:
                         from repo2rlenv.pipelines.pr_runtime_validate import validate_pr
 
                         targeted_cmds = targeted_test_cmds_for_pr(
-                            normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
+                            normalize_test_cmds_for_runtime(self._test_cmds()),
                             _files_in_patch(test_patch),
                         )
                         outcome = validate_pr(
@@ -533,6 +533,10 @@ class CommitRuntimePipeline:
 
     # ----- sandbox -----------------------------------------------------------
 
+    def _test_cmds(self) -> list[str]:
+        """The configured test commands, else the ones the bootstrap agent recorded."""
+        return self.options.test_cmds or self.bootstrap.test_cmds
+
     def _start_validation_sandbox(self):
         """Spin up a DockerSandbox from the bootstrap image (shared across commits)."""
         from repo2rlenv.bootstrap.docker import DockerSandbox
@@ -582,7 +586,7 @@ class CommitRuntimePipeline:
             # Grade with exactly what validation ran (Node script indirection resolved).
             test_cmds=test_cmds
             or targeted_test_cmds_for_pr(
-                normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
+                normalize_test_cmds_for_runtime(self._test_cmds()),
                 _files_in_patch(test_patch),
             ),
             language=self.bootstrap.language.value,
