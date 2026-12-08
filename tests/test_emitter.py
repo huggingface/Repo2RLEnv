@@ -310,12 +310,31 @@ def test_multi_step_names_match_real_harbor_contract(tmp_path: Path, name: str):
     assert [step.name for step in loaded.config.steps] == [name, "extend"]
 
 
-@pytest.mark.parametrize("path", ["../implement-backup/escape.txt", "../../outside.txt"])
-def test_step_aux_files_remain_in_step_directory(tmp_path: Path, path: str):
-    task = _make_multi_step_task()
-    task.steps[0].aux_files = {path: "must not escape"}
+@pytest.mark.parametrize("path", ["", ".", "./", "sub/.."])
+def test_aux_files_reject_root_directory_paths(tmp_path: Path, path: str):
+    task = _make_task()
+    task.aux_files = {path: "must not target root"}
     with pytest.raises(ValueError, match="aux_file path escapes task dir"):
         write_harbor_task(task, tmp_path)
+    assert not (tmp_path / task.name).exists()
+
+
+def test_aux_files_reject_absolute_paths_even_inside_task_dir(tmp_path: Path):
+    task = _make_task()
+    inside = str((tmp_path / task.name / "inside.txt").resolve())
+    task.aux_files = {inside: "must be relative"}
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+    assert not (tmp_path / task.name).exists()
+
+
+@pytest.mark.parametrize("path", ["../implement-backup/escape.txt", "../../outside.txt", "", "."])
+def test_step_aux_files_remain_in_step_directory(tmp_path: Path, path: str):
+    task = _make_multi_step_task()
+    task.steps[1].aux_files = {path: "must not escape"}
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+    assert not (tmp_path / task.name).exists()
     assert not list(tmp_path.rglob("escape.txt"))
     assert not list(tmp_path.rglob("outside.txt"))
 

@@ -53,6 +53,7 @@ REPRO_MODES = frozenset(get_args(ReproMode))
 IMAGE_VISIBILITIES = frozenset({"public", "private", "unknown"})
 INLINE_RECIPE_SOURCES = frozenset({"user_dockerfile", "agent_replay"})
 REWARD_KINDS = frozenset({"test_execution", "diff_similarity"})
+MULTI_STEP_REWARD_STRATEGIES = frozenset({"mean", "final"})
 # Early v0.8.3 pr_diff emitted this before it was renamed to the spec's
 # `diff_similarity` (commit 5125778); published datasets still carry it.
 _LEGACY_REWARD_KINDS = {"diff_similarity_multi_component": "diff_similarity"}
@@ -112,13 +113,24 @@ def validate_task(task_dir: Path, data: dict[str, Any], *, oracle: bool = False)
     script_ext = ".bat" if task_os == "windows" else ".sh"
 
     metadata = data.get("metadata", {})
-    r2e = metadata.get("repo2env") if isinstance(metadata, dict) else None
+    if not isinstance(metadata, dict):
+        report.error("task.toml", "[metadata] must be a table")
+        metadata = {}
+    r2e = metadata.get("repo2env")
     if r2e is not None and not isinstance(r2e, dict):
         report.error("task.toml", "[metadata.repo2env] must be a table")
         r2e = None
 
+    strategy = data.get("multi_step_reward_strategy")
+    if strategy is not None and not _one_of(strategy, MULTI_STEP_REWARD_STRATEGIES):
+        report.error(
+            "task.toml",
+            f"multi_step_reward_strategy must be 'mean' or 'final', got {strategy!r}",
+        )
+
     steps = data.get("steps")
-    if steps:
+    has_steps = steps is not None
+    if has_steps:
         step_names = _check_steps_layout(task_dir, steps, env_cfg, r2e, script_ext, report)
         if r2e is not None:
             _reward_kinds(r2e, report)
@@ -148,7 +160,7 @@ def validate_task(task_dir: Path, data: dict[str, Any], *, oracle: bool = False)
 
     if r2e is not None:
         _check_repro(task_dir, r2e, report)
-        if oracle and steps:
+        if oracle and has_steps:
             for name in step_names:
                 _check_oracle(task_dir, r2e, script_ext, report, prefix=f"steps/{name}/")
         elif oracle:
@@ -232,8 +244,12 @@ def _check_steps_layout(
     with steps/<name>/tests/ when it ships a test script and falls back to
     the task-level tests/ otherwise, so either location satisfies a step.
     """
-    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
-        report.error("task.toml", "[[steps]] must be an array of tables")
+    if (
+        not isinstance(steps, list)
+        or not steps
+        or not all(isinstance(step, dict) for step in steps)
+    ):
+        report.error("task.toml", "[[steps]] must be a non-empty array of tables")
         return []
 
     env_dir = task_dir / "environment"

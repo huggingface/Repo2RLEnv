@@ -414,6 +414,11 @@ def test_multi_step_windows_uses_bat_scripts(tmp_path: Path):
 @pytest.mark.parametrize(
     "steps",
     [
+        [],
+        "",
+        False,
+        0,
+        {},
         [{"name": "a/b"}],
         [{"name": "nul"}],
         [{"name": "trailing."}],
@@ -427,6 +432,36 @@ def test_multi_step_rejects_bad_step_names(tmp_path: Path, steps):
     (tmp_path / "steps" / "Same" / "instruction.md").write_text("x", encoding="utf-8")
     data = {"version": "1.1", "task": {"name": "org/steps"}, "steps": steps}
     assert _errors(validate_task(tmp_path, data)) == {"task.toml"}
+
+
+def test_empty_steps_does_not_fall_back_to_single_step_oracle_checks(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    data = _rewrite(task_dir, lambda d: d.update(steps=[]))
+    assert _errors(validate_task(task_dir, data, oracle=True)) == {"task.toml"}
+
+
+@pytest.mark.parametrize("strategy", ["max", "", 1, ["mean"]])
+def test_multi_step_rejects_invalid_reward_strategy(tmp_path: Path, strategy):
+    task_dir = _multi_step(tmp_path)
+    data = _load(task_dir)
+    data["multi_step_reward_strategy"] = strategy
+    assert _errors(validate_task(task_dir, data)) == {"task.toml"}
+
+
+@pytest.mark.parametrize("strategy", ["mean", "final"])
+def test_multi_step_accepts_valid_reward_strategy(tmp_path: Path, strategy: str):
+    task_dir = _multi_step(tmp_path, multi_step_reward_strategy=strategy)
+    assert _errors(validate_task(task_dir, _load(task_dir), oracle=True)) == set()
+
+
+@pytest.mark.parametrize("metadata", ["broken", ["repo2env"], 42])
+def test_non_table_metadata_is_an_error(tmp_path: Path, metadata):
+    task_dir = _pr_diff_lite(tmp_path)
+    data = _load(task_dir)
+    data["metadata"] = metadata
+    findings = validate_task(task_dir, data)
+    assert _errors(findings) == {"task.toml"}
+    assert any("[metadata] must be a table" in f.message for f in findings)
 
 
 def test_non_r2e_multi_step_task_only_checks_what_exists(tmp_path: Path):

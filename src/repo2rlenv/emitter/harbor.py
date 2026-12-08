@@ -155,12 +155,26 @@ def _write_test_script(tests_dir: Path, test_script: str) -> None:
     (tests_dir / "test.sh").chmod(0o755)
 
 
+def _resolve_aux_target(root: Path, rel_path: str) -> Path:
+    # Defensive: keep aux files strictly inside the task or step dir.
+    candidate = Path(rel_path)
+    if not rel_path or candidate.is_absolute() or candidate.anchor or candidate.drive:
+        raise ValueError(f"aux_file path escapes task dir: {rel_path!r}")
+    root_resolved = root.resolve()
+    target = (root / candidate).resolve()
+    if target == root_resolved or not target.is_relative_to(root_resolved):
+        raise ValueError(f"aux_file path escapes task dir: {rel_path!r}")
+    return target
+
+
+def _validate_aux_files(root: Path, aux_files: dict[str, str]) -> None:
+    for rel_path in aux_files:
+        _resolve_aux_target(root, rel_path)
+
+
 def _write_aux_files(root: Path, aux_files: dict[str, str]) -> None:
     for rel_path, content in aux_files.items():
-        # Defensive: keep aux files inside the task dir.
-        target = (root / rel_path).resolve()
-        if not target.is_relative_to(root.resolve()):
-            raise ValueError(f"aux_file path escapes task dir: {rel_path!r}")
+        target = _resolve_aux_target(root, rel_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
 
@@ -178,9 +192,12 @@ def _step_entry(step: HarborStep) -> dict[str, Any]:
 
 def write_harbor_task(task: HarborTask, dest_dir: Path) -> Path:
     """Materialize the task directory at dest_dir/<task.name>. Returns the path."""
+    task_path = dest_dir / task.name
     if task.steps:
         _check_steps(task)
-    task_path = dest_dir / task.name
+        for step in task.steps:
+            _validate_aux_files(task_path / "steps" / step.name, step.aux_files)
+    _validate_aux_files(task_path, task.aux_files)
     task_path.mkdir(parents=True, exist_ok=True)
 
     # task.toml
