@@ -109,6 +109,10 @@ _PACKAGE_JSON_RESTORED = (
 # They remain a trusted part of the execution image, not solver source.
 _ROOT_DEPS = {".git", ".venv", "venv", ".tox", "node_modules"}
 _NESTED_DEPS = {".git", "node_modules"}
+# A monorepo's bootstrap builds the environment inside a package directory
+# (python/.venv); it is trusted like the root one unless the repository
+# tracks files under that name or the name is itself a link.
+_NESTED_ENVS = {".venv", "venv", ".tox"}
 
 
 def _dedicated(relative: Path) -> bool:
@@ -545,7 +549,17 @@ def protect(workspace: Path, base_commit: str, env_out: str = "") -> None:
             else:
                 # Installed packages ship their own jest configs, .npmrc and
                 # package.json files; they belong to the environment.
-                directories[:] = [d for d in directories if d not in _NESTED_DEPS]
+                relative_root = directory.relative_to(workspace)
+                directories[:] = [
+                    d
+                    for d in directories
+                    if d not in _NESTED_DEPS
+                    and not (
+                        d in _NESTED_ENVS
+                        and not (directory / d).is_symlink()
+                        and not any(tracked.is_relative_to(relative_root / d) for tracked in base)
+                    )
+                ]
             for name in directories:
                 path = directory / name
                 if not path.is_symlink():
