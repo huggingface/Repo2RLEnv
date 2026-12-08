@@ -189,7 +189,7 @@ def write_harbor_task(task: HarborTask, dest_dir: Path) -> Path:
     for rel_path, content in (task.aux_files or {}).items():
         # Defensive: keep aux files inside the task dir.
         target = (task_path / rel_path).resolve()
-        if not str(target).startswith(str(task_path.resolve())):
+        if not target.is_relative_to(task_path.resolve()):
             raise ValueError(f"aux_file path escapes task dir: {rel_path!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")

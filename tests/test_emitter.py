@@ -6,6 +6,8 @@ import os
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
 
 
@@ -38,6 +40,42 @@ def test_writes_full_directory(tmp_path: Path):
     assert (out / "task.toml").is_file()
     assert (out / "instruction.md").is_file()
     assert (out / "solution" / "patch.diff").is_file()
+
+
+@pytest.mark.parametrize("sibling", ["demo__repo-1-backup", "outside"])
+def test_aux_files_cannot_escape_into_sibling_directories(tmp_path: Path, sibling: str):
+    task = _make_task()
+    task.aux_files = {f"../{sibling}/escaped.txt": "must not be written"}
+
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+
+    assert not (tmp_path / sibling / "escaped.txt").exists()
+
+
+def test_aux_files_cannot_follow_a_symlink_into_a_sibling(tmp_path: Path):
+    task = _make_task()
+    task_dir = tmp_path / task.name
+    task_dir.mkdir()
+    outside = tmp_path / f"{task.name}-backup"
+    outside.mkdir()
+    try:
+        (task_dir / "linked").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("host does not support directory symlinks")
+    task.aux_files = {"linked/escaped.txt": "must not be written"}
+
+    with pytest.raises(ValueError, match="aux_file path escapes task dir"):
+        write_harbor_task(task, tmp_path)
+
+    assert not (outside / "escaped.txt").exists()
+
+
+def test_aux_files_allow_nested_files_within_the_task(tmp_path: Path):
+    task = _make_task()
+    task.aux_files = {"tests/fixtures/input.txt": "input"}
+    out = write_harbor_task(task, tmp_path)
+    assert (out / "tests/fixtures/input.txt").read_text(encoding="utf-8") == "input"
 
 
 def test_task_toml_is_valid_toml_with_harbor_layout(tmp_path: Path):
