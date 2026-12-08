@@ -68,6 +68,11 @@ class PRRuntimeOptions(_BaseOptions):
     require_new_test_funcs: bool = True  # test_patch must add ≥1 new test func/class
     skip_ci_only: bool = True  # auto-skip when source patch is 100% under .github/
 
+    # --- Tests ---
+    # Replace the test commands the bootstrap agent recorded, for a suite that
+    # needs flags the agent would not guess (build tags, a module directory).
+    test_cmds: list[str] = []
+
 
 class PRDiffOptions(_BaseOptions):
     """SWE-RL-style PR mining with a Harbor-runnable diff-similarity verifier.
@@ -129,6 +134,9 @@ class CommitRuntimeOptions(_BaseOptions):
     min_fail_to_pass: int = 1
     validation_timeout_sec: int = 600
     skip_validation: bool = False
+    # Replace the test commands the bootstrap agent recorded, for a suite that
+    # needs flags the agent would not guess (build tags, a module directory).
+    test_cmds: list[str] = []
     # Cap PASS_TO_PASS regression set: whole-suite P2P (100s of tests) inflates
     # flakiness + runtime. Keep a bounded, still-meaningful guard. 0 = no cap.
     max_pass_to_pass: int = 50
