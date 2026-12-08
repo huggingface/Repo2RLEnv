@@ -154,9 +154,19 @@ def test_split_real_git_diff_with_spaced_or_quoted_paths(
     assert _files_in_patch(test_patch) == [test_name]
 
 
-def test_split_rename_without_hunks_to_spaced_test_path(tmp_path: Path) -> None:
-    source = tmp_path / "src/old name.py"
-    target = tmp_path / "tests/test new name.py"
+@pytest.mark.parametrize(
+    ("source_name", "target_name"),
+    [
+        ("src/old name.py", "tests/test new name.py"),
+        ("a/old name.py", "b/tests/test new name.py"),
+        ("b/old name.py", "a/tests/test new name.py"),
+    ],
+)
+def test_split_rename_without_hunks_to_spaced_test_path(
+    tmp_path: Path, source_name: str, target_name: str
+) -> None:
+    source = tmp_path / source_name
+    target = tmp_path / target_name
     source.parent.mkdir(parents=True)
     target.parent.mkdir(parents=True)
     source.write_text("x = 1\n", encoding="utf-8")
@@ -177,9 +187,7 @@ def test_split_rename_without_hunks_to_spaced_test_path(tmp_path: Path) -> None:
         ],
         check=True,
     )
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "mv", "src/old name.py", "tests/test new name.py"], check=True
-    )
+    subprocess.run(["git", "-C", str(tmp_path), "mv", source_name, target_name], check=True)
     diff = subprocess.run(
         ["git", "-C", str(tmp_path), "diff", "--cached", "--find-renames"],
         check=True,
@@ -191,7 +199,7 @@ def test_split_rename_without_hunks_to_spaced_test_path(tmp_path: Path) -> None:
 
     assert patch == ""
     assert test_patch == diff
-    assert _files_in_patch(test_patch) == ["tests/test new name.py"]
+    assert _files_in_patch(test_patch) == [target_name]
 
 
 def test_path_is_test_heuristic():

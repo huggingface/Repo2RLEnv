@@ -209,7 +209,7 @@ _DIFF_PATH_RE = re.compile(
 )
 
 
-def _git_path(raw: str) -> str:
+def _git_path(raw: str, *, prefixed: bool = True) -> str:
     """Decode a Git path, including UTF-8 bytes in C-quoted octal escapes."""
     if raw.startswith('"') and raw.endswith('"'):
         try:
@@ -220,7 +220,7 @@ def _git_path(raw: str) -> str:
                 pass
         except (SyntaxError, ValueError):
             return ""
-    return raw[2:] if raw.startswith(("a/", "b/")) else raw
+    return raw[2:] if prefixed and raw.startswith(("a/", "b/")) else raw
 
 
 def _paths_in_diff_block(block: str) -> tuple[str, str]:
@@ -238,9 +238,9 @@ def _paths_in_diff_block(block: str) -> tuple[str, str]:
             else:
                 target = path
         elif line.startswith(("rename from ", "copy from ")):
-            source = _git_path(line.split(" ", 2)[2])
+            source = _git_path(line.split(" ", 2)[2], prefixed=False)
         elif line.startswith(("rename to ", "copy to ")):
-            target = _git_path(line.split(" ", 2)[2])
+            target = _git_path(line.split(" ", 2)[2], prefixed=False)
         elif line.startswith("@@ "):
             break
     return source, target
