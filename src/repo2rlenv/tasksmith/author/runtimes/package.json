@@ -6,11 +6,11 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
-    "@earendil-works/pi-schema": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.6.0",
+    "@earendil-works/pi-schema": "1.6.0",
     "@earendil-works/pi-server": "1.1.0",
-    "@opencode-ai/plugin": "1.19.5",
-    "opencode-ai": "1.19.5",
+    "@opencode-ai/plugin": "1.19.6",
+    "opencode-ai": "1.19.6",
     "zod": "4.6.7"
   },
   "overrides": {
