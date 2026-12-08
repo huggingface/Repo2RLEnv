@@ -20,6 +20,7 @@ varies, and that's what `Capability` tracks.
 from __future__ import annotations
 
 from enum import StrEnum
+from urllib.parse import urlparse
 
 
 class Capability(StrEnum):
@@ -50,17 +51,29 @@ _CAPABILITIES: dict[SourceKind, frozenset[Capability]] = {
 }
 
 
+def _remote_host(url: str) -> str:
+    """Return the lowercased hostname from a scheme or SCP-style git URL."""
+    if "://" in url:
+        return (urlparse(url).hostname or "").lower()
+    if url.startswith("git@"):
+        host, sep, _rest = url[len("git@") :].partition(":")
+        if sep:
+            return host.lower()
+    return ""
+
+
 def detect_source_kind(url: str) -> SourceKind:
     """Classify a (normalized) repo URL into a source kind.
 
     `RepoSpec.normalize_url` canonicalizes local paths to ``file://`` and
-    leaves github/gitlab URLs intact, so detection is a simple prefix/host
-    check. A bare ``owner/name`` has already been expanded to a github URL.
+    leaves github/gitlab URLs intact, so detection inspects the scheme/host
+    rather than matching hostnames as arbitrary substrings. A bare
+    ``owner/name`` has already been expanded to a github URL.
     """
     u = url.strip()
-    if u.startswith("file://"):
+    if u.lower().startswith("file://"):
         return SourceKind.LOCAL
-    if "gitlab.com" in u or u.startswith("git@gitlab.com"):
+    if _remote_host(u) == "gitlab.com":
         return SourceKind.GITLAB
     return SourceKind.GITHUB
 
