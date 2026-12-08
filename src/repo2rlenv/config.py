@@ -5,6 +5,7 @@ Convention: --config <path> loads a file; CLI flags override file fields.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -15,31 +16,38 @@ from repo2rlenv.spec.input import GenerationInput
 
 def load_config_file(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8")
-    if path.suffix in (".yaml", ".yml"):
-        return yaml.safe_load(text) or {}
-    if path.suffix == ".toml":
+    suffix = path.suffix.lower()
+    if suffix in (".yaml", ".yml"):
+        loaded = yaml.safe_load(text)
+        if loaded is None:
+            return {}
+    elif suffix == ".toml":
         try:
             import tomllib  # py3.11+
         except ImportError:  # pragma: no cover
             import tomli as tomllib  # type: ignore[import-not-found]
-        return tomllib.loads(text)
-    if path.suffix == ".json":
+        loaded = tomllib.loads(text)
+    elif suffix == ".json":
         import json
 
-        return json.loads(text)
-    raise ValueError(f"unsupported config format: {path.suffix}")
+        loaded = json.loads(text)
+    else:
+        raise ValueError(f"unsupported config format: {path.suffix}")
+    if not isinstance(loaded, dict):
+        raise ValueError(f"config file must contain a mapping, got {type(loaded).__name__}: {path}")
+    return loaded
 
 
 def merge(base: dict, override: dict) -> dict:
-    """Recursively merge `override` into `base` (override wins)."""
-    out = dict(base)
+    """Recursively merge `override` into `base` (override wins) without aliasing."""
+    out = copy.deepcopy(base)
     for k, v in override.items():
         if v is None:
             continue
         if k in out and isinstance(out[k], dict) and isinstance(v, dict):
             out[k] = merge(out[k], v)
         else:
-            out[k] = v
+            out[k] = copy.deepcopy(v)
     return out
 
 
