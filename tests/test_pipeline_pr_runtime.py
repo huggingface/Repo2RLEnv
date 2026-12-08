@@ -11,6 +11,9 @@ runs against real repos. These tests pin the pure-Python bits:
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
@@ -97,6 +100,106 @@ diff --git a/src/foo.py b/tests/test_foo.py
     # Either side being a test path classifies the hunk as a test patch
     assert "tests/test_foo.py" in test_patch
     assert patch == ""
+
+
+@pytest.mark.parametrize(
+    ("source_name", "test_name"),
+    [
+        ("src.py", "tests/test space.py"),
+        ("src.py", "tests/test 中文.py"),
+        ("src.py", "tests/test\tname.py"),
+        ("src.py", 'tests/test"name.py'),
+        ("src/源 file.py", "tests/test_ordinary.py"),
+        ("src/a b/utility.py", "tests/test space.py"),
+    ],
+)
+def test_split_real_git_diff_with_spaced_or_quoted_paths(
+    tmp_path: Path, source_name: str, test_name: str
+) -> None:
+    for name in (source_name, test_name):
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("old\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(tmp_path),
+            "-c",
+            "user.name=Example",
+            "-c",
+            "user.email=example@example.com",
+            "commit",
+            "-qm",
+            "base",
+        ],
+        check=True,
+    )
+    for name in (source_name, test_name):
+        (tmp_path / name).write_text("new\n", encoding="utf-8")
+    diff = subprocess.run(
+        ["git", "-C", str(tmp_path), "-c", "core.quotePath=true", "diff"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    patch, test_patch = split_patch_and_test_patch(diff)
+
+    assert patch.count("diff --git ") == 1
+    assert test_patch.count("diff --git ") == 1
+    assert _files_in_patch(patch) == [source_name]
+    assert _files_in_patch(test_patch) == [test_name]
+
+
+@pytest.mark.parametrize(
+    ("source_name", "target_name"),
+    [
+        ("src/old name.py", "tests/test new name.py"),
+        ("a/old name.py", "b/tests/test new name.py"),
+        ("b/old name.py", "a/tests/test new name.py"),
+    ],
+)
+def test_split_rename_without_hunks_to_spaced_test_path(
+    tmp_path: Path, source_name: str, target_name: str
+) -> None:
+    source = tmp_path / source_name
+    target = tmp_path / target_name
+    source.parent.mkdir(parents=True)
+    target.parent.mkdir(parents=True)
+    source.write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(tmp_path),
+            "-c",
+            "user.name=Example",
+            "-c",
+            "user.email=example@example.com",
+            "commit",
+            "-qm",
+            "base",
+        ],
+        check=True,
+    )
+    subprocess.run(["git", "-C", str(tmp_path), "mv", source_name, target_name], check=True)
+    diff = subprocess.run(
+        ["git", "-C", str(tmp_path), "diff", "--cached", "--find-renames"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    patch, test_patch = split_patch_and_test_patch(diff)
+
+    assert patch == ""
+    assert test_patch == diff
+    assert _files_in_patch(test_patch) == [target_name]
 
 
 def test_path_is_test_heuristic():
