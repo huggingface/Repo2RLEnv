@@ -14,7 +14,6 @@ import ctypes
 import json
 import math
 import os
-import resource
 import shutil
 import signal
 import socket
@@ -24,6 +23,9 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+
+if sys.platform != "win32":
+    import resource
 
 POLICY = "programgen.native-reference.v1"
 SOCKET_PATH = os.environ.get(

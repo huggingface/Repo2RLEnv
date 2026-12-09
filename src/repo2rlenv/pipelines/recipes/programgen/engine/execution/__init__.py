@@ -452,6 +452,7 @@ def run(
         args,
         cwd=str(cwd) if cwd else None,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         stdin=subprocess.DEVNULL,
         timeout=timeout,

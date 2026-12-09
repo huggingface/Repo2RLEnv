@@ -113,6 +113,7 @@ def inspect_forward(view: TaskArtifacts, generation: dict | None) -> dict:
             cwd=view.task,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
         )
         checks.require(

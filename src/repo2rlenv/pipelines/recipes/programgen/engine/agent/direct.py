@@ -611,6 +611,7 @@ def _execute_tool(
     """Run every model tool outside the credential-bearing controller."""
     from repo2rlenv.pipelines.recipes.programgen.engine.execution import isolated_process_env
     from repo2rlenv.pipelines.recipes.programgen.engine.execution.sandbox import contained_argv
+    from repo2rlenv.pipelines.recipes.programgen.tool_isolation import cleanup, launcher_environment
 
     writable = tuple(
         dict.fromkeys((root, *allowed_roots, *((scratch_root,) if scratch_root else ())))
@@ -636,12 +637,6 @@ r['scratch_root'] = Path(r['scratch_root']) if r['scratch_root'] else None
 print(json.dumps(_execute_local_tool(**r)))
 """
     try:
-        argv, _ = contained_argv(
-            [sys.executable, "-c", code],
-            cwd=root,
-            read_roots=(Path(__file__).resolve().parents[1],),
-            write_roots=writable,
-        )
         environment = isolated_process_env(root, prepare=False)
         environment.update(
             HOME="/tmp/programgen-home",
@@ -651,15 +646,23 @@ print(json.dumps(_execute_local_tool(**r)))
             XDG_DATA_HOME="/tmp/programgen-home/.local/share",
             GNUPGHOME="/tmp/programgen-home/.gnupg",
         )
+        argv, _ = contained_argv(
+            [sys.executable, "-c", code],
+            cwd=root,
+            read_roots=(Path(__file__).resolve().parents[1],),
+            write_roots=writable,
+            environment=environment,
+        )
         proc = subprocess.Popen(
             argv,
             cwd=root,
-            env=environment,
+            env=launcher_environment(argv, environment),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
             text=True,
+            encoding="utf-8",
         )
         try:
             deadline = time.monotonic() + timeout_seconds + 5
@@ -685,6 +688,7 @@ print(json.dumps(_execute_local_tool(**r)))
             except ProcessLookupError:
                 pass
             proc.wait()
+            cleanup(argv)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
         return f"Isolated tool refused or failed: {exc}", True
 
@@ -891,6 +895,7 @@ def _execute_local_tool(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
                 timeout=max(1, timeout_seconds),
                 check=False,
             )

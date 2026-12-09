@@ -17,6 +17,7 @@ def offline_parity_tests(monkeypatch):
         "OPENAI_API_KEY",
         "HF_TOKEN",
         "PROGRAMGEN_HARBOR_BIN",
+        "REPO2RLENV_PROGRAMGEN_TOOL_IMAGE",
     ):
         monkeypatch.delenv(name, raising=False)
     original = subprocess.Popen

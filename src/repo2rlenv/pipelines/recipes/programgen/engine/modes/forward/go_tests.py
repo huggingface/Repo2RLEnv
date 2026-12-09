@@ -97,6 +97,7 @@ def main(command: list[str] | None = None) -> int:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
     )
     lines = []
     assert process.stdout is not None

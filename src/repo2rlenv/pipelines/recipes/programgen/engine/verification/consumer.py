@@ -260,6 +260,7 @@ def replay_consumer(
                 cwd=evidence,
                 env=environment,
                 text=True,
+                encoding="utf-8",
                 capture_output=True,
                 timeout=timeout,
             )
@@ -416,6 +417,7 @@ def replay_consumer(
                     env=environment,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
                     timeout=60,
                 )
                 if result.returncode and "No such container" not in result.stderr:

@@ -330,11 +330,27 @@ def _provided_reference_build(
     )
 
 
-def _contained_probe_argv(argv: list[str], *, cwd: Path) -> list[str]:
+def _contained_probe_argv(
+    argv: list[str], *, cwd: Path, environment: dict[str, str] | None = None
+) -> list[str]:
     from repo2rlenv.pipelines.recipes.programgen.engine.execution.sandbox import contained_argv
 
-    contained, _flag = contained_argv(argv, cwd=cwd, read_roots=(Path(argv[0]).resolve().parent,))
+    contained, _flag = contained_argv(
+        argv, cwd=cwd, read_roots=(Path(argv[0]).resolve().parent,), environment=environment
+    )
     return contained
+
+
+def _run_contained_probe(argv: list[str], **kwargs):
+    from repo2rlenv.pipelines.recipes.programgen.tool_isolation import cleanup, launcher_environment
+
+    environment = kwargs.pop("env")
+    kwargs.setdefault("encoding", "utf-8" if kwargs.get("text") else None)
+    contained = _contained_probe_argv(argv, cwd=kwargs["cwd"], environment=environment)
+    try:
+        return subprocess.run(contained, env=launcher_environment(contained, environment), **kwargs)
+    finally:
+        cleanup(contained)
 
 
 def _gold_probe_summary(
@@ -349,8 +365,8 @@ def _gold_probe_summary(
     for args in ([], ["--help"], ["--version"]):
         label = "bare" if not args else " ".join(args)
         try:
-            completed = subprocess.run(
-                _contained_probe_argv([str(executable), *args], cwd=executable.parent),
+            completed = _run_contained_probe(
+                [str(executable), *args],
                 cwd=executable.parent,
                 text=False,
                 capture_output=True,
@@ -394,8 +410,8 @@ def _reference_executable_unusable_reason(
     probe_env = isolated_process_env(executable.parent, execution_env)
     for args in ([], ["--help"], ["--version"]):
         try:
-            completed = subprocess.run(
-                _contained_probe_argv([str(executable), *args], cwd=executable.parent),
+            completed = _run_contained_probe(
+                [str(executable), *args],
                 cwd=executable.parent,
                 text=False,
                 capture_output=True,
@@ -1962,8 +1978,8 @@ def _observe(
 ) -> ObservedCommand | None:
     try:
         cwd.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.run(
-            _contained_probe_argv([str(executable), *args], cwd=cwd),
+        proc = _run_contained_probe(
+            [str(executable), *args],
             cwd=cwd,
             text=True,
             capture_output=True,

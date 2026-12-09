@@ -563,6 +563,7 @@ class Probe:
                             [executable, *arguments],
                             capture_output=True,
                             text=True,
+                            encoding="utf-8",
                             errors="replace",
                             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
                             timeout=min(2, max(0.01, self.deadline - time.monotonic())),

@@ -35,7 +35,9 @@ def doctor(config=None, *, agent_health=False) -> dict:
         ("docker", ["docker", "version", "--format", "{{.Server.Version}}"]),
     ):
         try:
-            proc = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            proc = subprocess.run(
+                command, capture_output=True, text=True, encoding="utf-8", timeout=15
+            )
             checks.require(
                 name,
                 proc.returncode == 0,
@@ -112,6 +114,7 @@ def doctor(config=None, *, agent_health=False) -> dict:
                     ["docker", "compose", "version", "--short"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
                     timeout=15,
                 )
                 checks.require(
@@ -124,6 +127,7 @@ def doctor(config=None, *, agent_health=False) -> dict:
                     ["docker", "image", "inspect", config.runtime.builder_image],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
                     timeout=15,
                 )
                 checks.require(
@@ -150,6 +154,7 @@ def doctor(config=None, *, agent_health=False) -> dict:
                         ],
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
                         timeout=30,
                     )
                     checks.require(
@@ -175,6 +180,7 @@ def doctor(config=None, *, agent_health=False) -> dict:
                         ],
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
                         timeout=30,
                     )
                     checks.require(

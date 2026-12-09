@@ -174,6 +174,7 @@ def _run_git(
             cwd=str(cwd) if cwd else None,
             env=env,
             text=True,
+            encoding="utf-8",
             capture_output=True,
             stdin=subprocess.DEVNULL,
             timeout=timeout,

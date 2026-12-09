@@ -63,7 +63,9 @@ def main(settings: dict) -> int:
                 raise ValueError("report paths must not be symlinks")
             path.unlink()
     capture = settings["format"] == "mocha-json"
-    process = subprocess.run(settings["command"], check=False, capture_output=capture, text=True)
+    process = subprocess.run(
+        settings["command"], check=False, capture_output=capture, text=True, encoding="utf-8"
+    )
     if capture:
         print(process.stdout, end="", flush=True)
         print(process.stderr, end="", file=sys.stderr, flush=True)

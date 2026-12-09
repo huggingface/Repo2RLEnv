@@ -363,9 +363,13 @@ def _golden_rerun_offline(
         ]
         cmd += [tag, "bash", "-c", script]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=effective_timeout)
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", timeout=effective_timeout
+            )
         except subprocess.TimeoutExpired:
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True, text=True)
+            subprocess.run(
+                ["docker", "rm", "-f", name], capture_output=True, text=True, encoding="utf-8"
+            )
             return {
                 "built": True,
                 "passed": False,
@@ -698,10 +702,13 @@ def _docker_run_tests(
             docker_command,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=timeout_seconds,
         )
     except subprocess.TimeoutExpired as exc:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, text=True)
+        subprocess.run(
+            ["docker", "rm", "-f", name], capture_output=True, text=True, encoding="utf-8"
+        )
         stdout = (
             exc.stdout.decode("utf-8", errors="replace")
             if isinstance(exc.stdout, bytes)

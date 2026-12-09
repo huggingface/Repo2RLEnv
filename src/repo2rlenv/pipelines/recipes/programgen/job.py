@@ -7,8 +7,10 @@ campaign reserves the full child allowance before uploading this request.
 from __future__ import annotations
 
 import argparse
+import os
 import platform
 import re
+import shutil
 from dataclasses import replace
 from decimal import Decimal
 from importlib.resources import files
@@ -19,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from repo2rlenv.campaigns.budget import BudgetLedger
 from repo2rlenv.execution.lifecycle import save_record
+from repo2rlenv.pipelines.recipes.programgen.tool_isolation import IMAGE_ENV
 from repo2rlenv.pipelines.recipes.programgen.transport import MessagesRates, MeteredMessages
 
 
@@ -49,6 +52,7 @@ class CandidateJob(BaseModel):
     rates: RateCard
     agent_timeout_seconds: int = Field(default=3600, ge=60, le=5400)
     capability_workers: int = Field(default=2, ge=1, le=4)
+    tool_image: str | None = Field(default=None, pattern=r"^sha256:[a-f0-9]{64}$")
 
     @field_validator("repo")
     @classmethod
@@ -108,6 +112,7 @@ def run_job(job: CandidateJob) -> dict:
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Run ProgramGen inside its Linux x86_64 cloud worker")
     from repo2rlenv.pipelines.recipes.programgen.engine.agent import register_agent_provider
+    from repo2rlenv.pipelines.recipes.programgen.engine.agent.direct import _execute_tool
     from repo2rlenv.pipelines.recipes.programgen.engine.execution.sandbox import containment_status
     from repo2rlenv.pipelines.recipes.programgen.engine.production import create_certified_task
     from repo2rlenv.pipelines.recipes.programgen.provider import BudgetedAgentProvider
@@ -123,9 +128,41 @@ def run_job(job: CandidateJob) -> dict:
     register_agent_provider("plugin:repo2rlenv", BudgetedAgentProvider(meter))
     result = {"candidate_id": job.candidate_id, "status": "failed", "task_quality": "unverified"}
     try:
+        if job.tool_image is None:
+            os.environ.pop(IMAGE_ENV, None)
+        else:
+            os.environ[IMAGE_ENV] = job.tool_image
+        containment_status.cache_clear()
         ready, reason = containment_status()
         if not ready:
             raise RuntimeError(reason)
+        probe = work / "tool-probe"
+        probe.mkdir()
+        for name, payload in (
+            ("Write", {"file_path": "probe.txt", "content": "programgen-tool-ready"}),
+            ("Read", {"file_path": "probe.txt"}),
+            ("Bash", {"command": "printf programgen-shell-ready"}),
+        ):
+            output, failed = _execute_tool(
+                name,
+                payload,
+                root=probe,
+                allowed_roots=(probe,),
+                read_paths=None,
+                timeout_seconds=30,
+            )
+            if failed:
+                raise RuntimeError(f"Author tool preflight failed for {name}: {output[:1000]}")
+        shutil.rmtree(probe)
+        save_record(
+            evidence / "tool-preflight.json",
+            {
+                "passed": True,
+                "backend": "docker" if job.tool_image else "bubblewrap",
+                "image": job.tool_image,
+                "tools": ["Write", "Read", "Bash"],
+            },
+        )
         config = effective_config(job, work)
         result["generation"] = create_certified_task(config)
         result["status"] = result["generation"]["status"]

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from repo2rlenv.pipelines.recipes.programgen.engine.execution import isolated_process_env
+from repo2rlenv.pipelines.recipes.programgen.tool_isolation import cleanup, launcher_environment
 
 SMOKE_COMMANDS = (
     ("no_args", []),
@@ -107,18 +108,24 @@ def probe_output_fields(
 
 def _run_probe(executable: Path, args: list[str], *, cwd: Path, timeout: int) -> dict[str, Any]:
     proc: subprocess.Popen[bytes] | None = None
+    argv: list[str] = []
     try:
         cwd.mkdir(parents=True, exist_ok=True)
         from repo2rlenv.pipelines.recipes.programgen.engine.execution.sandbox import contained_argv
 
+        env = isolated_process_env(cwd)
         argv, _contained = contained_argv(
-            [str(executable), *args], cwd=cwd, read_roots=(executable.resolve().parent,)
+            [str(executable), *args],
+            cwd=cwd,
+            read_roots=(executable.resolve().parent,),
+            environment=env,
         )
         proc = subprocess.Popen(
             argv,
             cwd=cwd,
-            env=isolated_process_env(cwd),
+            env=launcher_environment(argv, env),
             text=False,
+            encoding=None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
@@ -146,6 +153,7 @@ def _run_probe(executable: Path, args: list[str], *, cwd: Path, timeout: int) ->
     finally:
         if proc is not None:
             _kill_probe_group(proc.pid)
+        cleanup(argv)
 
 
 def _kill_probe_group(pid: int) -> None:

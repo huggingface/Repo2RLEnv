@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -11,6 +10,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -20,6 +20,9 @@ from datetime import UTC, datetime, timezone  # noqa: F401
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+if sys.platform != "win32":
+    import fcntl
 
 from repo2rlenv.pipelines.recipes.programgen.engine.config import (
     agent_provenance,
@@ -639,13 +642,16 @@ def reap_resources(owner: dict) -> None:
             "--filter",
             f"label={EXECUTION_LABEL}={owner['docker_name']}",
         ]
-        found = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
+        found = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", timeout=30, check=True
+        )
         containers = found.stdout.split()
         if containers:
             subprocess.run(
                 ["docker", "rm", "-f", *containers],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 timeout=60,
                 check=True,
             )
@@ -918,13 +924,15 @@ def _config_fingerprint(config: CreateConfig) -> str:
     # hidden behind an unchanged TOML file.
     data["effective_agent"] = agent_provenance(config.agent)
     data["effective_endpoint"] = config.agent.api_base_url or os.getenv("ANTHROPIC_BASE_URL")
+    data["tool_image"] = os.getenv("REPO2RLENV_PROGRAMGEN_TOOL_IMAGE")
     data["implementation"] = _implementation_fingerprint()
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 @lru_cache(maxsize=1)
 def _implementation_fingerprint() -> str:
-    root = Path(__file__).resolve().parent
+    # Owned metering, provider and isolation adapters affect the effective run.
+    root = Path(__file__).resolve().parent.parent
     files = {
         path.relative_to(root).as_posix(): sha256_file(path)
         for path in sorted(root.rglob("*"))

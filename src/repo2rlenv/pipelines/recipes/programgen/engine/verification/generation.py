@@ -170,7 +170,12 @@ def derive_historical_evidence(
         if not forward_state.is_relative_to(state):
             raise ValueError("forward_state_dir must be within state")
         commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
         ).stdout.strip()
         if commit != source.get("commit"):
             raise ValueError("historical profiling checkout does not match the task commit")

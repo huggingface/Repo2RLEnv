@@ -19,6 +19,8 @@ Repo2RLEnv adaptations:
   entry points are excluded; the public integration uses Repo2RLEnv's CLI.
 - Formatting and equivalent lint fixes follow repository conventions. Public
   reexports and deferred imports are retained where they affect contracts.
+- POSIX-only imports are guarded for Windows package discovery. Text subprocesses
+  decode UTF-8 explicitly; byte-sensitive probes retain binary output.
 - Every direct model request requires a bound `BudgetLedger`. Reservations precede
   dispatch; incomplete responses retain their allowance and stop further calls.
   The bounded upstream author loop uses this transport through a provider plugin.
@@ -26,6 +28,13 @@ Repo2RLEnv adaptations:
   files, selects Harbor output and enforces the upstream production quality floor.
 - Capability probes use Repo2RLEnv's remote-worker interface and test actual
   Landlock file denial. They report forward/reverse readiness separately.
+- Author tools can explicitly select a pinned Docker runtime when the cloud kernel
+  cannot mount a private proc filesystem in nested bubblewrap. This is an owned
+  runtime adaptation, not upstream behavior or an automatic fallback. It retains
+  private PID/network namespaces, drops capabilities, mounts the runtime read-only
+  and exposes only selected task paths. The Docker client receives no candidate
+  environment overrides; cleanup removes the owned tool container on timeout.
+  Startup probes exercise real Read/Write/Bash tools before any paid request.
 
 The parity tests use synthetic fixtures and block live model/cloud calls.
 Passing them does not establish end-to-end generation or reproduction results.

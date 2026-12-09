@@ -217,6 +217,15 @@ The cloud probe must exercise private `/proc` mounting, not just namespace
 creation. A basic bubblewrap check can pass while author tool execution fails.
 Isolation startup failures must stop the author session before more paid turns.
 
+The owned worker may explicitly select an immutable Docker tool image instead of
+bubblewrap. This alternative must enforce private PID/network namespaces, a
+read-only runtime, capability dropping and bounded task mounts, and must exclude
+controller credentials and the Docker socket. Candidate environment variables are
+passed inside the container, not to the host Docker client. Owned containers are
+removed after tool exit or timeout. The full tool path is probed before model
+dispatch. This is a declared runtime difference from the paper's released engine;
+it does not alter construction prompts or verifier quality floors.
+
 Still to measure: complete provider compatibility, reverse reference-service portability,
 model/provider cost, the final mode split, and whether image distribution needs an
 additional registry credential. Do not claim these are solved before the pilot.

@@ -48,7 +48,14 @@ Generation does not edit a task simply because a particular solver fails it.
 
 ## Runtime requirements
 
-Use a Linux x86_64 cloud worker with Docker and bubblewrap namespace isolation.
+Use a Linux x86_64 cloud worker with Docker and tested author-tool isolation.
+The upstream profile uses bubblewrap, including a private `/proc` mount. An
+explicit Docker tool profile is available for kernels that cannot support this
+nested mount: each tool gets a separate container with no external network,
+no Linux capabilities, a read-only runtime and only the selected task directories.
+It receives no model credentials or Docker socket. There is no automatic fallback
+to an unisolated process. This profile is a documented adaptation of upstream.
+
 Reverse mode also requires Compose and working Landlock ABI 3+ inside the
 reference container. Dependency installation may use the network; solving must
 not. Reverse queries are limited to the private reference service.
@@ -57,6 +64,10 @@ The preflight runs through the shared remote-worker interface and reports
 readiness for each mode separately. A provider exposing Docker is not sufficient
 proof that it supports the reference isolation. It fails closed when those checks
 fail and never substitutes local Docker.
+
+The worker also exercises actual Read, Write and Bash calls before dispatching
+a model request. A failed tool runtime stops generation rather than spending
+model turns repeatedly asking the author to recover infrastructure.
 
 ## Reproduction scope and credit
 
