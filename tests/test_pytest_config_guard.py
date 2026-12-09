@@ -410,3 +410,39 @@ def test_base_symlink_chain_is_rejected(repository):
     (root / "settings/link.ini").symlink_to("pytest.cfg")
     with pytest.raises(AgentChange, match="must point to a regular file"):
         protect(root, sha)
+
+
+def _nested_environment(root):
+    # What `uv sync` builds in a monorepo package: python/.venv with lib64 -> lib.
+    environment = root / "python/.venv"
+    (environment / "lib/site-packages/plugin").mkdir(parents=True)
+    (environment / "lib/site-packages/plugin/conftest.py").write_text("# installed\n")
+    (environment / "lib64").symlink_to("lib", target_is_directory=True)
+    return environment
+
+
+def test_a_virtualenv_built_below_the_root_belongs_to_the_image(repository):
+    root, commit, _ = repository
+    sha = commit({"python/package.py": "VALUE = 1\n"})
+    environment = _nested_environment(root)
+    protect(root, sha)
+    assert (environment / "lib64").is_symlink()
+    assert (environment / "lib/site-packages/plugin/conftest.py").read_text() == "# installed\n"
+
+
+def test_a_nested_virtualenv_name_that_is_a_link_is_still_checked(repository, tmp_path):
+    root, commit, _ = repository
+    sha = commit({"python/package.py": "VALUE = 1\n"})
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / "python/.venv").symlink_to(elsewhere, target_is_directory=True)
+    with pytest.raises(AgentChange, match="Untrusted directory symlink"):
+        protect(root, sha)
+
+
+def test_a_nested_virtualenv_name_the_repository_tracks_is_still_checked(repository):
+    root, commit, _ = repository
+    sha = commit({"python/package.py": "VALUE = 1\n", "python/.venv/README": "tracked\n"})
+    _nested_environment(root)
+    with pytest.raises(AgentChange, match="Untrusted directory symlink"):
+        protect(root, sha)
