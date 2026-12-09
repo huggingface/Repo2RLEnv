@@ -11,6 +11,7 @@ license-files = [
     "src/repo2rlenv/pipelines/recipes/cli_gym/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/endless_terminals/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/r2e/UPSTREAM_LICENSE",
+    "src/repo2rlenv/pipelines/recipes/programgen/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/r2e_gym/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/scaler/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/scaler/UPSTREAM_NOTICE",
