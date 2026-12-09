@@ -1279,6 +1279,7 @@ class _MessagesHTTPError(RuntimeError):
     def __init__(self, status: int, detail: Any, retry_after: str | None = None):
         super().__init__(f"HTTP {status}: {detail}")
         self.status = status
+        self.detail = detail
         self.upstream_database_busy = _is_upstream_database_busy(status, detail)
         # The upstream 524 body requests 120s of backoff when its gateway
         # does not forward a Retry-After header. Keep the session budget intact.

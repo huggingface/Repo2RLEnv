@@ -122,6 +122,25 @@ def test_interrupted_stream_is_not_retried(meter):
     assert meter.ledger.status()["operations"][0]["status"] == "uncertain"
 
 
+def test_http_failure_preserves_diagnosis_but_redacts_credentials(meter):
+    from repo2rlenv.pipelines.recipes.programgen.engine.agent.direct import _MessagesHTTPError
+
+    error = _MessagesHTTPError(
+        429, {"error": {"type": "rate_limit_error", "message": "limit for secret"}}
+    )
+    with pytest.raises(ModelChargeUncertain):
+        request(meter, Mock(side_effect=error))
+    raw = next(meter.receipts.glob("*.json")).read_text()
+    assert "secret" not in raw
+    record = json.loads(raw)
+    assert record["http_status"] == 429
+    assert record["provider_error"] == {
+        "type": "rate_limit_error",
+        "message": "limit for [redacted]",
+    }
+    assert meter.ledger.status()["operations"][0]["status"] == "uncertain"
+
+
 def test_cap_is_enforced_before_dispatch(tmp_path, rates):
     meter = MeteredMessages(
         BudgetLedger(tmp_path / "budget.db", limit_usd="0.001"), tmp_path / "receipts", rates

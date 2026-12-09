@@ -173,6 +173,23 @@ class MeteredMessages:
             # Do not silently retry or discard those reservations.
             self.ledger.mark_uncertain(operation, f"Inspect response/billing; receipt={path}")
             receipt.update(state="uncertain", failure_type=type(exc).__name__)
+            status = getattr(exc, "status", None)
+            if isinstance(status, int) and 100 <= status <= 599:
+                receipt["http_status"] = status
+                detail = getattr(exc, "detail", None)
+                error = detail.get("error") if isinstance(detail, dict) else None
+                if isinstance(error, dict):
+                    # Keep actionable validation/rate-limit diagnostics without
+                    # persisting authentication headers or an echoed credential.
+                    safe = {k: str(error[k]) for k in ("type", "message") if k in error}
+                    for key, value in safe.items():
+                        for header, secret in headers.items():
+                            if secret and header.lower() in {"authorization", "x-api-key"}:
+                                value = value.replace(secret, "[redacted]")
+                                if secret.startswith("Bearer "):
+                                    value = value.replace(secret[7:], "[redacted]")
+                        safe[key] = value[:2000]
+                    receipt["provider_error"] = safe
             save_record(path, receipt)
             if not isinstance(exc, Exception):
                 raise
