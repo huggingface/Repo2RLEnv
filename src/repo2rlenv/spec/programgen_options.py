@@ -64,6 +64,7 @@ class CandidateJob(CandidateSource):
     capability_workers: int = Field(default=2, ge=1, le=4)
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     output_token_ceiling: int = Field(default=32768, ge=8192, le=131072)
+    prompt_cache: bool = True
     tool_image: str | None = Field(default=None, pattern=r"^sha256:[a-f0-9]{64}$")
 
 
@@ -79,4 +80,5 @@ class ProgramGenOptions(BaseModel):
     capability_workers: int = Field(default=2, ge=1, le=4)
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     output_token_ceiling: int = Field(default=32768, ge=8192, le=131072)
+    prompt_cache: bool = True
     tool_backend: Literal["docker", "bubblewrap"] = "docker"

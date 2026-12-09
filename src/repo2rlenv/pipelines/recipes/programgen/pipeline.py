@@ -186,6 +186,7 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
                 agent_timeout_seconds=self.options.agent_timeout_seconds,
                 capability_workers=self.options.capability_workers,
                 effort=self.options.effort,
+                prompt_cache=self.options.prompt_cache,
                 output_token_ceiling=self.options.output_token_ceiling,
                 tool_image=image,
             )

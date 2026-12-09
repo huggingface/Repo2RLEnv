@@ -141,6 +141,47 @@ def test_http_failure_preserves_diagnosis_but_redacts_credentials(meter):
     assert meter.ledger.status()["operations"][0]["status"] == "uncertain"
 
 
+@pytest.mark.parametrize("complete", [False, True])
+def test_invalid_tool_response_only_settles_complete_usage(meter, complete):
+    from repo2rlenv.pipelines.recipes.programgen.engine.agent.direct import _MessagesProtocolError
+
+    response = {"usage": {"input_tokens": 100, "output_tokens": 10}, "content": "invalid"}
+    error = _MessagesProtocolError("invalid Messages tool JSON", response)
+    error.response_complete = complete
+    with pytest.raises(_MessagesProtocolError if complete else ModelChargeUncertain):
+        request(meter, Mock(side_effect=error))
+    status = meter.ledger.status()
+    record = json.loads(next(meter.receipts.glob("*.json")).read_text())
+    assert record["failure_message"] == "invalid Messages tool JSON"
+    if complete:
+        assert status["accounted_usd"] == "0.000120"
+        assert status["reserved_usd"] == "0.000000"
+        assert record["state"] == "failed_complete"
+        assert response["total_cost_usd"] == pytest.approx(0.00012)
+        request(meter, Mock(return_value={"usage": {"input_tokens": 1, "output_tokens": 1}}))
+    else:
+        assert status["reserved_usd"] == "0.011000"
+
+
+@pytest.mark.parametrize("retry_after", [None, "2"])
+def test_native_rate_admission_rejection_can_retry_with_receipt(meter, retry_after):
+    from repo2rlenv.pipelines.recipes.programgen.engine.agent.direct import _MessagesHTTPError
+
+    error = _MessagesHTTPError(429, {"error": {"type": "rate_limit_error"}}, retry_after)
+    with pytest.raises(_MessagesHTTPError if retry_after else ModelChargeUncertain):
+        meter.request(
+            Mock(side_effect=error),
+            "https://api.anthropic.com/v1/messages",
+            {},
+            {"model": "test-model", "max_tokens": 100},
+            10,
+        )
+    operation = meter.ledger.status()["operations"][0]
+    assert operation["status"] == ("settled" if retry_after else "uncertain")
+    if retry_after:
+        assert operation["actual_micros"] == 0
+
+
 def test_cap_is_enforced_before_dispatch(tmp_path, rates):
     meter = MeteredMessages(
         BudgetLedger(tmp_path / "budget.db", limit_usd="0.001"), tmp_path / "receipts", rates

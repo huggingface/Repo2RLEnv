@@ -165,6 +165,7 @@ class AgentConfig:
     auth_token_env: str | None = None
     thinking_budget_tokens: int | None = None
     effort: str | None = None
+    prompt_cache: bool = False
     http_user_agent: str | None = None
 
 

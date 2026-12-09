@@ -1624,6 +1624,8 @@ def run_direct_session(
                 )
             if getattr(config, "effort", None) is not None:
                 payload["output_config"] = {"effort": config.effort}
+            if getattr(config, "prompt_cache", False):
+                payload["cache_control"] = {"type": "ephemeral"}
             try:
                 data = _post_messages(url, headers, payload, deadline - time.monotonic())
             except Exception as exc:

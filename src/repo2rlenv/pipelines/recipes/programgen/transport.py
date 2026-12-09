@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from repo2rlenv.campaigns.budget import BudgetLedger
@@ -169,10 +170,39 @@ class MeteredMessages:
             save_record(path, receipt)
             self.ledger.settle(operation, cost, evidence=str(path))
         except BaseException as exc:
-            # HTTP errors and truncated streams can still have billed processing.
+            message = str(exc)
+            for header, secret in headers.items():
+                if secret and header.lower() in {"authorization", "x-api-key"}:
+                    message = message.replace(secret, "[redacted]")
+                    if secret.startswith("Bearer "):
+                        message = message.replace(secret[7:], "[redacted]")
+            receipt.update(failure_type=type(exc).__name__, failure_message=message[:2000])
+            response = getattr(exc, "response", None)
+            known_cost = None
+            if getattr(exc, "response_complete", False) is True and isinstance(response, dict):
+                try:
+                    known_cost = self.rates.cost(response["usage"])
+                    if known_cost > reservation:
+                        known_cost = None
+                except (KeyError, TypeError, ValueError):
+                    pass
+            if known_cost is not None:
+                # A completed response with malformed tool JSON is still fully
+                # metered. Preserve the error so the engine can use its bounded
+                # protocol recovery; no malformed tool call is ever executed.
+                receipt.update(
+                    state="failed_complete",
+                    usage=response["usage"],
+                    cost_usd=str(known_cost),
+                    response_id=response.get("id"),
+                )
+                save_record(path, receipt)
+                self.ledger.settle(operation, known_cost, evidence=str(path))
+                response["total_cost_usd"] = float(known_cost)
+                raise
+            # HTTP errors and interrupted streams can still have billed processing.
             # Do not silently retry or discard those reservations.
-            self.ledger.mark_uncertain(operation, f"Inspect response/billing; receipt={path}")
-            receipt.update(state="uncertain", failure_type=type(exc).__name__)
+            receipt["state"] = "uncertain"
             status = getattr(exc, "status", None)
             if isinstance(status, int) and 100 <= status <= 599:
                 receipt["http_status"] = status
@@ -190,6 +220,24 @@ class MeteredMessages:
                                     value = value.replace(secret[7:], "[redacted]")
                         safe[key] = value[:2000]
                     receipt["provider_error"] = safe
+                    endpoint = urlsplit(url)
+                    if (
+                        endpoint.scheme == "https"
+                        and endpoint.hostname == "api.anthropic.com"
+                        and endpoint.port in {None, 443}
+                        and endpoint.path == "/v1/messages"
+                        and status == 429
+                        and error.get("type") == "rate_limit_error"
+                        and getattr(exc, "retry_after", 0) > 0
+                    ):
+                        # A native admission-limit rejection with Retry-After
+                        # has no generated tokens. Preserve its receipt and let
+                        # the existing deadline/backoff bound govern the retry.
+                        receipt.update(state="rejected", cost_usd="0")
+                        save_record(path, receipt)
+                        self.ledger.settle(operation, "0", evidence=str(path))
+                        raise
+            self.ledger.mark_uncertain(operation, f"Inspect response/billing; receipt={path}")
             save_record(path, receipt)
             if not isinstance(exc, Exception):
                 raise

@@ -114,6 +114,11 @@ when reasoning exhausts the response budget before any tests are written.
 `output_token_ceiling` bounds automatic response-budget growth (default 32,768);
 it does not increase the candidate's dollar allowance. Model defaults are retained
 when `effort` is omitted.
+The native Messages adapter enables automatic five-minute prompt caching;
+`prompt_cache: false` disables it. Receipts account for cache writes and reads
+separately using the configured rate card. Fully received malformed responses
+retain their measured cost and can use bounded protocol recovery; interrupted
+responses retain their reservation and stop further model dispatch.
 
 ## Reproduction scope and credit
 
