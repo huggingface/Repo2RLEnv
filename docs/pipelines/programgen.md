@@ -86,6 +86,9 @@ Generation does not edit a task simply because a particular solver fails it.
 ## Runtime requirements
 
 Use a Linux x86_64 cloud worker with Docker and tested author-tool isolation.
+Run the controller on Linux or macOS: the retained upstream certificates bind
+POSIX permission bits, which NTFS cannot preserve. Windows discovery still works;
+generation and certificate review reject that unsupported filesystem before paid work.
 The upstream profile uses bubblewrap, including a private `/proc` mount. An
 explicit Docker tool profile is available for kernels that cannot support this
 nested mount: each tool gets a separate container with no external network,

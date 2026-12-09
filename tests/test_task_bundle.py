@@ -43,6 +43,8 @@ def test_roundtrip_and_verifier_tamper(bundle, tmp_path):
 
 @pytest.fixture
 def programgen_bundle(bundle, tmp_path):
+    if os.name == "nt":
+        pytest.skip("Retained ProgramGen certificates require POSIX file modes")
     path = write_bundle(bundle, tmp_path)
     config = tomllib.loads((path / "task.toml").read_text())
     metadata = config["metadata"]["repo2env"]
@@ -116,6 +118,21 @@ def test_programgen_evidence_permissions_are_bound(programgen_bundle):
     target.chmod(0o4644)
     with pytest.raises(ValueError, match="mode"):
         inspect_bundle(programgen_bundle)
+
+
+def test_programgen_ntfs_refuses_unverifiable_certificate_modes(bundle, tmp_path, monkeypatch):
+    path = write_bundle(bundle, tmp_path)
+    config = tomllib.loads((path / "task.toml").read_text())
+    metadata = config["metadata"]["repo2env"]
+    metadata.update(recipe="programgen", recipe_version="1")
+    metadata.pop("tracked_files")
+    config["metadata"].update(
+        programgen_mode="forward", harbor_runtime_contract="programgen.harbor-runtime.v2"
+    )
+    (path / "task.toml").write_text(tomli_w.dumps(config))
+    monkeypatch.setattr(bundle_module.sys, "platform", "win32")
+    with pytest.raises(ValueError, match="POSIX filesystem"):
+        inspect_bundle(path)
 
 
 @pytest.mark.parametrize("change", ["image", "mode", "reward", "timeout"])

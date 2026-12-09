@@ -84,6 +84,15 @@ def test_labels_do_not_claim_independent_quality_and_certificate_binds_bytes(tmp
         certified_export(tmp_path, result)
 
 
+def test_ntfs_controller_stops_before_creating_paid_work(campaign, monkeypatch, tmp_path):
+    input, options, ledger, calls = campaign
+    monkeypatch.setattr(module.sys, "platform", "win32")
+    with pytest.raises(ValueError, match="POSIX controller"):
+        module.ProgramGenPipeline(input, options).run(tmp_path / "out")
+    assert not calls
+    assert ledger.status()["operations"] == []
+
+
 @pytest.fixture
 def campaign(tmp_path, monkeypatch):
     ledger = BudgetLedger(tmp_path / "budget.sqlite3", limit_usd="10")

@@ -224,6 +224,8 @@ def _inspect_programgen(path: Path, entries: list[Path], configuration: dict) ->
     certificate. Evidence bytes are included, not interpreted as acceptance.
     Native ProgramGen payload hashes still verify the original export separately.
     """
+    if sys.platform == "win32":
+        raise ValueError("ProgramGen certificates require a POSIX filesystem; use Linux or macOS")
     metadata = configuration["metadata"]["repo2env"]
     claimed = metadata.pop(_HASH_FIELD, None)
     metadata.pop("evaluation", None)

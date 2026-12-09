@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
@@ -58,6 +59,10 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
         self.candidates, self.source_hash = load_candidates(input.source.path)
 
     def run(self, out_dir: Path) -> PipelineResult:
+        if sys.platform == "win32":
+            raise ValueError(
+                "ProgramGen certificates require a POSIX controller; use Linux or macOS"
+            )
         run = self.input.execution.campaign_dir / "runs" / self.input.execution.run_id
         run.mkdir(parents=True, exist_ok=True)
         # An observation reconnect is allowed, two controllers for one run are not.
