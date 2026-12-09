@@ -62,3 +62,14 @@ def test_effective_configuration_retains_upstream_quality_floors(mode):
 def test_job_rejects_unpinned_or_unbounded_requests(bad):
     with pytest.raises(ValidationError):
         candidate(**bad)
+
+
+@pytest.mark.parametrize("target", [".", "./cmd/anycable-go", "jq", "typeshare"])
+def test_upstream_native_build_target_forms_are_supported(target):
+    assert candidate(mode="reverse", binary=target).binary == target
+
+
+@pytest.mark.parametrize("target", ["../other", "a/../../b", "/bin/sh", "-flag", "a;id"])
+def test_build_targets_cannot_escape_the_repository(target):
+    with pytest.raises(ValidationError):
+        candidate(mode="reverse", binary=target)

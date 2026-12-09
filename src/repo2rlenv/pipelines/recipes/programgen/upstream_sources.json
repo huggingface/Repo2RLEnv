@@ -413,6 +413,11 @@
       "source": "configs/reverse.toml",
       "destination": "presets/reverse.toml",
       "upstream_sha256": "5c4401ea68babf188774b94810cc62f1b4f6ac71a9c0b21c7aa08b38be3ea5a5"
+    },
+    {
+      "source": "tools/images/Dockerfile",
+      "destination": "images/Dockerfile",
+      "upstream_sha256": "3d0722cb762922dee1ef1140ff4ab1feb2465ef1f8d83f53e9dd3eb2dae44ad5"
     }
   ]
 }

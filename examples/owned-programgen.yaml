@@ -1,0 +1,34 @@
+# Review the provider rate card before dispatch; prices are per million tokens.
+source:
+  kind: seeds
+  path: examples/programgen-candidates.jsonl
+pipeline:
+  name: repo_reconstruct
+  recipe: programgen
+  options:
+    target: 1
+    max_candidates: 2
+    model_budget_usd: '5'
+    tool_backend: docker
+    rates:
+      cache_read: '0.01'
+      cache_write_1h: '0.2'
+      cache_write_5m: '0.125'
+      context_tokens: 1000000
+      input: '0.1'
+      long_context_multiplier: '5'
+      long_context_threshold: 100000
+      model: claude-haiku-5-5
+      output: '0.5'
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+execution:
+  campaign_dir: workspace/programgen
+  run_id: programgen-first
+  worker_receipt: workspace/programgen/workers/programgen-worker.json
+  runtime_wheel: dist/repo2rlenv-0.9.7-py3-none-any.whl
+  timeout_sec: 7200
+output:
+  destination: workspace/programgen/tasks
+  org: repo2rlenv
+  dataset_name: programgen
+  visibility: private

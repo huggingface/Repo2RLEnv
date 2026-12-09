@@ -32,7 +32,10 @@ def write_generation_evidence(task, config, ref, promotion) -> None:
         _config_fingerprint,
         _implementation_fingerprint,
     )
+    from repo2rlenv.pipelines.recipes.programgen.export import annotate_task
 
+    if (task / "task.toml").is_file():
+        annotate_task(task, org=config.export_org, source_license=config.export_license)
     view = TaskArtifacts.open(task)
     reference, tests, spec, environment = (
         promotion.reference,

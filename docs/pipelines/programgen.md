@@ -3,9 +3,10 @@ title: "ProgramGen"
 description: "Reconstruct a library from its specification or a native program from observable behavior."
 ---
 
-**In development.** The owned generator and metered worker entry point are ported;
-CLI registration and the 100-task reproduction are pending. Cloud isolation and
-live generation are being piloted; there are no accepted tasks yet.
+**Experimental.** The owned generator is available through the shared CLI.
+One forward pilot has passed construction certification; reverse generation and
+the 100-task reproduction remain in progress. Independent quality acceptance
+has not yet been established.
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
 
@@ -27,6 +28,42 @@ flowchart LR
     H --> C[Offline reference and negative controls]
     C --> Q[Quality review and sampled rollout]
 ```
+
+## Run a candidate manifest
+
+Start with [the example configuration](https://github.com/huggingface/Repo2RLEnv/blob/main/examples/owned-programgen.yaml)
+and [pinned candidates](https://github.com/huggingface/Repo2RLEnv/blob/main/examples/programgen-candidates.jsonl).
+Each JSONL row supplies `repo`, a full `commit`, `mode`, `license`, and optionally
+`binary` for a reverse build target. One revision per repository and mode avoids
+counting near-duplicate versions as different environments.
+
+```bash
+uv build --wheel
+repo2rlenv campaign init workspace/programgen --budget-usd 25
+repo2rlenv workers start --campaign workspace/programgen --provider daytona \
+  --name programgen-worker --cpus 4 --memory-mb 8192 \
+  --reserve-usd 5 --timeout-sec 10800
+repo2rlenv generate --config examples/owned-programgen.yaml
+repo2rlenv workers stop workspace/programgen/workers/programgen-worker.json
+```
+
+Set `DAYTONA_API_KEY` and `ANTHROPIC_API_KEY` in your environment. The example
+uses the direct Anthropic Messages author and an explicit rate card; check those
+prices before running. `--provider modal` selects the other worker backend, whose
+account and kernel still need to pass the same capability checks.
+
+`target` bounds exported tasks, `max_candidates` bounds attempts and
+`model_budget_usd` caps model spend per candidate. Repair counts and quality
+thresholds retain the upstream production presets. Candidates run sequentially
+within one worker; independent manifest shards can run on separate workers and
+share the same atomic campaign ledger. Each shard needs a unique `run_id`.
+
+To reconnect after a lost response, set `execution.resume: true` and rerun the
+same configuration. The controller observes the original job; it refuses changes
+to the candidate manifest, runtime wheel or output path. A terminated worker with
+no downloaded result requires reconciliation, not an automatic paid retry.
+Stop the worker after collecting results; generation does not terminate a shared
+worker automatically.
 
 ## Where the prompts happen
 
@@ -73,7 +110,18 @@ model turns repeatedly asking the author to recover infrastructure.
 
 The target is 100 newly generated Harbor environments across both modes, with
 per-mode yield and cost measurements. The mode split and unit costs will be chosen
-from the pilot. No results or cost-per-task estimates are available yet.
+from the pilot. The first forward pilot (`pallets/itsdangerous`) passed 297/297
+reference tests with 97.1% measured line coverage and rejected the empty
+implementation. Its successful author run used $0.101949 in model calls; earlier
+failed attempts add $0.210371. These are pilot observations, not a per-task price
+forecast. Cloud charges are tracked separately and await billing reconciliation.
+
+Exports carry the uniform `[metadata.repo2env.evaluation]` label, initially
+`unverified`. ProgramGen certification is preserved alongside the task and checked
+against the exact downloaded bytes. Its additional workspace and evidence
+folders currently use ProgramGen's payload hash; the shared component-review
+adapter for that layout is still pending. Reverse toolchain distribution and a
+fresh Harbor CLI replay are also pending before the dataset is ready to publish.
 
 Each candidate receives a reserved model allowance from the campaign ledger.
 Each API request then reserves its maximum exposure within that allowance and

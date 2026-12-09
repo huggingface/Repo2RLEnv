@@ -252,6 +252,8 @@ class EnvBuilderConfig:
 @dataclass(frozen=True)
 class CreateConfig:
     repo: str
+    export_org: str = "programgen"
+    export_license: str = "NOASSERTION"
     output: Path = Path("tasks")
     output_format: str = "programbench-native"
     mode: str = "reverse"

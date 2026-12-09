@@ -10,6 +10,7 @@
 `engine/` is an in-tree port of the pinned upstream generator, including its
 forward/reverse stages, prompts, isolation, artifact writers and certification
 checks. `presets/` retains the two upstream production configurations.
+`images/Dockerfile` retains the upstream native toolchain recipe.
 `upstream_sources.json` records original source paths and SHA-256 hashes for the
 ported files and contract tests. No upstream package is installed at runtime.
 
@@ -24,6 +25,9 @@ Repo2RLEnv adaptations:
 - Every direct model request requires a bound `BudgetLedger`. Reservations precede
   dispatch; incomplete responses retain their allowance and stop further calls.
   The bounded upstream author loop uses this transport through a provider plugin.
+- The public controller uses shared remote jobs, recovery receipts and the Rich
+  recipe UI. It labels exports before certification, keeping construction checks
+  distinct from evidence-backed quality acceptance.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
 - Capability probes use Repo2RLEnv's remote-worker interface and test actual

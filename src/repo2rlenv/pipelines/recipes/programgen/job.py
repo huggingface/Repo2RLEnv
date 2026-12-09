@@ -9,64 +9,16 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import re
 import shutil
 from dataclasses import replace
-from decimal import Decimal
 from importlib.resources import files
 from pathlib import Path
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from repo2rlenv.campaigns.budget import BudgetLedger
 from repo2rlenv.execution.lifecycle import save_record
 from repo2rlenv.pipelines.recipes.programgen.tool_isolation import IMAGE_ENV
 from repo2rlenv.pipelines.recipes.programgen.transport import MessagesRates, MeteredMessages
-
-
-class RateCard(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    model: str = Field(min_length=1)
-    context_tokens: int = Field(gt=0)
-    input: Decimal = Field(ge=0)
-    output: Decimal = Field(gt=0)
-    cache_read: Decimal = Field(ge=0)
-    cache_write_5m: Decimal = Field(ge=0)
-    cache_write_1h: Decimal = Field(ge=0)
-    source: str = Field(min_length=1)
-    long_context_threshold: int | None = Field(default=None, gt=0)
-    long_context_multiplier: Decimal = Field(default=Decimal(1), ge=1)
-
-
-class CandidateJob(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    candidate_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,80}$")
-    repo: str = Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-    commit: str = Field(pattern=r"^[a-f0-9]{40}$")
-    mode: Literal["forward", "reverse"]
-    binary: str | None = None
-    model_budget_usd: Decimal = Field(gt=0)
-    rates: RateCard
-    agent_timeout_seconds: int = Field(default=3600, ge=60, le=5400)
-    capability_workers: int = Field(default=2, ge=1, le=4)
-    tool_image: str | None = Field(default=None, pattern=r"^sha256:[a-f0-9]{64}$")
-
-    @field_validator("repo")
-    @classmethod
-    def no_relative_components(cls, value: str) -> str:
-        if any(part in {".", ".."} for part in value.split("/")):
-            raise ValueError("Expected a GitHub owner/repository")
-        return value
-
-    @field_validator("binary")
-    @classmethod
-    def binary_name(cls, value: str | None) -> str | None:
-        if value is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", value):
-            raise ValueError("Binary must be a target name, not a path or shell command")
-        return value
+from repo2rlenv.spec.programgen_options import CandidateJob
 
 
 def effective_config(job: CandidateJob, work: Path):
@@ -93,6 +45,8 @@ def effective_config(job: CandidateJob, work: Path):
         config,
         state_dir=work / "state",
         publish_rejected=False,
+        export_org=job.org,
+        export_license=job.license,
         agent=replace(
             config.agent,
             provider="plugin:repo2rlenv",
@@ -166,9 +120,20 @@ def run_job(job: CandidateJob) -> dict:
         config = effective_config(job, work)
         result["generation"] = create_certified_task(config)
         result["status"] = result["generation"]["status"]
+        if result["status"] == "promoted":
+            source = Path(result["generation"]["task_dir"]).resolve()
+            source.relative_to(work.resolve())
+            destination = evidence / "export" / source.name
+            shutil.copytree(source, destination, symlinks=True)
+            result["export"] = "export/" + source.name
         result["task_quality"] = "certified" if result["status"] == "promoted" else "unverified"
     except Exception as exc:
-        result.update(failure_type=type(exc).__name__, reason=str(exc)[:2000])
+        result.update(
+            status="failed",
+            task_quality="unverified",
+            failure_type=type(exc).__name__,
+            reason=str(exc)[:2000],
+        )
     finally:
         result["budget"] = ledger.status()
         save_record(evidence / "result.json", result)

@@ -34,17 +34,18 @@ reproduction.
 
 ### Input and interface
 
-The proposed recipe ID is `programgen`, under `repo_reconstruct`. It accepts a
+The recipe ID is `programgen`, under `repo_reconstruct`. It accepts a
 manifest of public repositories pinned to full commit hashes. Each record carries
 repository identity, mode, source license and an optional reverse-mode binary
 target. One `(repository, commit, mode, target)` identifies a candidate; repeated
 attempts do not inflate the environment count.
 
-The intended interface is `repo2rlenv generate --config programgen.yaml`, with
+The interface is `repo2rlenv generate --config programgen.yaml`, with
 `pipeline.name: repo_reconstruct` and `pipeline.recipe: programgen` in the config.
-It is **not registered yet**. Options will include `mode`, `target`,
-`max_candidates`, bounded repair counts, parallelism and per-candidate spending
-limits. The execution specification supplies the cloud worker, campaign ledger,
+Mode is selected per manifest row. Options include `target`, `max_candidates`,
+author capability workers, the explicit provider rate card and a per-candidate
+model allowance. Repair counts retain the upstream production defaults. Parallel
+campaigns use separate workers and run IDs with one shared budget ledger. The execution specification supplies the cloud worker, campaign ledger,
 runtime wheel and resume identity. Local sandbox execution is not part of this
 campaign.
 
