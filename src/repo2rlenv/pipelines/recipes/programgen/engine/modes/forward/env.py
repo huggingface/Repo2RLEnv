@@ -38,6 +38,7 @@ from repo2rlenv.pipelines.recipes.programgen.engine.modes.base import EnvArtifac
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.contracts import (
     closed_book_artifact_check_sh,
     closed_book_artifact_sweep_sh,
+    closed_book_document_sweep_sh,
     closed_book_payload_paths,
     shell_find_source_expression,
 )
@@ -776,8 +777,8 @@ def _pre_cleanup_sh(
         "#     docs/*.rst can leak API usage; an empty package dir leaks the package\n"
         "#     name+layout. Build config (setup.py / pyproject / lockfiles / LICENSE)\n"
         "#     is kept; provisioned deps live outside $ROOT and are untouched.\n"
-        "find . -type f \\( -name '*.md' -o -name '*.rst' \\) -delete 2>/dev/null || true\n"
-        "find . -type d \\( -name docs -o -name doc -o -name examples -o -name example \\) "
+        + closed_book_document_sweep_sh()
+        + "find . -type d \\( -name docs -o -name doc -o -name examples -o -name example \\) "
         "-not -path './vendor/*' -not -path './node_modules/*' -exec rm -rf {} + 2>/dev/null || true\n"
         "find . -type d -empty -delete 2>/dev/null || true\n"
         + closed_book_artifact_check_sh()

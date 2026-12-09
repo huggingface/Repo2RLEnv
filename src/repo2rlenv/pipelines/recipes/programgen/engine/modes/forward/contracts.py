@@ -221,6 +221,17 @@ SOURCE_SUFFIXES = frozenset(
 
 
 DOC_SUFFIXES = frozenset({".md", ".rst"})
+LICENSE_DOCUMENT_NAMES = tuple(
+    stem + suffix
+    for stem in ("license", "licence", "copying", "copyright", "notice")
+    for suffix in (".md", ".rst")
+)
+
+
+def closed_book_document_sweep_sh() -> str:
+    """Retain attribution files also used by PEP 639 package builds."""
+    licenses = " ".join(f"-not -iname '{name}'" for name in LICENSE_DOCUMENT_NAMES)
+    return f"find . -type f \\( -name '*.md' -o -name '*.rst' \\) {licenses} -delete 2>/dev/null || true\n"
 
 
 def is_source_path(path: Path) -> bool:

@@ -19,10 +19,33 @@ from repo2rlenv.pipelines.recipes.programgen.engine.models import ProjectProfile
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.contracts import (
     closed_book_artifact_check_sh,
     closed_book_artifact_sweep_sh,
+    closed_book_document_sweep_sh,
     has_closed_book_artifact_sweep,
     upgrade_pre_cleanup_text,
 )
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.env import _pre_cleanup_sh
+from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.output import (
+    _copy_closed_workspace,
+)
+
+
+def test_closed_workspace_preserves_license_documents_but_not_api_docs(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for name in ("LICENSE.md", "COPYING.rst", "README.md", "api.rst", "solution.py"):
+        (repo / name).write_text(name)
+    output = tmp_path / "workspace"
+    _copy_closed_workspace(repo, output)
+    assert {p.name for p in output.iterdir()} == {"LICENSE.md", "COPYING.rst"}
+
+
+@unittest.skipUnless(shutil.which("bash") and os.name == "posix", "bash required")
+def test_image_document_sweep_keeps_exact_license_bytes(tmp_path):
+    for name in ("LICENSE.md", "COPYING.rst", "README.md", "api.rst"):
+        (tmp_path / name).write_text(name)
+    subprocess.run(["bash", "-c", closed_book_document_sweep_sh()], cwd=tmp_path, check=True)
+    assert {p.name for p in tmp_path.iterdir()} == {"LICENSE.md", "COPYING.rst"}
+    assert (tmp_path / "LICENSE.md").read_text() == "LICENSE.md"
 
 
 def _profile() -> ProjectProfile:

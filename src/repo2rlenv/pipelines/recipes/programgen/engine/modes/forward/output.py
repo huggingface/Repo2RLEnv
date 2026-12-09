@@ -33,6 +33,7 @@ from repo2rlenv.pipelines.recipes.programgen.engine.modes.base import (
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.contracts import (
     ARTIFACT_CONTRACT_VERSION,
     DOC_SUFFIXES,
+    LICENSE_DOCUMENT_NAMES,
     RENDERER_SCHEMA_VERSION,
     RUST_TEST_SIDECAR_SUFFIX,
     canonical_repository_copy_ignore,
@@ -628,7 +629,10 @@ def _copy_closed_workspace(
             continue
         if path.is_file() and (
             (is_source_path(path) and path != dest / "setup.py")
-            or path.suffix.lower() in DOC_SUFFIXES
+            or (
+                path.suffix.lower() in DOC_SUFFIXES
+                and path.name.lower() not in LICENSE_DOCUMENT_NAMES
+            )
         ):
             path.unlink(missing_ok=True)
             continue
