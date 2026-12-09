@@ -131,9 +131,14 @@ last step's reward. A step's optional `min_reward` stops later steps when its
 threshold is not met. Each step also accepts agent and verifier timeouts.
 
 Run `repo2rlenv validate <task> --oracle`, then Harbor oracle and no-op controls.
-Static validation checks names, instructions, test scripts and solutions, but
-**warns** that pipeline-specific assets and separate-verifier isolation are not
-checked per step. A clean static result alone does not establish task quality.
+Static validation checks names, instructions, test scripts and solutions, and
+each step's pipeline-specific verifier assets (for graded tasks,
+`verifier.py`, `f2p.json` and `p2p.json`). Harbor uploads `tests/` and then
+`steps/<name>/tests/` to the same `/tests`, so a step may take these files
+from either. A step grading in a separate verifier (its own
+`environment_mode`, or the task's) also needs its grading helpers and at
+least one task-level or step artifact. A clean static result alone does not
+establish task quality.
 
 ### `task.toml` example
 

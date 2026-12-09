@@ -347,16 +347,172 @@ def test_emitted_multi_step_task_is_valid(tmp_path: Path):
     assert _errors(validate_task(task_dir, _load(task_dir), oracle=True)) == set()
 
 
-@pytest.mark.parametrize("per_step", [False, True])
-def test_multi_step_warns_about_unchecked_verifier_contracts(tmp_path: Path, per_step: bool):
+STEP_F2P = {"implement": F2P, "extend": ["tests/test_x.py::test_extended"]}
+
+
+def _graded_multi_step(tmp_path: Path, *, separate: bool = False, shared_tests: bool = False):
+    def graded_files(f2p: list[str]) -> dict[str, str]:
+        files = _runtime_aux_files(f2p, P2P)
+        return {**files, **separate_verifier_files()} if separate else files
+
+    steps = [
+        HarborStep(
+            name=name,
+            instruction=f"do {name}",
+            oracle_diff=PATCH,
+            test_script=build_eval_script(
+                BASE, "", ["pytest -q"], fail_to_pass=f2p, pass_to_pass=P2P
+            ),
+            aux_files={} if shared_tests else graded_files(f2p),
+        )
+        for name, f2p in STEP_F2P.items()
+    ]
+    pr_runtime = {"fail_to_pass": F2P + STEP_F2P["extend"], "pass_to_pass": P2P}
+    if separate:
+        pr_runtime["harbor_min_version"] = MIN_HARBOR_VERSION
+    task = HarborTask(
+        name="demo__repo-graded-steps",
+        org="myorg",
+        description="example",
+        instruction="",
+        oracle_diff="",
+        repo2env={
+            "pipeline": "pr_runtime",
+            "repo": "demo/repo",
+            "reward_kinds": ["test_execution"],
+            "pr_runtime": pr_runtime,
+        },
+        environment_dockerfile=build_environment_dockerfile(
+            "local/r2e-bootstrap/demo__repo:abc", BASE
+        ),
+        test_script="#!/bin/bash\npytest -q\n" if shared_tests else None,
+        aux_files=graded_files(F2P) if shared_tests else {},
+        verifier=verifier_config(None) if separate else {},
+        artifacts=WORKSPACE_ARTIFACT if separate else [],
+        steps=steps,
+    )
+    return write_harbor_task(task, tmp_path)
+
+
+@pytest.mark.parametrize("separate", [False, True])
+def test_graded_multi_step_task_is_clean(tmp_path: Path, separate: bool):
+    task_dir = _graded_multi_step(tmp_path, separate=separate)
+    assert validate_task(task_dir, _load(task_dir), oracle=True) == []
+
+
+@pytest.mark.parametrize("name", ["verifier.py", "f2p.json", "p2p.json"])
+def test_graded_multi_step_needs_each_steps_verifier_files(tmp_path: Path, name: str):
+    task_dir = _graded_multi_step(tmp_path)
+    (task_dir / "steps/extend/tests" / name).unlink()
+    assert _errors(validate_task(task_dir, _load(task_dir))) == {f"steps/extend/tests/{name}"}
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("[]", "empty FAIL_TO_PASS list on a graded task"),
+        ("{}", "must be a JSON list of test-name strings"),
+    ],
+)
+def test_graded_multi_step_rejects_bad_step_f2p(tmp_path: Path, content: str, message: str):
+    task_dir = _graded_multi_step(tmp_path)
+    (task_dir / "steps/extend/tests/f2p.json").write_text(content, encoding="utf-8")
+    findings = validate_task(task_dir, _load(task_dir))
+    assert [(f.path, f.message) for f in findings] == [("steps/extend/tests/f2p.json", message)]
+
+
+def test_graded_multi_step_rejects_invalid_step_verifier(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path)
+    (task_dir / "steps/implement/tests/verifier.py").write_text("def (:\n", encoding="utf-8")
+    assert _errors(validate_task(task_dir, _load(task_dir))) == {
+        "steps/implement/tests/verifier.py"
+    }
+
+
+def test_graded_multi_step_uses_task_level_verifier_files(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path, shared_tests=True)
+    assert validate_task(task_dir, _load(task_dir), oracle=True) == []
+
+    (task_dir / "tests/f2p.json").unlink()
+    assert _errors(validate_task(task_dir, _load(task_dir))) == {
+        "steps/implement/tests/f2p.json",
+        "steps/extend/tests/f2p.json",
+    }
+
+
+def test_graded_multi_step_reports_a_bad_shared_file_once(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path, shared_tests=True)
+    (task_dir / "tests/p2p.json").write_text("not json", encoding="utf-8")
+    findings = validate_task(task_dir, _load(task_dir))
+    assert [f.path for f in findings] == ["tests/p2p.json"]
+
+
+def test_separate_multi_step_needs_each_steps_grading_helpers(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path, separate=True)
+    (task_dir / "steps/extend/tests/launcher.py").unlink()
+    assert _errors(validate_task(task_dir, _load(task_dir))) == {"steps/extend/tests/launcher.py"}
+
+
+def test_separate_multi_step_needs_artifacts_for_every_step(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path, separate=True)
+    data = _load(task_dir)
+    data.pop("artifacts")
+    findings = validate_task(task_dir, data)
+    assert sorted(f.message for f in findings if f.severity == "error") == [
+        "step 'extend' without artifacts: nothing reaches grading",
+        "step 'implement' without artifacts: nothing reaches grading",
+    ]
+
+    for step in data["steps"]:
+        step["artifacts"] = WORKSPACE_ARTIFACT
+    assert validate_task(task_dir, data) == []
+
+
+def test_separate_multi_step_needs_the_pristine_copy(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path, separate=True)
+    dockerfile = task_dir / "environment" / "Dockerfile"
+    dockerfile.write_text(dockerfile.read_text().replace("/opt/r2e/pristine", "/opt/elsewhere"))
+    findings = validate_task(task_dir, _load(task_dir))
+    assert [f.path for f in findings] == ["environment/Dockerfile"]
+
+
+def test_step_verifier_mode_overrides_the_task_level_one(tmp_path: Path):
+    task_dir = _graded_multi_step(tmp_path)
+    for name in ("launcher.py", "grader_tools.py"):
+        assert not (task_dir / "steps/extend/tests" / name).exists()
+    data = _load(task_dir)
+    data["steps"][1]["verifier"]["environment_mode"] = "separate"
+    assert _errors(validate_task(task_dir, data)) == {
+        "steps/extend/tests/launcher.py",
+        "steps/extend/tests/grader_tools.py",
+        "task.toml",
+    }
+
+    data["verifier"]["environment_mode"] = "separate"
+    data["steps"][1]["verifier"]["environment_mode"] = "shared"
+    assert _errors(validate_task(task_dir, data)) == {
+        "steps/implement/tests/launcher.py",
+        "steps/implement/tests/grader_tools.py",
+        "task.toml",
+    }
+
+
+def test_multi_step_code_instruct_needs_each_steps_test_file(tmp_path: Path):
     task_dir = _multi_step(tmp_path)
     data = _load(task_dir)
-    config = data["steps"][0] if per_step else data
-    config["verifier"] = {"environment_mode": "separate"}
-    findings = validate_task(task_dir, data, oracle=True)
-    warnings = [f.message for f in findings if f.severity == "warning"]
-    assert any("pipeline-specific verifier assets" in message for message in warnings)
-    assert any("separate-verifier contracts are not checked" in message for message in warnings)
+    data["metadata"]["repo2env"]["pipeline"] = "code_instruct"
+    data["metadata"]["repo2env"]["code_instruct"] = {"test_filename": "test_task_module.py"}
+    assert _errors(validate_task(task_dir, data)) == {
+        "steps/implement/tests/test_task_module.py",
+        "steps/extend/tests/test_task_module.py",
+    }
+
+
+def test_multi_step_unknown_pipeline_warns(tmp_path: Path):
+    task_dir = _multi_step(tmp_path)
+    data = _load(task_dir)
+    data["metadata"]["repo2env"]["pipeline"] = "mystery"
+    assert _warnings(validate_task(task_dir, data)) == {"task.toml"}
 
 
 def test_multi_step_checks_reward_metadata(tmp_path: Path):
