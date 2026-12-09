@@ -69,7 +69,7 @@ repo2rlenv generate [--config FILE] [--repo REPO] [--pipeline NAME] [--recipe NA
 | `--force-bootstrap` | off | Ignore the bootstrap cache and rebuild the image. |
 | `--bootstrap-opt KEY=VALUE` | none | Set any bootstrap field, such as `cache_dir`, `max_iterations`, `max_seconds` or `user_dockerfile`. Repeatable. |
 | `--force-language` | off | Skip the check that the repository's primary language is one the pipeline supports. |
-| `--resume` | off | **Recipes only.** Continue a run without redispatching completed work. |
+| `--resume` | off | Continue an interrupted run. Owned recipes skip completed work; `pr_runtime` and `commit_runtime` skip candidates settled in `<out>.journal.json` ([details](../pipelines/pr_runtime.md#resuming-an-interrupted-run)). Other native pipelines refuse it. |
 | `--json` | off | **Recipes only.** Stream progress as JSON Lines. Native generation rejects it. |
 
 `--llm-fallback`, `--llm-endpoint` and `--llm-key-env` need `--llm` or an `llm:` block in `--config`. The bootstrap flags (`--language` through `--force-language`) only affect native pipelines that bootstrap.

@@ -1093,3 +1093,78 @@ def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
     pipeline.run(tmp_path)
 
     assert validated == [["pytest -m unit -v tests/test_foo.py"]]
+
+
+def test_an_interrupted_run_resumes_without_revalidating_settled_prs(monkeypatch, tmp_path):
+    from repo2rlenv.bootstrap.docker import DockerError
+    from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate
+
+    prs = [_make_pr("Fix it.", number=n) for n in (1, 2, 3, 4)]
+    for pr in prs:  # each PR gets its own base, so validations can be told apart
+        pr.base_sha = str(pr.number) * 40
+
+    class Provider:
+        def list_merged_prs(self, *args, **kwargs):
+            return prs
+
+        def fetch_pr_diff(self, *args, **kwargs):
+            return _DIFF
+
+    class Sandbox:
+        def cleanup(self):
+            pass
+
+    ok = pr_runtime_validate.ValidationOutcome(
+        fail_to_pass=["tests/test_foo.py::test_x"], test_cmds=["pytest"], status="ok"
+    )
+    empty = pr_runtime_validate.ValidationOutcome(test_cmds=["pytest"], status="ok")
+    validated = []
+    sandboxes = []
+
+    def run(results, **options):
+        pipeline = _make_pipeline(require_linked_issue=False)
+        pipeline.options = pipeline.options.model_copy(update=options)
+
+        def validate(**kwargs):
+            validated.append(kwargs["base_commit"])
+            result = results.pop(0)
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        monkeypatch.setattr(
+            pipeline, "_start_validation_sandbox", lambda: sandboxes.append(1) or Sandbox()
+        )
+        monkeypatch.setattr(pr_runtime_validate, "validate_pr", validate)
+        validated.clear()
+        sandboxes.clear()
+        return pipeline.run(tmp_path / "out")
+
+    monkeypatch.setattr(pr_runtime, "provider_for", lambda repo: Provider())
+    monkeypatch.setattr(pr_runtime, "resolve_repo_token", lambda *a: None)
+
+    # PR 1 emits, 2 has no F2P, 3 hits Docker, and the run is killed during 4.
+    with pytest.raises(KeyboardInterrupt):
+        run([ok, empty, DockerError("daemon went away"), KeyboardInterrupt()])
+    assert (tmp_path / "out.journal.json").is_file()
+
+    # Only the infrastructure failure and the interrupted PR are validated again.
+    result = run([ok, ok], resume=True)
+    assert validated == ["3" * 40, "4" * 40]
+    assert (result.candidates, result.emitted) == (4, 3)
+    assert result.skip_reasons == {"no_fail_to_pass": 1}
+
+    # Nothing left to do: no sandbox, no validation, the same totals.
+    result = run([], resume=True)
+    assert (validated, sandboxes) == ([], [])
+    assert (result.emitted, result.skip_reasons) == (3, {"no_fail_to_pass": 1})
+
+    # An emitted task edited after emission no longer matches its recorded bundle hash.
+    instruction = next((tmp_path / "out").glob("*-1/instruction.md"))
+    instruction.write_text(instruction.read_text() + "\nedited\n")
+    run([ok], resume=True)
+    assert validated == ["1" * 40]
+
+    # A flaky repository can retry its skips explicitly.
+    run([empty], resume=True, retry_skipped=True)
+    assert validated == ["2" * 40]

@@ -50,6 +50,7 @@ from repo2rlenv.llm import complete
 from repo2rlenv.pipelines._env_guard import egress_guard_compose, fix_source_hosts
 from repo2rlenv.pipelines._grading_time import GradingTime
 from repo2rlenv.pipelines._mutants import Mutants
+from repo2rlenv.pipelines._run_journal import open_journal
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.pipelines.pr_runtime import (
     MIN_HARBOR_VERSION,
@@ -264,6 +265,12 @@ class CommitRuntimePipeline:
 
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
+        journal = open_journal(
+            self,
+            out_dir,
+            test_cmds=normalize_test_cmds_for_runtime(self._test_cmds()),
+            instruction_llm=self.input.llm if self.options.synthesize_with_llm else None,
+        )
         token = resolve_repo_token(self.input.repo, self.input.auth)
         if self.input.repo.access == "private" and not token:
             raise RuntimeError(
@@ -324,7 +331,7 @@ class CommitRuntimePipeline:
                 )
 
             try:
-                for commit in candidates:
+                for commit in journal.walk(candidates, lambda c: f"commit:{c.sha}", skip_reasons):
                     label = f"{owner_name}@{commit.sha[:12]}"
 
                     # Metadata-level filters (cheap)
@@ -458,6 +465,7 @@ class CommitRuntimePipeline:
                         test_cmds=validated_cmds or None,
                     )
                     write_harbor_task(task, out_dir)
+                    journal.emitted(task.name)
                     emitted += 1
                     logger.info(
                         "emitted task %s (F2P=%d, P2P=%d)",
@@ -475,7 +483,7 @@ class CommitRuntimePipeline:
 
         return PipelineResult(
             candidates=len(candidates),
-            emitted=emitted,
+            emitted=emitted + journal.resumed_emitted,
             skipped=sum(skip_reasons.values()),
             out_dir=out_dir,
             skip_reasons=skip_reasons,

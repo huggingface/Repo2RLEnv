@@ -77,6 +77,13 @@ class PRRuntimeOptions(_BaseOptions):
     # needs flags the agent would not guess (build tags, a module directory).
     test_cmds: list[str] = []
 
+    # --- Resume (`generate --resume`) ---
+    # Skip candidates the journal beside the output directory (<out>.journal.json)
+    # already settled with the same settings. Errors are always retried;
+    # retry_skipped also retries skips, e.g. no_fail_to_pass on a flaky repository.
+    resume: bool = False
+    retry_skipped: bool = False
+
 
 class PRDiffOptions(_BaseOptions):
     """SWE-RL-style PR mining with a Harbor-runnable diff-similarity verifier.
@@ -147,6 +154,13 @@ class CommitRuntimeOptions(_BaseOptions):
     # Cap PASS_TO_PASS regression set: whole-suite P2P (100s of tests) inflates
     # flakiness + runtime. Keep a bounded, still-meaningful guard. 0 = no cap.
     max_pass_to_pass: int = 50
+
+    # --- Resume (`generate --resume`) ---
+    # Skip candidates the journal beside the output directory (<out>.journal.json)
+    # already settled with the same settings. Errors are always retried;
+    # retry_skipped also retries skips, e.g. no_fail_to_pass on a flaky repository.
+    resume: bool = False
+    retry_skipped: bool = False
 
     # --- Instruction synthesis ---
     # Default ON: rewrite the commit/issue into a clean, leak-free, symptom-

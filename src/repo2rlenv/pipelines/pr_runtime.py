@@ -68,6 +68,7 @@ from repo2rlenv.pipelines._grading_time import (
     GradingTime,
 )
 from repo2rlenv.pipelines._mutants import Mutants
+from repo2rlenv.pipelines._run_journal import open_journal
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.provider import provider_for
 from repo2rlenv.sources import Capability
@@ -1408,6 +1409,13 @@ class PRRuntimePipeline:
 
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
+        # The instruction comes from the PR or issue text, never from a model.
+        journal = open_journal(
+            self,
+            out_dir,
+            test_cmds=normalize_test_cmds_for_runtime(self._test_cmds()),
+            instruction_llm=None,
+        )
 
         token = resolve_repo_token(self.input.repo, self.input.auth)
         self._token = token  # reused by _build_task to fetch linked-issue text
@@ -1438,7 +1446,7 @@ class PRRuntimePipeline:
         sandbox = None  # lazy-init for the validation loop
 
         try:
-            for pr in prs:
+            for pr in journal.walk(prs, lambda pr: f"pr:{pr.number}", skip_reasons):
                 pr_label = f"{owner}/{name}#{pr.number}"
                 try:
                     # Pre-validation skip filters
@@ -1553,6 +1561,7 @@ class PRRuntimePipeline:
                         test_cmds=validated_cmds or None,
                     )
                     write_harbor_task(task, out_dir)
+                    journal.emitted(task.name)
                     emitted += 1
                     logger.info(
                         "emitted task %s (F2P=%d, P2P=%d)",
@@ -1581,7 +1590,7 @@ class PRRuntimePipeline:
 
         return PipelineResult(
             candidates=len(prs),
-            emitted=emitted,
+            emitted=emitted + journal.resumed_emitted,
             skipped=sum(skip_reasons.values()),
             out_dir=out_dir,
             skip_reasons=skip_reasons,
