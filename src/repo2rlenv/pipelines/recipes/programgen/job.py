@@ -63,6 +63,8 @@ def effective_config(job: CandidateJob, work: Path):
 
 
 def run_job(job: CandidateJob) -> dict:
+    if os.environ.get("REPO2RLENV_REMOTE_WORKER") != "1":
+        raise RuntimeError("Dispatch this worker entry point through the cloud recipe controller")
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Run ProgramGen inside its Linux x86_64 cloud worker")
     from repo2rlenv.pipelines.recipes.programgen.engine.agent import register_agent_provider

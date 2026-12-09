@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import shlex
 from pathlib import Path
 
@@ -38,7 +39,13 @@ def write_forward_runtime(task: Path) -> None:
 
 
 def reverse_compose(
-    base: str, *, verifier: bool, cpus=4, memory_mb=8192, bootstrap: bool = True
+    base: str,
+    *,
+    verifier: bool,
+    cpus=4,
+    memory_mb=8192,
+    bootstrap: bool = True,
+    portable: bool = False,
 ) -> dict:
     """Paths resolve from environment/ or tests/, never the generation host."""
     mounts = [
@@ -61,7 +68,7 @@ def reverse_compose(
             # The agent remains unprivileged; no-new-privileges also applies
             # to setuid executables installed during this trusted setup.
             main["cap_add"] = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
-    return {
+    result = {
         "services": {
             "main": main,
             "pg-init": {
@@ -105,6 +112,22 @@ def reverse_compose(
         },
         "volumes": {name: {} for name in ("pg-workspace", "pg-tmp", "pg-socket")},
     }
+    if portable:
+        for name in ("pg-init", "pg-oracle"):
+            result["services"][name]["build"] = {"context": ".", "dockerfile": "Dockerfile"}
+            result["services"][name]["pull_policy"] = "build"
+    return result
+
+
+def portable_image(directory: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Portable build context must not contain links")
+        if path.is_file() and path.name != "docker-compose.yaml":
+            digest.update(path.relative_to(directory).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return "programgen-inline-" + digest.hexdigest()[:24] + ":local"
 
 
 def write_reverse_runtime(task: Path, base: str) -> None:
@@ -165,13 +188,29 @@ def validate_runtime(task: Path, config: dict, mode: str) -> list[str]:
         if len(bases) != 1:
             raise ValueError("one reference base image is required")
         for folder in ("environment", "tests"):
+            portable = config.get("metadata", {}).get("programgen_inline_toolchain") is True
+            if portable:
+                from importlib.resources import files
+
+                toolchain = (
+                    files("repo2rlenv.pipelines.recipes.programgen")
+                    .joinpath("images/Dockerfile")
+                    .read_text()
+                )
+                if (
+                    not (task / folder / "Dockerfile")
+                    .read_text()
+                    .startswith(toolchain.rstrip() + "\n")
+                ):
+                    errors.append(folder + "/Dockerfile differs from the owned toolchain")
             actual = yaml.safe_load((task / folder / "docker-compose.yaml").read_text())
             expected = reverse_compose(
-                bases[0],
+                portable_image(task / folder) if portable else bases[0],
                 verifier=folder == "tests",
                 cpus=environment.get("cpus", 4),
                 memory_mb=environment.get("memory_mb", 8192),
                 bootstrap=contract == RUNTIME_CONTRACT,
+                portable=portable,
             )
             if actual != expected:
                 errors.append(folder + "/docker-compose.yaml differs from the isolation contract")

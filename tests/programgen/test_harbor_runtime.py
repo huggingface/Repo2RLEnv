@@ -245,3 +245,29 @@ def test_missing_terminal_tools_rejects_consumer_certification(tmp_path, monkeyp
     result = replay_consumer(task, tmp_path / "evidence")
     assert not result["passed"] and "terminal-tools failed" in result["error"]
     assert result["task_payload_unchanged"]
+
+
+def test_inline_toolchain_removes_generation_worker_image_dependency(task):
+    from repo2rlenv.pipelines.recipes.programgen.export import annotate_task
+
+    annotate_task(task, org="tests")
+    config = tomllib.loads((task / "task.toml").read_text())
+    assert config["metadata"]["programgen_inline_toolchain"] is True
+    assert validate_runtime(task, config, "reverse") == []
+    for folder in ("environment", "tests"):
+        recipe = (task / folder / "Dockerfile").read_text()
+        assert "FROM programgen-toolchain:local" not in recipe
+        assert "FROM ubuntu:22.04" in recipe
+        compose = yaml.safe_load((task / folder / "docker-compose.yaml").read_text())
+        for service in ("pg-init", "pg-oracle"):
+            assert compose["services"][service]["build"] == {
+                "context": ".",
+                "dockerfile": "Dockerfile",
+            }
+            assert compose["services"][service]["pull_policy"] == "build"
+        assert compose["services"]["pg-oracle"]["network_mode"] == "none"
+        assert not any(
+            "environment/oracle" in value for value in compose["services"]["main"]["volumes"]
+        )
+    (task / "environment/Dockerfile").write_text("FROM ubuntu:22.04\n")
+    assert validate_runtime(task, config, "reverse")

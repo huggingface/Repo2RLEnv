@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tomllib
+from importlib.resources import files
 from pathlib import Path, PurePosixPath
 
 import tomli_w
@@ -17,6 +18,8 @@ def annotate_task(task: Path, *, org: str, source_license: str = "NOASSERTION") 
     configuration = tomllib.loads(path.read_text(encoding="utf-8"))
     metadata = configuration["metadata"]
     configuration["task"]["name"] = f"{org}/{task.name}"
+    if metadata["programgen_mode"] == "reverse":
+        _portable_reverse(task, configuration)
     metadata["repo2env"] = {
         "spec_version": "0.2.0",
         "pipeline": "repo_reconstruct",
@@ -32,6 +35,36 @@ def annotate_task(task: Path, *, org: str, source_license: str = "NOASSERTION") 
         "evaluation": generated_evaluation(provenance="unattended"),
     }
     path.write_text(tomli_w.dumps(configuration), encoding="utf-8")
+
+
+def _portable_reverse(task: Path, configuration: dict) -> None:
+    """Inline our owned base recipe so exported tasks survive worker deletion."""
+    import yaml
+
+    from repo2rlenv.pipelines.recipes.programgen.engine.artifacts.harbor import (
+        portable_image,
+        reverse_compose,
+    )
+
+    base = "FROM programgen-toolchain:local\n"
+    recipes = {
+        folder: (task / folder / "Dockerfile").read_text() for folder in ("environment", "tests")
+    }
+    if not all(recipe.startswith(base) for recipe in recipes.values()):
+        return  # Explicit external bases retain their original distribution contract.
+    toolchain = files(__package__).joinpath("images/Dockerfile").read_text()
+    for folder, recipe in recipes.items():
+        directory = task / folder
+        (directory / "Dockerfile").write_text(toolchain.rstrip() + "\n" + recipe[len(base) :])
+        compose = reverse_compose(
+            portable_image(directory),
+            verifier=folder == "tests",
+            portable=True,
+            cpus=configuration["environment"].get("cpus", 4),
+            memory_mb=configuration["environment"].get("memory_mb", 8192),
+        )
+        (directory / "docker-compose.yaml").write_text(yaml.safe_dump(compose, sort_keys=False))
+    configuration["metadata"]["programgen_inline_toolchain"] = True
 
 
 def certified_export(evidence: Path, result: dict) -> Path:
@@ -72,6 +105,11 @@ def certified_export(evidence: Path, result: dict) -> Path:
 
 def task_payload_hash(task: Path) -> str:
     """Use the upstream identity for its additional workspace/evidence directories."""
+    if task.is_symlink() or not task.is_dir():
+        raise ValueError("Task must be a real directory")
+    for path in task.rglob("*"):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError("Task must not contain links or special files")
     from repo2rlenv.pipelines.recipes.programgen.engine.verification.artifacts import (
         TaskArtifacts,
         json_digest,

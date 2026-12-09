@@ -184,6 +184,10 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
             save_record(request, job.model_dump(mode="json"))
             worker.exec(["mkdir", "-p", remote], timeout=30).checked("Job directory")
             worker.upload(request, remote + "/request.json")
+            remaining = int((deadline - datetime.now(UTC)).total_seconds()) - 30
+            if remaining < 60:
+                raise ValueError("Runtime setup exhausted the worker window before dispatch")
+            timeout = min(execution.timeout_sec, remaining)
             # If a process dies between reservation and dispatch, retain that hold
             # for explicit reconciliation rather than assigning a fresh allowance.
             ledger.reserve(operation, job.model_budget_usd, f"ProgramGen {candidate.repo}")
@@ -237,6 +241,8 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
                 raise ValueError("Downloaded candidate result changed")
         else:
             unpack_evidence(archive, run, root_name=key)
+        if (local / "result.json").read_bytes() != result_path.read_bytes():
+            raise ValueError("Archived result differs from its separately downloaded receipt")
         entry.update(state="downloaded", evidence_hash=self._evidence_hash(local))
         save_record(receipt, record)
         return result

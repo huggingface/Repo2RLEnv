@@ -498,7 +498,9 @@ def _replay_reverse(
     ]
     if len(bases) != 1:
         raise ValueError("ProgramBench oracle replay requires an unambiguous base image")
-    base = bases[0]
+    # Inlined toolchain tasks use the freshly built public image as their oracle
+    # runtime. Its private executable still arrives only in the oracle mount.
+    base = prefix + "-agent" if metadata.get("programgen_inline_toolchain") is True else bases[0]
     report["images"] = {}
     for name, tag in [
         ("agent", prefix + "-agent"),

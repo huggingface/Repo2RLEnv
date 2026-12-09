@@ -4,7 +4,7 @@ description: "Reconstruct a library from its specification or a native program f
 ---
 
 **Experimental.** The owned generator is available through the shared CLI.
-One forward pilot has passed construction certification; reverse generation and
+Two forward pilots have passed construction certification; reverse generation and
 the 100-task reproduction remain in progress. Independent quality acceptance
 has not yet been established.
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
@@ -120,8 +120,9 @@ Exports carry the uniform `[metadata.repo2env.evaluation]` label, initially
 `unverified`. ProgramGen certification is preserved alongside the task and checked
 against the exact downloaded bytes. Its additional workspace and evidence
 folders currently use ProgramGen's payload hash; the shared component-review
-adapter for that layout is still pending. Reverse toolchain distribution and a
-fresh Harbor CLI replay are also pending before the dataset is ready to publish.
+adapter for that layout is still pending. Reverse exports now inline their toolchain and build sidecars through Compose;
+fresh cloud validation of that adaptation and a Harbor CLI replay are still
+pending before publication.
 
 Each candidate receives a reserved model allowance from the campaign ledger.
 Each API request then reserves its maximum exposure within that allowance and

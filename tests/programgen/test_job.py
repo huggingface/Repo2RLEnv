@@ -73,3 +73,11 @@ def test_upstream_native_build_target_forms_are_supported(target):
 def test_build_targets_cannot_escape_the_repository(target):
     with pytest.raises(ValidationError):
         candidate(mode="reverse", binary=target)
+
+
+def test_worker_entrypoint_cannot_dispatch_from_the_controller(monkeypatch):
+    from repo2rlenv.pipelines.recipes.programgen.job import run_job
+
+    monkeypatch.delenv("REPO2RLENV_REMOTE_WORKER", raising=False)
+    with pytest.raises(RuntimeError, match="cloud recipe controller"):
+        run_job(candidate())

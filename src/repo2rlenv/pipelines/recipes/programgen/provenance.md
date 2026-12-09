@@ -28,6 +28,9 @@ Repo2RLEnv adaptations:
 - The public controller uses shared remote jobs, recovery receipts and the Rich
   recipe UI. It labels exports before certification, keeping construction checks
   distinct from evidence-backed quality acceptance.
+- Reverse Harbor exports inline the retained toolchain Dockerfile and build their
+  sidecars through Compose. This removes the generating worker's local image as
+  an external dependency. The final consumer checks rebuild these artifacts.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
 - Capability probes use Repo2RLEnv's remote-worker interface and test actual
