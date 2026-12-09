@@ -84,10 +84,11 @@ def test_worker_entrypoint_cannot_dispatch_from_the_controller(monkeypatch):
 
 
 @pytest.mark.parametrize("prompt_cache", [False, True])
-def test_adaptive_effort_uses_current_messages_contract(tmp_path, monkeypatch, prompt_cache):
+@pytest.mark.parametrize("stream", [False, True])
+def test_adaptive_effort_uses_current_messages_contract(tmp_path, monkeypatch, prompt_cache, stream):
     from repo2rlenv.pipelines.recipes.programgen.engine.agent import direct
 
-    job = candidate(effort="low", output_token_ceiling=65536, prompt_cache=prompt_cache)
+    job = candidate(effort="low", output_token_ceiling=65536, prompt_cache=prompt_cache, stream=stream)
     config = effective_config(job, tmp_path).agent
     calls = []
 
@@ -110,6 +111,7 @@ def test_adaptive_effort_uses_current_messages_contract(tmp_path, monkeypatch, p
         max_turns=1,
     )
     assert result["success"]
+    assert calls[0].get("stream", True) is stream
     assert calls[0]["output_config"] == {"effort": "low"}
     assert calls[0].get("cache_control") == ({"type": "ephemeral"} if prompt_cache else None)
     assert "thinking" not in calls[0]  # New models reject legacy budget_tokens mode.

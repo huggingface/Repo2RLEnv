@@ -166,6 +166,7 @@ class AgentConfig:
     thinking_budget_tokens: int | None = None
     effort: str | None = None
     prompt_cache: bool = False
+    stream: bool = True
     http_user_agent: str | None = None
 
 

@@ -1543,7 +1543,7 @@ def run_direct_session(
     nudge_sent = False
     protocol_failures = 0
     final_response_requested = False
-    stream = True
+    stream = getattr(config, "stream", True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     preserve_previous(log_path)
     with log_path.open("w", encoding="utf-8") as log:

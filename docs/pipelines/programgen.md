@@ -119,7 +119,10 @@ The native Messages adapter enables automatic five-minute prompt caching;
 `prompt_cache: false` disables it. Receipts account for cache writes and reads
 separately using the configured rate card. Fully received malformed responses
 retain their measured cost and can use bounded protocol recovery; interrupted
-responses retain their reservation and stop further model dispatch.
+responses retain their reservation and stop further model dispatch. Set
+`stream: false` to request complete JSON responses from the start when a provider
+returns malformed event streams. This is an explicit transport choice; it never
+retries an earlier attempt whose cost is still uncertain.
 
 ## Reproduction scope and credit
 

@@ -187,6 +187,7 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
                 capability_workers=self.options.capability_workers,
                 effort=self.options.effort,
                 prompt_cache=self.options.prompt_cache,
+                stream=self.options.stream,
                 output_token_ceiling=self.options.output_token_ceiling,
                 tool_image=image,
             )

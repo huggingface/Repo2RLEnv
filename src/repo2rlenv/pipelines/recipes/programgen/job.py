@@ -57,6 +57,7 @@ def effective_config(job: CandidateJob, work: Path):
             timeout_seconds=job.agent_timeout_seconds,
             effort=job.effort,
             prompt_cache=job.prompt_cache,
+            stream=job.stream,
         ),
         forward_docs=replace(config.forward_docs, capability_workers=job.capability_workers),
     )
