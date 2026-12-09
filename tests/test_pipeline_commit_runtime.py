@@ -486,3 +486,64 @@ def test_the_task_grader_gets_the_configured_submission_limit(monkeypatch, limit
             test_cmds=["pytest"],
         )
     assert raised.value.args == (limit,)
+
+
+def test_a_resumed_run_skips_settled_commits(monkeypatch, tmp_path):
+    from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
+    from repo2rlenv.pipelines import commit_runtime
+    from repo2rlenv.spec.input import (
+        GenerationInput,
+        OutputSpec,
+        PipelineName,
+        PipelineSpec,
+        RepoSpec,
+    )
+
+    commits = [_make_commit(sha=c * 40, subject="fix: crash in foo parser") for c in "abc"]
+    shown = []
+    interrupt = {"c" * 40}
+
+    def show_diff(clone_dir, sha):
+        shown.append(sha)
+        if sha in interrupt:
+            raise KeyboardInterrupt
+        return "diff --git a/src/foo.py b/src/foo.py\n"  # no test changes
+
+    monkeypatch.setattr(commit_runtime, "_shallow_clone_at_ref", lambda *a, **k: None)
+    monkeypatch.setattr(commit_runtime, "list_commits", lambda *a, **k: list(commits))
+    monkeypatch.setattr(commit_runtime, "show_diff", show_diff)
+    monkeypatch.setattr(commit_runtime, "resolve_repo_token", lambda *a: None)
+
+    gen_input = GenerationInput(
+        repo=RepoSpec(url=str(tmp_path / "repo")),
+        pipeline=PipelineSpec(name=PipelineName.COMMIT_RUNTIME),
+        output=OutputSpec(destination="./out", org="x", dataset_name="y"),
+    )
+    bootstrap = BootstrapResult(
+        image_digest="sha256:" + "0" * 64,
+        image_tag="local/test",
+        language=LanguageHint.PYTHON,
+        repo="local",
+        ref="a" * 40,
+        rebuild_cmds=[],
+        test_cmds=["pytest"],
+        smoke_passed=True,
+        iterations=1,
+        build_time_sec=1.0,
+        llm_provider="none",
+    )
+    out = tmp_path / "out"
+
+    with pytest.raises(KeyboardInterrupt):
+        CommitRuntimePipeline(gen_input, CommitRuntimeOptions(), bootstrap=bootstrap).run(out)
+
+    assert shown == ["a" * 40, "b" * 40, "c" * 40]
+
+    shown.clear()
+    interrupt.clear()
+    options = CommitRuntimeOptions(resume=True)
+    result = CommitRuntimePipeline(gen_input, options, bootstrap=bootstrap).run(out)
+
+    assert shown == ["c" * 40]
+    assert result.candidates == 3
+    assert result.skip_reasons == {"no_test_patch": 3}

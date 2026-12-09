@@ -197,3 +197,36 @@ def test_owned_examples_validate_without_runtime_inputs(path):
 def test_tasksmith_examples_validate(path):
     schema = Options if "options" in path.stem else Panel
     schema.model_validate_json(path.read_text())
+
+
+def test_native_resume_reaches_a_runtime_pipeline_as_an_option(monkeypatch, tmp_path):
+    from repo2rlenv.pipelines import PIPELINES
+    from repo2rlenv.pipelines.base import PipelineResult
+
+    captured = []
+
+    class Pipeline:
+        requires_bootstrap = False
+        experimental = False
+
+        def __init__(self, gen_input, options, bootstrap=None):
+            captured.append((gen_input, options))
+
+        def run(self, out_dir):
+            return PipelineResult(1, 1, 0, out_dir, {})
+
+    monkeypatch.setitem(PIPELINES, "commit_runtime", Pipeline)
+    args = ["--no-ui", "generate", "--repo", str(tmp_path), "--pipeline", "commit_runtime"]
+    assert main([*args, "--out", str(tmp_path / "out"), "--resume"]) == 0
+
+    gen_input, options = captured[0]
+    assert options.resume is True
+    assert gen_input.execution is None
+
+
+def test_native_resume_is_refused_by_a_pipeline_without_a_journal(tmp_path, capsys):
+    args = ["generate", "--repo", "example/project", "--pipeline", "pr_diff"]
+    assert main([*args, "--out", str(tmp_path), "--resume", "--json"]) == 2
+    message = json.loads(capsys.readouterr().out)["message"]
+    assert "not supported by the native pr_diff pipeline" in message
+    assert "commit_runtime" in message and "pr_runtime" in message
