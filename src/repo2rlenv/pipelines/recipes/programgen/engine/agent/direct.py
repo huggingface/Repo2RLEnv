@@ -1621,6 +1621,8 @@ def run_direct_session(
                     if thinking_budget == 0
                     else {"type": "enabled", "budget_tokens": thinking_budget}
                 )
+            if getattr(config, "effort", None) is not None:
+                payload["output_config"] = {"effort": config.effort}
             try:
                 data = _post_messages(url, headers, payload, deadline - time.monotonic())
             except Exception as exc:

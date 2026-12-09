@@ -81,3 +81,33 @@ def test_worker_entrypoint_cannot_dispatch_from_the_controller(monkeypatch):
     monkeypatch.delenv("REPO2RLENV_REMOTE_WORKER", raising=False)
     with pytest.raises(RuntimeError, match="cloud recipe controller"):
         run_job(candidate())
+
+
+def test_adaptive_effort_uses_current_messages_contract(tmp_path, monkeypatch):
+    from repo2rlenv.pipelines.recipes.programgen.engine.agent import direct
+
+    job = candidate(effort="low", output_token_ceiling=65536)
+    config = effective_config(job, tmp_path).agent
+    calls = []
+
+    def reply(url, headers, payload, timeout):
+        calls.append(payload)
+        return {
+            "content": [{"type": "text", "text": "complete"}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 10, "output_tokens": 2},
+        }
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-test-only")
+    monkeypatch.setattr(direct, "_post_messages", reply)
+    result = direct.run_direct_session(
+        prompt="Return complete",
+        cwd=tmp_path,
+        log_path=tmp_path / "session.jsonl",
+        config=config,
+        tools=[],
+        max_turns=1,
+    )
+    assert result["success"]
+    assert calls[0]["output_config"] == {"effort": "low"}
+    assert "thinking" not in calls[0]  # New models reject legacy budget_tokens mode.

@@ -169,7 +169,9 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
             self.event("runtime", "started", f"Prepare {candidate.mode}: {candidate.repo}")
             prepare_docker(worker)
             install_runtime(worker, execution.runtime_wheel, run / "runtime")
-            image = self._prepare_tools(worker, run, reverse=candidate.mode == "reverse")
+            image = self._prepare_tools(
+                worker, run, reverse=candidate.mode == "reverse", python=runtime_python(wheel_hash)
+            )
             job = CandidateJob(
                 **candidate.model_dump(),
                 candidate_id=key,
@@ -178,6 +180,8 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
                 model_budget_usd=self.options.model_budget_usd,
                 agent_timeout_seconds=self.options.agent_timeout_seconds,
                 capability_workers=self.options.capability_workers,
+                effort=self.options.effort,
+                output_token_ceiling=self.options.output_token_ceiling,
                 tool_image=image,
             )
             request = run / (key + "-request.json")
@@ -263,7 +267,7 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
         if self._evidence_hash(path) != entry["evidence_hash"]:
             raise ValueError("Downloaded evidence changed; restore the original archive")
 
-    def _prepare_tools(self, worker, run: Path, *, reverse: bool) -> str | None:
+    def _prepare_tools(self, worker, run: Path, *, reverse: bool, python: str) -> str | None:
         image = None
         if self.options.tool_backend == "docker":
             worker.exec(["docker", "pull", "--quiet", "ubuntu:24.04"], timeout=180).checked(
@@ -273,6 +277,14 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
                 ["docker", "image", "inspect", "ubuntu:24.04", "--format", "{{.Id}}"], timeout=30
             ).stdout.strip()
         if reverse:
+            dependencies = worker.exec(
+                ["uv", "pip", "install", "--python", python, "pytest==9.1.1"],
+                timeout=180,
+            )
+            (run / "author-dependencies.log").write_text(
+                dependencies.stdout + dependencies.stderr, encoding="utf-8"
+            )
+            dependencies.checked("Reverse author test dependencies")
             dockerfile = Path(str(files(__package__).joinpath("images/Dockerfile")))
             worker.upload(dockerfile, "/work/programgen-toolchain/Dockerfile")
             build = worker.exec(

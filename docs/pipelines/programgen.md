@@ -105,6 +105,12 @@ fail and never substitutes local Docker.
 The worker also exercises actual Read, Write and Bash calls before dispatching
 a model request. A failed tool runtime stops generation rather than spending
 model turns repeatedly asking the author to recover infrastructure.
+Reverse mode installs and checks `pytest` in the isolated author runtime as well
+as the reference image. Set `effort: low` for supported adaptive-thinking models
+when reasoning exhausts the response budget before any tests are written.
+`output_token_ceiling` bounds automatic response-budget growth (default 32,768);
+it does not increase the candidate's dollar allowance. Model defaults are retained
+when `effort` is omitted.
 
 ## Reproduction scope and credit
 

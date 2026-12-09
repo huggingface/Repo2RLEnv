@@ -55,6 +55,7 @@ def effective_config(job: CandidateJob, work: Path):
             api_key=None,
             auth_token_env="ANTHROPIC_API_KEY",
             timeout_seconds=job.agent_timeout_seconds,
+            effort=job.effort,
         ),
         forward_docs=replace(config.forward_docs, capability_workers=job.capability_workers),
     )
@@ -84,6 +85,7 @@ def run_job(job: CandidateJob) -> dict:
     register_agent_provider("plugin:repo2rlenv", BudgetedAgentProvider(meter))
     result = {"candidate_id": job.candidate_id, "status": "failed", "task_quality": "unverified"}
     try:
+        os.environ["PROGRAMGEN_DIRECT_MAX_TOKENS_CEILING"] = str(job.output_token_ceiling)
         if job.tool_image is None:
             os.environ.pop(IMAGE_ENV, None)
         else:
@@ -109,6 +111,17 @@ def run_job(job: CandidateJob) -> dict:
             )
             if failed:
                 raise RuntimeError(f"Author tool preflight failed for {name}: {output[:1000]}")
+        if job.mode == "reverse":
+            output, failed = _execute_tool(
+                "Bash",
+                {"command": "python3 -m pytest --version"},
+                root=probe,
+                allowed_roots=(probe,),
+                read_paths=None,
+                timeout_seconds=30,
+            )
+            if failed:
+                raise RuntimeError("Reverse author requires pytest in its isolated Python runtime")
         shutil.rmtree(probe)
         save_record(
             evidence / "tool-preflight.json",

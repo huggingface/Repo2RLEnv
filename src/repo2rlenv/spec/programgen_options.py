@@ -62,6 +62,8 @@ class CandidateJob(CandidateSource):
     rates: RateCard
     agent_timeout_seconds: int = Field(default=3600, ge=60, le=5400)
     capability_workers: int = Field(default=2, ge=1, le=4)
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    output_token_ceiling: int = Field(default=32768, ge=8192, le=131072)
     tool_image: str | None = Field(default=None, pattern=r"^sha256:[a-f0-9]{64}$")
 
 
@@ -75,4 +77,6 @@ class ProgramGenOptions(BaseModel):
     model_budget_usd: Decimal = Field(default=Decimal("5"), gt=0)
     agent_timeout_seconds: int = Field(default=3600, ge=60, le=5400)
     capability_workers: int = Field(default=2, ge=1, le=4)
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    output_token_ceiling: int = Field(default=32768, ge=8192, le=131072)
     tool_backend: Literal["docker", "bubblewrap"] = "docker"

@@ -164,6 +164,7 @@ class AgentConfig:
     auth_scheme: str | None = None  # None uses the legacy value or x-api-key.
     auth_token_env: str | None = None
     thinking_budget_tokens: int | None = None
+    effort: str | None = None
     http_user_agent: str | None = None
 
 
