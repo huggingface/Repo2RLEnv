@@ -459,3 +459,30 @@ def test_commit_runtime_rejects_missing_bootstrap():
     )
     with pytest.raises(RuntimeError, match="requires a BootstrapResult"):
         CommitRuntimePipeline(gen_input, CommitRuntimeOptions(), bootstrap=None)
+
+
+@pytest.mark.parametrize("limit", [None, 64 * 1024 * 1024])
+def test_the_task_grader_gets_the_configured_submission_limit(monkeypatch, limit):
+    from repo2rlenv.pipelines import commit_runtime
+
+    class Captured(Exception):
+        pass
+
+    def capture(**kwargs):
+        raise Captured(kwargs["max_submission_bytes"])
+
+    monkeypatch.setattr(commit_runtime, "build_eval_script", capture)
+    pipe = _pipeline_for_filter_tests(max_submission_bytes=limit)
+    pipe.input.repo.owner_name = ("o", "n")
+    pipe.input.repo.source_kind = commit_runtime.SourceKind.GITHUB
+    with pytest.raises(Captured) as raised:
+        pipe._build_task(
+            _make_commit(),
+            "+fix",
+            "+test",
+            fail_to_pass=["t"],
+            pass_to_pass=[],
+            validation_status="verified",
+            test_cmds=["pytest"],
+        )
+    assert raised.value.args == (limit,)

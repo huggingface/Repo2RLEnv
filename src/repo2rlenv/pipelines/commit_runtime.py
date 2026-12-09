@@ -393,6 +393,7 @@ class CommitRuntimePipeline:
                             test_cmds=targeted_cmds,
                             language=self.bootstrap.language.value,
                             timeout=self.options.validation_timeout_sec,
+                            max_submission_bytes=self.options.max_submission_bytes,
                         )
                         fail_to_pass = outcome.fail_to_pass
                         pass_to_pass = outcome.pass_to_pass
@@ -598,6 +599,7 @@ class CommitRuntimePipeline:
             run_timeout=timing.run_timeout if timing is not None else None,
             copy_timeout=timing.copy_timeout if timing is not None else None,
             mutants=mutants,
+            max_submission_bytes=self.options.max_submission_bytes,
         )
         image_ref = (
             self.bootstrap.image_digest

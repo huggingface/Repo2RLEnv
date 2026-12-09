@@ -141,6 +141,9 @@ class CommitRuntimeOptions(_BaseOptions):
     # Replace the test commands the bootstrap agent recorded, for a suite that
     # needs flags the agent would not guess (build tags, a module directory).
     test_cmds: list[str] = []
+    # Largest source diff the grader rebuilds from the agent's tree; larger is
+    # graded 0 (`submission_too_large`). None keeps the grader's 16 MiB.
+    max_submission_bytes: int | None = Field(default=None, ge=1)
     # Cap PASS_TO_PASS regression set: whole-suite P2P (100s of tests) inflates
     # flakiness + runtime. Keep a bounded, still-meaningful guard. 0 = no cap.
     max_pass_to_pass: int = 50
