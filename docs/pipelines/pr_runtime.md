@@ -122,6 +122,11 @@ appends an "Interface the tests use" section to the instruction: the new or
 changed exported declarations of the gold patch that the tests name, as
 signatures and struct fields without bodies, by package.
 
+The section gives the public contract, never the implementation: no function
+bodies, no unexported functions, types or struct fields (a struct lists only its
+exported ones), and no values of constants or variables, only their types. The
+one exception is a constant block whose values are `iota` positions.
+
 The section is only written when it can be derived with certainty. The task
 records `repo2env.pr_runtime.test_interface.status`:
 
@@ -129,7 +134,7 @@ records `repo2env.pr_runtime.test_interface.status`:
 |---|---|
 | `described` | The section is in the instruction and lists every name the compile errors report missing |
 | `not_needed` | The hidden tests compile at the base commit |
-| `uncertain` | A missing name isn't declared by the gold patch, a compile error is of a kind it can't read, or the section would repeat a hidden test line; `unresolved` says which. The instruction is unchanged |
+| `uncertain` | A missing name isn't an exported declaration of the gold patch, a compile error is of a kind it can't read, a listed declaration needs a new unexported name, a value's type is given only by the value, either patch doesn't apply, the section would exceed 300 lines, or it would repeat a hidden test line; `unresolved` says which. The instruction is unchanged |
 | `unsupported` | Not a Go repository. The instruction is unchanged |
 
 Grading is the same either way: the oracle still has to pass and the base

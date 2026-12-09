@@ -87,17 +87,112 @@ def test_a_missing_name_the_gold_patch_does_not_declare_is_uncertain():
 
 
 def test_a_section_that_repeats_a_hidden_test_line_is_uncertain():
-    line = 'const Greeting = "hello from the hidden test fixture"'
-    after = GOLD + f"\n{line}\n"
-    test = TEST.replace("func TestRectArea", f"{line}\n\nfunc TestRectArea")
+    line = "ExpectedAnswerForTheHiddenCase string"
+    after = GOLD + f"\ntype Fixture struct {{\n\t{line}\n}}\n"
     report = _describe(
-        UNDEFINED_RECT + f"{TEST_FILE}:3:7: undefined: Greeting\n",
+        UNDEFINED_RECT + f"{TEST_FILE}:3:7: undefined: Fixture\n",
         after=after,
-        tests={TEST_FILE: test.replace(line, "var _ = Greeting")},
+        tests={TEST_FILE: TEST + "\nvar _ = Fixture{}\n"},
         test_patch=TEST_PATCH + f"+\t{line}\n",
     )
     assert report.status == "uncertain"
     assert report.unresolved == (f"copies a hidden test line: {line}",)
+
+
+def _with_test_use(name: str) -> dict[str, str]:
+    return {TEST_FILE: TEST + f"\nvar _ = {name}\n"}
+
+
+def _undefined(name: str) -> str:
+    return f"{TEST_FILE}:11:9: undefined: {name}\n"
+
+
+@pytest.mark.parametrize(
+    ("declaration", "shown"),
+    [
+        ('var Expected = "the-reference-answer"', "var Expected string"),
+        ('const Expected = "the-reference-answer"', "const Expected string"),
+        ("var Expected = 42", "var Expected int"),
+        ('var Expected string = "the-reference-answer"', "var Expected string"),
+    ],
+)
+def test_a_value_is_described_by_its_type_never_its_initializer(declaration, shown):
+    report = _describe(
+        UNDEFINED_RECT + _undefined("Expected"),
+        after=GOLD + f"\n{declaration}\n",
+        tests=_with_test_use("Expected"),
+    )
+    assert report.status == "described"
+    assert f"{shown}\n" in report.section
+    assert "the-reference-answer" not in report.section
+    assert "42" not in report.section
+
+
+def test_a_value_whose_type_only_its_initializer_gives_is_uncertain():
+    report = _describe(
+        UNDEFINED_RECT + _undefined("Limit"),
+        after=GOLD + "\nconst Limit = 2 * maxSide\n\nconst maxSide = 21\n",
+        tests=_with_test_use("Limit"),
+    )
+    assert report.status == "uncertain"
+    assert report.section == ""
+    assert report.unresolved == ("Limit: only its value gives its type",)
+
+
+def test_an_iota_block_is_described_but_a_block_of_spelled_values_is_not():
+    iota = "type Color int\n\nconst (\n\tRed Color = iota\n\tGreen\n)\n"
+    described = _describe(
+        UNDEFINED_RECT + _undefined("Green"), after=GOLD + iota, tests=_with_test_use("Green")
+    )
+    assert described.status == "described"
+    assert "const (\n\tRed Color = iota\n\tGreen\n)" in described.section
+
+    spelled = 'const (\n\tAnswer = "the-reference-answer"\n\tAlias\n)\n'
+    uncertain = _describe(
+        UNDEFINED_RECT + _undefined("Alias"), after=GOLD + spelled, tests=_with_test_use("Alias")
+    )
+    assert uncertain.status == "uncertain"
+    assert uncertain.unresolved == ("Alias: only its value gives its type",)
+
+
+def test_a_new_struct_is_described_by_its_exported_fields_only():
+    client = "type Client struct {\n\tPublic int\n\tsecretAlgorithm int\n}\n"
+    report = _describe(
+        UNDEFINED_RECT + _undefined("Client"),
+        after=GOLD + client,
+        tests=_with_test_use("Client{}"),
+    )
+    assert report.status == "described"
+    assert "type Client struct {\n\tPublic int\n\t// unexported fields omitted\n}" in report.section
+    assert "secretAlgorithm" not in report.section
+
+
+def test_an_unexported_helper_the_tests_call_is_uncertain():
+    report = _describe(
+        UNDEFINED_RECT + _undefined("multiply"), tests=_with_test_use("multiply(2, 3)")
+    )
+    assert report.status == "uncertain"
+    assert report.section == ""
+    assert report.unresolved == ("multiply",)
+
+
+def test_an_unexported_type_a_listed_declaration_needs_is_uncertain():
+    after = BASE + "\ntype rect struct{ w, h int }\n\nfunc Area(r rect) int { return r.w * r.h }\n"
+    report = _describe(_undefined("Area"), after=after, tests=_with_test_use("Area"))
+    assert report.status == "uncertain"
+    assert report.section == ""
+    assert report.unresolved == ("rect: unexported, so not described",)
+
+
+def test_an_interface_over_the_line_limit_is_uncertain_not_truncated():
+    functions = "".join(f"\nfunc Api{i:03}() int {{ return {i} }}\n" for i in range(305))
+    uses = "".join(f"\nvar _ = Api{i:03}()" for i in range(305))
+    report = _describe(
+        _undefined("Api304"), after=BASE + functions, tests={TEST_FILE: TEST + uses + "\n"}
+    )
+    assert report.status == "uncertain"
+    assert report.section == ""
+    assert report.unresolved == ("the interface is 306 lines, over the 300-line limit",)
 
 
 @pytest.mark.parametrize(
@@ -170,8 +265,8 @@ class _LocalSandbox:
         return ExecResult(done.returncode, done.stdout, done.stderr, 0.0)
 
 
-def test_sources_are_read_from_a_scratch_index_without_touching_the_checkout(tmp_path: Path):
-    from repo2rlenv.pipelines.pr_runtime_validate import go_interface_sources
+def _checkout(tmp_path: Path):
+    """A Git checkout at the base commit, with the gold patch and test patch as diffs."""
 
     def git(*args: str) -> str:
         return subprocess.run(
@@ -193,7 +288,13 @@ def test_sources_are_read_from_a_scratch_index_without_touching_the_checkout(tmp
     test_patch = git("diff")
     (tmp_path / TEST_FILE).unlink()
     git("reset", "-q")
+    return base, patch, test_patch, git
 
+
+def test_sources_are_read_from_a_scratch_index_without_touching_the_checkout(tmp_path: Path):
+    from repo2rlenv.pipelines.pr_runtime_validate import go_interface_sources
+
+    base, patch, test_patch, git = _checkout(tmp_path)
     sources = go_interface_sources(
         _LocalSandbox(tmp_path), base, patch, test_patch, [SOURCE, TEST_FILE]
     )
@@ -202,5 +303,19 @@ def test_sources_are_read_from_a_scratch_index_without_touching_the_checkout(tmp
     assert sources.after == {SOURCE: GOLD}
     assert sources.tests == {TEST_FILE: TEST}
     assert sources.modules == {".": "example.org"}
+    assert (tmp_path / SOURCE).read_text(encoding="utf-8") == BASE
+    assert git("status", "--porcelain") == ""
+
+
+def test_a_source_patch_that_does_not_apply_gives_no_sources(tmp_path: Path):
+    from repo2rlenv.pipelines.pr_runtime_validate import go_interface_sources
+
+    base, patch, test_patch, git = _checkout(tmp_path)
+    broken = patch.replace("side * side", "side + side")
+    assert broken != patch
+    sources = go_interface_sources(
+        _LocalSandbox(tmp_path), base, broken, test_patch, [SOURCE, TEST_FILE]
+    )
+    assert sources is None
     assert (tmp_path / SOURCE).read_text(encoding="utf-8") == BASE
     assert git("status", "--porcelain") == ""

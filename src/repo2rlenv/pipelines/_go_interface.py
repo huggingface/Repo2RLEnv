@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Literal
@@ -43,6 +43,14 @@ _CONTINUES_LINE = tuple("{([,;+-*/%&|^<>=!.:")
 _FUNC_LITERAL = re.compile(r"\bfunc\b")
 _OPENERS = {"(": ")", "[": "]", "{": "}"}
 _CLOSERS = {")", "]", "}"}
+# The type Go gives an untyped constant or variable initialized with a basic literal.
+_LITERAL_TYPES = (
+    (re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`'), "string"),
+    (re.compile(r"'(?:[^'\\\n]|\\[^'\n]+)'"), "rune"),
+    (re.compile(r"true|false"), "bool"),
+    (re.compile(r"-?(?:0[xX][0-9a-fA-F_]+|0[oO]?[0-7_]+|0[bB][01_]+|[1-9][0-9_]*|0)"), "int"),
+    (re.compile(r"-?(?:\d[\d_]*\.\d*|\.\d+)(?:[eE][+-]?\d+)?|-?\d+[eE][+-]?\d+"), "float64"),
+)
 
 
 class DeclarationKind(StrEnum):
@@ -67,8 +75,13 @@ class Declaration:
     text: str
     fields: list[StructField] = field(default_factory=list)
     new: bool = False
-    # A variable's initializer, kept out of ``text`` but compared, so a changed initializer still counts.
+    # A constant's or variable's value: never shown, since it can be the answer, but compared, so a changed
+    # value still counts.
     initializer: str = ""
+    # Neither the declaration nor a basic literal value gives its type, so it can't be shown without its value.
+    untyped: bool = False
+    # Unexported struct fields left out of ``fields``.
+    omitted_fields: bool = False
 
     @property
     def key(self) -> tuple[DeclarationKind, str, str]:
@@ -263,29 +276,46 @@ def _type_spec(spec: str) -> Declaration:
     return Declaration(DeclarationKind.TYPE, name.group(), "", _one_line(spec))
 
 
+def _literal_type(value: str) -> str | None:
+    bare = value.strip()
+    return next((name for pattern, name in _LITERAL_TYPES if pattern.fullmatch(bare)), None)
+
+
 def _value_specs(kind: DeclarationKind, spec: str) -> list[Declaration]:
-    names_part = spec.split("=", 1)[0]
-    match = _FIELD_NAMES.fullmatch(names_part.strip()) or None
-    names = (
-        [n.strip() for n in match["names"].split(",")]
-        if match
-        else [n.strip() for n in names_part.split(",")]
-    )
-    short = "\n" not in spec.strip() and len(spec) <= 160
-    # A constant's value is a constant expression; a variable's initializer can be the implementation itself,
-    # so it is shown only when it holds no function literal or composite literal body.
-    code = _without_strings(spec)
-    if short and (kind == DeclarationKind.CONST or not (_FUNC_LITERAL.search(code) or "{" in code)):
-        shown, initializer = _one_line(spec), ""
-    elif match:
-        shown, initializer = _one_line(names_part), _one_line(spec)
-    else:
-        shown, initializer = f"{_one_line(names_part)} = ... // set by your change", _one_line(spec)
-    return [
-        Declaration(kind, name, "", shown, initializer=initializer)
-        for name in names
-        if _IDENTIFIER.fullmatch(name)
+    """One declaration per name, with its type but not its value."""
+    names_part, _, value = spec.partition("=")
+    match = _FIELD_NAMES.fullmatch(names_part.strip())
+    names = [
+        name.strip()
+        for name in (match["names"] if match else names_part).split(",")
+        if _IDENTIFIER.fullmatch(name.strip())
     ]
+    initializer = _one_line(value)
+    if match:
+        shown_type = _one_line(match["type"])
+        return [
+            Declaration(kind, name, "", f"{name} {shown_type}", initializer=initializer)
+            for name in names
+        ]
+    inferred = _literal_type(value) if len(names) == 1 else None
+    return [
+        Declaration(
+            kind,
+            name,
+            "",
+            f"{name} {inferred}" if inferred else name,
+            initializer=initializer,
+            untyped=inferred is None,
+        )
+        for name in names
+    ]
+
+
+def _positional_only(specs: list[str]) -> bool:
+    """Whether every value a position-dependent constant block spells is an ``iota`` expression with no literal
+    string: then the block gives positions, not answers."""
+    values = [spec.partition("=")[2] for spec in specs if "=" in spec]
+    return all(re.search(r"\biota\b", v) and not re.search("[\"'`]", v) for v in values)
 
 
 def _depends_on_position(specs: list[str]) -> bool:
@@ -329,12 +359,20 @@ def parse_declarations(source: str) -> list[Declaration]:
             declarations.extend(_type_spec(spec) for spec in specs if _IDENTIFIER.match(spec))
         elif kind == "const" and _depends_on_position(specs):
             # A constant's value can come from its place in the block (iota, an omitted initializer), so its
-            # declaration is the whole block.
+            # declaration is the whole block, shown only when its values are iota positions.
             block = (
                 "(\n" + "".join(f"\t{_one_line(spec)}\n" for spec in specs if spec.strip()) + ")"
             )
+            positional = _positional_only(specs)
             declarations.extend(
-                Declaration(DeclarationKind.CONST, d.name, "", block)
+                Declaration(
+                    DeclarationKind.CONST,
+                    d.name,
+                    "",
+                    block if positional else d.name,
+                    initializer=block,
+                    untyped=not positional,
+                )
                 for spec in specs
                 for d in _value_specs(DeclarationKind.CONST, spec)
             )
@@ -357,9 +395,7 @@ def _package_declarations(
 def _changed(before: Declaration | None, after: Declaration) -> Declaration | None:
     """``after`` cut to what differs from ``before``: a struct keeps only its new or changed fields."""
     if before is None:
-        return Declaration(
-            after.kind, after.name, after.receiver, after.text, after.fields, new=True
-        )
+        return replace(after, new=True)
     if not after.fields or not before.fields or before.text != after.text:
         same = (before.text, before.fields, before.initializer) == (
             after.text,
@@ -369,9 +405,7 @@ def _changed(before: Declaration | None, after: Declaration) -> Declaration | No
         return None if same else after
     old = set(before.fields)
     fields = [f for f in after.fields if f not in old]
-    return (
-        Declaration(after.kind, after.name, after.receiver, after.text, fields) if fields else None
-    )
+    return replace(after, fields=fields) if fields else None
 
 
 def imported_packages(test_sources: Iterable[str]) -> set[str]:
@@ -413,6 +447,13 @@ class PackageInterface:
     declarations: tuple[Declaration, ...]
 
 
+@dataclass(frozen=True)
+class RequiredInterface:
+    packages: list[PackageInterface]
+    # New or changed unexported names the listed declarations mention.
+    private: tuple[str, ...] = ()
+
+
 def _go_source(path: str) -> bool:
     return path.endswith(".go") and not path.endswith("_test.go")
 
@@ -422,8 +463,9 @@ def required_interface(
     after: Mapping[str, str | None],
     tests: Mapping[str, str],
     modules: Mapping[str, str],
-) -> list[PackageInterface]:
-    """The new or changed declarations the hidden tests use, by package.
+) -> RequiredInterface:
+    """The new or changed exported declarations the hidden tests use, by package, and the new or changed
+    unexported names those declarations mention.
 
     ``before`` and ``after`` map each Go file the gold patch touches to its content before and
     after the patch (``None`` where it does not exist); ``tests`` maps each hidden test
@@ -457,45 +499,78 @@ def required_interface(
             (m.group(1) for p in files if (m := _PACKAGE_CLAUSE.search(after[p] or ""))), ""
         )
         names[directory] = package
-    listed = _referenced(changed, tokens)
-    return [
+    listed, private = _referenced(changed, tokens)
+    packages = [
         PackageInterface(directory, names[directory], tuple(listed[directory]))
         for directory in directories
         if listed.get(directory)
     ]
+    return RequiredInterface(packages, private)
+
+
+def _exported(name: str) -> bool:
+    return name[:1].isupper()
+
+
+def _public(declaration: Declaration) -> bool:
+    return _exported(declaration.name) and (
+        not declaration.receiver or _exported(declaration.receiver)
+    )
 
 
 def _referenced(
     changed: dict[str, list[Declaration]], tokens: set[str]
-) -> dict[str, list[Declaration]]:
-    """Changed declarations the tests name, then those that listed declarations name, to a fixed point,
-    in source order."""
+) -> tuple[dict[str, list[Declaration]], tuple[str, ...]]:
+    """Changed exported declarations the tests name, then those that listed declarations name, to a fixed
+    point, in source order; and the changed unexported names listed declarations name, which the
+    section can't give without describing the implementation."""
     shown: dict[tuple[str, tuple[DeclarationKind, str, str]], Declaration] = {}
     wanted = set(tokens)
+    mentioned: set[str] = set()
     grew = True
     while grew:
         grew = False
         for directory, declarations in changed.items():
             for declaration in declarations:
                 marker = (directory, declaration.key)
-                if marker in shown or not (
-                    declaration.name in wanted or _field_named(declaration, tokens)
+                if (
+                    marker in shown
+                    or not _public(declaration)
+                    or not (declaration.name in wanted or _field_named(declaration, tokens))
                 ):
                     continue
-                shown[marker] = _with_used_fields(declaration, tokens)
-                wanted.update(m.group() for m in _IDENTIFIER.finditer(_render(shown[marker])))
+                listed = _public_fields(_with_used_fields(declaration, tokens))
+                if listed is None:
+                    continue
+                shown[marker] = listed
+                names = {m.group() for m in _IDENTIFIER.finditer(_render(listed))}
+                mentioned |= names
+                wanted |= names
                 grew = True
-    return {
+    private = sorted(
+        {
+            d.name
+            for declarations in changed.values()
+            for d in declarations
+            if not _public(d) and d.name in mentioned
+        }
+    )
+    listed_by_directory = {
         directory: [shown[(directory, d.key)] for d in declarations if (directory, d.key) in shown]
         for directory, declarations in changed.items()
     }
+    return listed_by_directory, tuple(private)
+
+
+def _field_exported(struct_field: StructField) -> bool:
+    return all(_exported(name) for name in struct_field.names)
 
 
 def _field_named(declaration: Declaration, tokens: set[str]) -> bool:
-    """Whether the tests name a new field of an existing struct: they can reach it through a value whose type
-    they never spell, such as an unchanged function's result."""
+    """Whether the tests name a new exported field of an existing struct: they can reach it through a value
+    whose type they never spell, such as an unchanged function's result."""
     return not declaration.new and any(
-        name in tokens for f in declaration.fields for name in f.names
+        name in tokens for f in declaration.fields if _field_exported(f) for name in f.names
     )
 
 
@@ -505,15 +580,30 @@ def _with_used_fields(declaration: Declaration, tokens: set[str]) -> Declaration
     used = [f for f in declaration.fields if any(name in tokens for name in f.names)]
     if declaration.new or not used:
         return declaration
-    return Declaration(
-        declaration.kind, declaration.name, declaration.receiver, declaration.text, used
-    )
+    return replace(declaration, fields=used)
+
+
+def _public_fields(declaration: Declaration) -> Declaration | None:
+    """``declaration`` without its unexported struct fields, which belong to the implementation; None for an
+    existing struct whose only changes are unexported fields."""
+    fields = [f for f in declaration.fields if _field_exported(f)]
+    if len(fields) == len(declaration.fields):
+        return declaration
+    if not fields and not declaration.new:
+        return None
+    return replace(declaration, fields=fields, omitted_fields=True)
 
 
 def _render(declaration: Declaration) -> str:
-    if declaration.kind == DeclarationKind.TYPE and declaration.fields:
+    if declaration.kind == DeclarationKind.TYPE and (
+        declaration.fields or declaration.omitted_fields
+    ):
+        omitted = ["\t// unexported fields omitted"] if declaration.omitted_fields else []
         lines = (
-            [f"type {declaration.text} {{"] + [f"\t{f.text}" for f in declaration.fields] + ["}"]
+            [f"type {declaration.text} {{"]
+            + [f"\t{f.text}" for f in declaration.fields]
+            + omitted
+            + ["}"]
         )
         return "\n".join(lines)
     if declaration.kind in (DeclarationKind.TYPE, DeclarationKind.CONST, DeclarationKind.VAR):
@@ -521,28 +611,27 @@ def _render(declaration: Declaration) -> str:
     return declaration.text
 
 
-def interface_section(packages: list[PackageInterface]) -> str:
-    """Instruction text giving the declarations the hidden tests compile against."""
-    if not packages:
-        return ""
+def _interface_lines(packages: list[PackageInterface]) -> list[str]:
     lines: list[str] = []
     for package in packages:
         if lines:
             lines.append("")
         lines.append(f"// package {package.name} ({package.directory})")
         lines.extend(dict.fromkeys(_render(declaration) for declaration in package.declarations))
-    text = "\n".join(lines).splitlines()
-    shown = text[:MAX_INTERFACE_LINES]
-    more = len(text) - len(shown)
+    return "\n".join(lines).splitlines()
+
+
+def interface_section(packages: list[PackageInterface]) -> str:
+    """Instruction text giving the declarations the hidden tests compile against."""
+    if not packages:
+        return ""
     return (
         f"{INTERFACE_HEADING}\n\n"
         "Code that exercises this change compiles against these declarations, so your change has to "
         "define them as shown, in these packages. New declarations are given in full; for an existing "
-        "struct only its new or changed fields are listed:\n\n"
-        "```go\n"
-        + "\n".join(shown)
-        + "\n```"
-        + (f"\n\n{more} more lines of declarations are not listed." if more else "")
+        "struct only its new or changed fields are listed. Values of constants and variables, and "
+        "unexported names, are yours to choose:\n\n"
+        "```go\n" + "\n".join(_interface_lines(packages)) + "\n```"
     )
 
 
@@ -662,10 +751,30 @@ def describe_interface(
         return InterfaceReport("not_needed")
     if errors.unreadable:
         return InterfaceReport("uncertain", unresolved=errors.unreadable)
-    packages = required_interface(before, after, tests, modules)
+    required = required_interface(before, after, tests, modules)
+    packages = required.packages
     unresolved = tuple(sorted(errors.missing - _listed_names(packages)))
     if unresolved:
         return InterfaceReport("uncertain", unresolved=unresolved)
+    if required.private:
+        return InterfaceReport(
+            "uncertain",
+            unresolved=tuple(f"{name}: unexported, so not described" for name in required.private),
+        )
+    untyped = [d.name for p in packages for d in p.declarations if d.untyped]
+    if untyped:
+        return InterfaceReport(
+            "uncertain",
+            unresolved=tuple(f"{name}: only its value gives its type" for name in untyped),
+        )
+    lines = len(_interface_lines(packages))
+    if lines > MAX_INTERFACE_LINES:
+        return InterfaceReport(
+            "uncertain",
+            unresolved=(
+                f"the interface is {lines} lines, over the {MAX_INTERFACE_LINES}-line limit",
+            ),
+        )
     section = interface_section(packages)
     if copied := _copied_test_lines(section, test_patch):
         return InterfaceReport(

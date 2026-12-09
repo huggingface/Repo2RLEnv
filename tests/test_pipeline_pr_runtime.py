@@ -1143,3 +1143,15 @@ def test_an_uncertain_interface_leaves_the_instruction_unchanged():
 def test_describe_is_unsupported_outside_go():
     report = _make_pipeline(None)._describe_interface(None, "a" * 40, "+fix\n", "+test\n", "")
     assert report.status == "unsupported"
+
+
+def test_describe_is_uncertain_when_the_patches_do_not_apply(monkeypatch):
+    from repo2rlenv.pipelines import pr_runtime_validate
+
+    pipeline = _make_pipeline(None)
+    monkeypatch.setattr(pipeline.bootstrap, "language", LanguageHint.GO)
+    monkeypatch.setattr(pr_runtime_validate, "go_interface_sources", lambda *args: None)
+    report = pipeline._describe_interface(None, "a" * 40, "+fix\n", "+test\n", "")
+    assert report.status == "uncertain"
+    assert report.section == ""
+    assert report.unresolved == ("the patches don't apply to a scratch index",)

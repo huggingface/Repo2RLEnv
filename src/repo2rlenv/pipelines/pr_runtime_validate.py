@@ -815,10 +815,10 @@ def go_interface_sources(
 ) -> GoSources | None:
     """`files` (the Go files either patch touches) at `base_commit` and with both patches,
     and the repository's Go modules. Applies the patches to a scratch index, so the
-    working tree is untouched. None when the patches don't apply there."""
+    working tree is untouched. None when either patch doesn't apply there."""
     applied = sandbox.exec(
-        f"cd /workspace && export GIT_INDEX_FILE={_INTERFACE_INDEX} && "
-        f"git read-tree {shlex.quote(base_commit)} && "
+        f"set -e\ncd /workspace\nexport GIT_INDEX_FILE={_INTERFACE_INDEX}\n"
+        f"git read-tree {shlex.quote(base_commit)}\n"
         f"git apply --cached - <<'{_HEREDOC}'\n{patch}\n{_HEREDOC}\n"
         f"git apply --cached - <<'{_HEREDOC}'\n{test_patch}\n{_HEREDOC}\n",
         timeout=60,
