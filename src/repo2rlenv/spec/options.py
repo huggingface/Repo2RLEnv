@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from repo2rlenv.spec.recipe_options import (
     CodeMidasOptions,
@@ -55,6 +55,13 @@ class PRRuntimeOptions(_BaseOptions):
     min_fail_to_pass: int = 1
     validation_timeout_sec: int = 600  # per-PR cap on the two test runs
     skip_validation: bool = False  # emit candidates without F2P/P2P (debug / fast iteration)
+    # Run each validation stage in a new container from a snapshot of the prepared
+    # sandbox, so nothing one stage leaves behind reaches the next.
+    fresh_validation_stages: bool = False
+    # Largest source diff the grader rebuilds from the agent's tree; larger is
+    # graded 0 (`submission_too_large`). None keeps the grader's 16 MiB. Raise
+    # it for repositories that commit large generated files.
+    max_submission_bytes: int | None = Field(default=None, ge=1)
 
     # --- Quality (SWE-bench Lite-style sampling) ---
     lite_filter: bool = False
@@ -66,6 +73,11 @@ class PRRuntimeOptions(_BaseOptions):
     skip_ci_only: bool = True  # auto-skip when source patch is 100% under .github/
     mission: Literal["remediation", "localization", "both"] = "remediation"
     loc_offline: bool = True
+
+    # --- Tests ---
+    # Replace the test commands the bootstrap agent recorded, for a suite that
+    # needs flags the agent would not guess (build tags, a module directory).
+    test_cmds: list[str] = []
 
 
 class PRDiffOptions(_BaseOptions):
@@ -136,6 +148,9 @@ class CommitRuntimeOptions(_BaseOptions):
     min_fail_to_pass: int = 1
     validation_timeout_sec: int = 600
     skip_validation: bool = False
+    # Replace the test commands the bootstrap agent recorded, for a suite that
+    # needs flags the agent would not guess (build tags, a module directory).
+    test_cmds: list[str] = []
     # Cap PASS_TO_PASS regression set: whole-suite P2P (100s of tests) inflates
     # flakiness + runtime. Keep a bounded, still-meaningful guard. 0 = no cap.
     max_pass_to_pass: int = 50
@@ -151,8 +166,6 @@ class CommitRuntimeOptions(_BaseOptions):
     min_problem_statement_words: int = 8
     llm_temperature: float = 0.3
     max_llm_tokens: int = 1024
-    mission: Literal["remediation", "localization", "both"] = "remediation"
-    loc_offline: bool = True
 
 
 class CodeInstructOptions(_BaseOptions):

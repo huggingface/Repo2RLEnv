@@ -57,6 +57,8 @@ def _run(args: list[str], *, timeout: int = 600, input_text: str | None = None) 
             capture_output=True,
             text=True,
             encoding="utf-8",
+            # Test output may hold any bytes; one invalid byte must not abort a run.
+            errors="replace",
             timeout=timeout,
             input=input_text,
             check=False,
@@ -131,6 +133,7 @@ def pull_image_streaming(
         stderr=subprocess.STDOUT,
         text=True,
         encoding="utf-8",
+        errors="replace",
         bufsize=1,
     )
 
@@ -355,11 +358,16 @@ class DockerSandbox:
             return False
         return True
 
-    def cleanup(self) -> None:
+    def cleanup(self, *, strict: bool = False) -> None:
+        """Remove the container; strict callers require confirmed removal."""
         if not self._alive:
             return
         # `rm -f` stops + removes in one go
-        _run(["docker", "rm", "-f", self.container_id], timeout=30)
+        result = _run(["docker", "rm", "-f", self.container_id], timeout=30)
+        if strict and not result.ok:
+            raise DockerError(
+                f"could not remove {self.container_id}: {result.stderr.strip()[:400]}"
+            )
         self._alive = False
 
     def __enter__(self) -> DockerSandbox:

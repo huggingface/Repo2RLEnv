@@ -38,17 +38,20 @@ Released under Apache-2.0 along with the rest of Repo2RLEnv.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import posixpath
 import re
 import shlex
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
 
 from repo2rlenv import github
 from repo2rlenv.auth import resolve_repo_token
+from repo2rlenv.bootstrap.docker import DockerError
 from repo2rlenv.bootstrap.spec import BootstrapResult
 from repo2rlenv.emitter.harbor import HarborTask
 from repo2rlenv.github import GitHubError, PullRequestSummary
@@ -75,6 +78,8 @@ logger = logging.getLogger(__name__)
 
 # PR/MR data calls dispatch by source (GitHub vs GitLab); either can raise.
 _PROVIDER_ERRORS = (GitHubError, GitLabError)
+# Failures of the machinery rather than of a candidate PR.
+_INFRA_ERRORS = (DockerError, OSError, subprocess.SubprocessError)
 
 
 _CLOSES_RE = re.compile(r"\b(?:closes|fixes|resolves)\s+#\d+\b", re.IGNORECASE)
@@ -84,9 +89,11 @@ _CLOSES_RE = re.compile(r"\b(?:closes|fixes|resolves)\s+#\d+\b", re.IGNORECASE)
 #   node_modules (npm/yarn) · target (cargo) · vendor (go) · .venv/venv/.tox
 #   (python) · .gradle/build (jvm). Without these, Node/Rust repos would yield
 #   ZERO tasks because the suite can't even import its deps after the clean.
+# `__pycache__` and `.pytest_cache` are NOT kept: the bootstrap's test run at
+# its own ref (usually past the PR) leaves the fixed source and the hidden
+# tests compiled there, and the test node IDs in the cache.
 _GIT_CLEAN_EXCLUDES = (
-    "-e .venv -e venv -e __pycache__ -e .tox "
-    "-e node_modules -e target -e vendor -e .gradle -e .next -e .pytest_cache"
+    "-e .venv -e venv -e .tox -e node_modules -e target -e vendor -e .gradle -e .next"
 )
 
 # Which issue does this PR close? Used to source the problem statement from
@@ -194,8 +201,59 @@ def _reflow_pr_body(body: str) -> str:
 _path_is_test = is_test_path
 
 
-# Match `diff --git a/<path> b/<path>` block boundaries to split a unified diff
-_DIFF_HEADER_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)$", re.MULTILINE)
+# File boundaries must not depend on whether Git quotes or spaces a path.
+_DIFF_HEADER_RE = re.compile(r'^diff --git (?:a/|"a/).+$', re.MULTILINE)
+_QUOTED_GIT_PATH = r'"(?:\\.|[^"\\])*"'
+_DIFF_PATH_RE = re.compile(
+    rf"^diff --git (?P<source>{_QUOTED_GIT_PATH}|a/.*) (?P<target>{_QUOTED_GIT_PATH}|b/.*)$"
+)
+
+
+def _git_path(raw: str, *, prefixed: bool = True) -> str:
+    """Decode a Git path, including UTF-8 bytes in C-quoted octal escapes."""
+    if raw.startswith('"') and raw.endswith('"'):
+        try:
+            raw = ast.literal_eval(raw)
+            try:
+                raw = raw.encode("latin-1").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                pass
+        except (SyntaxError, ValueError):
+            return ""
+    return raw[2:] if prefixed and raw.startswith(("a/", "b/")) else raw
+
+
+def _paths_in_diff_block(block: str) -> tuple[str, str]:
+    """Use file markers to disambiguate paths containing header separators."""
+    match = _DIFF_PATH_RE.match(block.split("\n", 1)[0])
+    source = _git_path(match.group("source")) if match else ""
+    target = _git_path(match.group("target")) if match else ""
+    for line in block.splitlines()[1:]:
+        if line.startswith(("--- ", "+++ ")):
+            path = _git_path(line[4:].split("\t", 1)[0])
+            if path == "/dev/null":
+                continue
+            if line.startswith("--- "):
+                source = path
+            else:
+                target = path
+        elif line.startswith(("rename from ", "copy from ")):
+            source = _git_path(line.split(" ", 2)[2], prefixed=False)
+        elif line.startswith(("rename to ", "copy to ")):
+            target = _git_path(line.split(" ", 2)[2], prefixed=False)
+        elif line.startswith("@@ "):
+            break
+    return source, target
+
+
+def _diff_blocks(unified_diff: str) -> list[str]:
+    matches = list(_DIFF_HEADER_RE.finditer(unified_diff))
+    return [
+        unified_diff[
+            match.start() : matches[i + 1].start() if i + 1 < len(matches) else len(unified_diff)
+        ]
+        for i, match in enumerate(matches)
+    ]
 
 
 def split_patch_and_test_patch(unified_diff: str) -> tuple[str, str]:
@@ -210,20 +268,15 @@ def split_patch_and_test_patch(unified_diff: str) -> tuple[str, str]:
     if not unified_diff.strip():
         return "", ""
 
-    # Find each "diff --git a/X b/Y" header and the byte offset where its block starts
-    matches = list(_DIFF_HEADER_RE.finditer(unified_diff))
-    if not matches:
+    blocks = _diff_blocks(unified_diff)
+    if not blocks:
         # Empty / malformed — return whole thing as patch
         return unified_diff, ""
 
     patch_parts: list[str] = []
     test_parts: list[str] = []
-    for i, m in enumerate(matches):
-        start = m.start()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(unified_diff)
-        block = unified_diff[start:end]
-        path_a = m.group(1)
-        path_b = m.group(2)
+    for block in blocks:
+        path_a, path_b = _paths_in_diff_block(block)
         # If EITHER path looks like a test file (covers renames, new files), it's a test
         if _path_is_test(path_a) or _path_is_test(path_b):
             test_parts.append(block)
@@ -560,18 +613,20 @@ def _trusted_python() -> str:
     )
 
 
-def rebuild_submission(copy_timeout: int | None) -> str:
+def rebuild_submission(copy_timeout: int | None, max_bytes: int | None = None) -> str:
     """Shell block: rebuild /workspace from the image's copy plus the agent's diff.
 
     Exit statuses of `grader_tools.py rebuild`: 3 (before the agent's tree is
     read) and 4 (copying the image's repository) are grader infrastructure,
     ungraded. A word other than `ok` is the submission's doing, and so is any
-    other failure, an out-of-memory kill included: graded 0.
+    other failure, an out-of-memory kill included: graded 0. A source diff over
+    `max_bytes` (the tool's 16 MiB default when unset) is `too_large`.
     """
     copy = f" --copy-timeout {int(copy_timeout)}" if copy_timeout else ""
+    limit = f" --max-bytes {int(max_bytes)}" if max_bytes else ""
     return (
         'R2E_SUBMISSION="$("$R2E_PY" -B -I -S "$SCRIPT_DIR/grader_tools.py" rebuild '
-        f"--agent /workspace --pristine {PRISTINE}{copy} "
+        f"--agent /workspace --pristine {PRISTINE}{copy}{limit} "
         "--patch-out /logs/verifier/submission.patch "
         '--report-out /logs/verifier/submission.json)"\n'
         "R2E_REBUILD_RC=$?\n"
@@ -831,6 +886,7 @@ def build_separate_eval_script(
     run_timeout: int | None = None,
     copy_timeout: int | None = None,
     mutants: Mutants | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """`tests/test.sh` for Harbor's separate verifier (``SEPARATE_VERIFIER``).
 
@@ -883,7 +939,9 @@ def build_separate_eval_script(
         '--mutants "$SCRIPT_DIR/mutants.json"'
     )
     script = (
-        separate_head(language) + rebuild_submission(copy_timeout) + "cd /workspace\n"
+        separate_head(language)
+        + rebuild_submission(copy_timeout, max_submission_bytes)
+        + "cd /workspace\n"
         "git config --global --add safe.directory /workspace\n"
         f"{reset} || true\n"  # tolerate test files that didn't exist at base
         # The configuration guard restores runner configuration from base and
@@ -952,6 +1010,7 @@ def build_eval_script(
     run_timeout: int | None = None,
     copy_timeout: int | None = None,
     mutants: Mutants | None = None,
+    max_submission_bytes: int | None = None,
 ) -> str:
     """The `tests/test.sh` every native runtime task ships (see
     ``build_separate_eval_script``): graded in Harbor's separate verifier."""
@@ -965,6 +1024,7 @@ def build_eval_script(
         run_timeout=run_timeout,
         copy_timeout=copy_timeout,
         mutants=mutants,
+        max_submission_bytes=max_submission_bytes,
     )
 
 
@@ -987,10 +1047,10 @@ def _files_in_patch(unified_diff: str) -> list[str]:
     if not unified_diff.strip():
         return []
     seen: list[str] = []
-    for m in _DIFF_HEADER_RE.finditer(unified_diff):
-        b = m.group(2)
-        if b not in seen:
-            seen.append(b)
+    for block in _diff_blocks(unified_diff):
+        _, target = _paths_in_diff_block(block)
+        if target and target not in seen:
+            seen.append(target)
     return seen
 
 
@@ -1060,10 +1120,12 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
           for `manage.py test`, and `--verbosity 2` for Django's in-repo
           `tests/runtests.py`, which takes no `-v` count.
       go test:
-        - Add `-v` if missing (default `go test` doesn't print --- PASS lines)
+        - Add `-json` for package-qualified test and build-failure events
         - Add `-count=1` if missing (no cached results)
       cargo test:
-        - Default output is already parseable; no transform needed
+        - Drop `-q`; add `--no-fail-fast` so every target runs, and
+          `--message-format=json` for target-qualified results and build-failure
+          evidence
       cargo nextest run:
         - Add `--status-level pass` (or raise a lower one) and `--color never`
       jest / npm test:
@@ -1114,12 +1176,19 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
 
         # --- go test ---
         elif re.search(r"\bgo\s+test\b", cleaned):
-            if not re.search(r"\s-v\b", cleaned):
-                # Insert -v right after `go test`; positional args go after
-                cleaned = re.sub(r"\bgo\s+test\b", "go test -v", cleaned, count=1)
-            if not re.search(r"\s-count(?:=|\s)", cleaned):
+            # Go accepts both one- and two-dash flags. Everything after -args,
+            # --args or -- belongs to the test binary and must stay unchanged.
+            parts = re.split(r"(\s+(?:--?args|--)(?:\s|$))", cleaned, maxsplit=1)
+            driver = re.sub(
+                r"\s+--?json(?:=(?:true|false|True|False|TRUE|FALSE|t|f|T|F|1|0))?(?=\s|$)",
+                "",
+                parts[0],
+            )
+            if not re.search(r"\s--?count(?:=|\s)", driver):
                 # Never serve a cached result: every graded run executes the tests.
-                cleaned = re.sub(r"\bgo\s+test\b", "go test -count=1", cleaned, count=1)
+                driver = re.sub(r"\bgo\s+test\b", "go test -count=1", driver, count=1)
+            parts[0] = re.sub(r"\bgo\s+test\b", "go test -json", driver, count=1)
+            cleaned = "".join(parts)
 
         # --- cargo nextest ---
         elif re.search(r"\bcargo\s+nextest\s+run\b", cleaned):
@@ -1138,10 +1207,23 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
 
         # --- cargo test ---
         elif re.search(r"\bcargo\s+test\b", cleaned):
-            # `cargo test` already prints `test NAME ... ok/FAILED/ignored`
-            # by default — no transformation needed. If a user passed
-            # `-q`, the per-test lines disappear; strip it.
+            # `cargo test` already prints `test NAME ... ok/FAILED/ignored`.
+            # If a user passed `-q`, the per-test lines disappear; strip it.
             cleaned = re.sub(r"\s+(?:-q|--quiet)\b", "", cleaned)
+            # Cargo's JSON messages tie each test binary to its package and
+            # target, and name the target a compile error belongs to. Cargo
+            # stops at the first failing test binary unless told otherwise, which
+            # would hide every later target's results. Anything after `--`
+            # belongs to the test binaries and must stay unchanged.
+            parts = re.split(r"(\s+--(?:\s|$))", cleaned, maxsplit=1)
+            driver = re.sub(r"\s+--message-format(?:=|\s+)\S+|\s+--no-fail-fast\b", "", parts[0])
+            parts[0] = re.sub(
+                r"\bcargo\s+test\b",
+                "cargo test --no-fail-fast --message-format=json",
+                driver,
+                count=1,
+            )
+            cleaned = "".join(parts)
 
         # --- jest / npm test / yarn test / pnpm test ---
         elif re.search(r"\b(?:jest|mocha|vitest|npm\s+test|yarn\s+test|pnpm\s+test)\b", cleaned):
@@ -1188,6 +1270,29 @@ def _go_packages_from_test_files(test_files: list[str]) -> list[str]:
     return pkgs
 
 
+def _go_packages_under_cwd(go_pkgs: list[str]) -> str:
+    """Shell substitution listing the targeted packages of the module `go test` runs in.
+
+    A repository with nested Go modules is tested by a command that changes into
+    each module, where a path from the repository root names no package. A package
+    belongs to the nearest directory above it that has a `go.mod`, so a module
+    nested in another is left to its own run. A module holding none of the
+    packages gets `unsafe`, which has no tests, so `go test` succeeds there
+    without a result. Outside a git checkout the module's whole suite runs.
+    """
+    dirs = " ".join(shlex.quote(pkg.removeprefix("./").strip("/")) for pkg in go_pkgs)
+    return (
+        "$(top=$(git rev-parse --show-toplevel) || { echo ./...; exit; }; here=$(pwd -P); found=; "
+        f"for pkg in {dirs}; do "
+        'dir="$top${pkg:+/$pkg}"; '
+        'while [ "$dir" != "$here" ] && [ "$dir" != "$top" ] && [ ! -f "$dir/go.mod" ]; '
+        'do dir=$(dirname "$dir"); done; '
+        'if [ "$dir" = "$here" ]; then dir="$top${pkg:+/$pkg}/"; echo "./${dir#"$here"/}"; found=1; fi; '
+        "done; "
+        '[ -n "$found" ] || echo unsafe)'
+    )
+
+
 def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> list[str]:
     """Limit the test invocation to the file paths the PR's test_patch touches.
 
@@ -1198,7 +1303,8 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
       pytest / py.test: append the changed .py test files as positional args
       jest:    append the changed .js/.ts test files as positional args
       go test: replace `./...` (or trailing nothing) with the package
-               directories containing changed `*_test.go` files
+               directories containing changed `*_test.go` files; a command
+               that `cd`s into nested modules gets each module's own packages
       cargo:   no targeting — Rust's filter is name-substring, not file
                (we'd need to introspect test names; whole-suite is fine)
 
@@ -1236,7 +1342,12 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
         elif re.search(r"\bgo\s+test\b", cmd) and go_pkgs:
             # Replace `./...` with the targeted packages; if neither is present,
             # append the packages
-            if "./..." in cmd:
+            if "./..." in cmd and re.search(r"\bcd\s", cmd):
+                # Unquoted, so the substitution expands to one argument per package.
+                cmd = re.sub(
+                    r"""(["']?)\./\.\.\.\1""", lambda _: _go_packages_under_cwd(go_pkgs), cmd
+                )
+            elif "./..." in cmd:
                 cmd = cmd.replace("./...", " ".join(go_pkgs))
             elif not re.search(r"\b\./\S+\b", cmd):
                 cmd = cmd.rstrip() + " " + " ".join(go_pkgs)
@@ -1326,135 +1437,150 @@ class PRRuntimePipeline:
         try:
             for pr in prs:
                 pr_label = f"{owner}/{name}#{pr.number}"
-
-                # Pre-validation skip filters
-                reason = self._pre_filter(pr)
-                if reason:
-                    skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-                    self._emit_progress(pr_label, "skip", reason)
-                    continue
-
-                # Fetch diff
                 try:
-                    diff = self._provider.fetch_pr_diff(owner, name, pr.number, token=token)
-                except _PROVIDER_ERRORS as exc:
-                    logger.warning("PR #%d: diff fetch failed: %s", pr.number, exc)
-                    skip_reasons["diff_fetch_failed"] = skip_reasons.get("diff_fetch_failed", 0) + 1
-                    self._emit_progress(pr_label, "error", "diff_fetch_failed")
-                    continue
-
-                patch, test_patch = split_patch_and_test_patch(diff)
-                if not patch.strip():
-                    skip_reasons["empty_source_patch"] = (
-                        skip_reasons.get("empty_source_patch", 0) + 1
-                    )
-                    self._emit_progress(pr_label, "skip", "empty_source_patch")
-                    continue
-                if not test_patch.strip():
-                    skip_reasons["no_test_patch"] = skip_reasons.get("no_test_patch", 0) + 1
-                    self._emit_progress(pr_label, "skip", "no_test_patch")
-                    continue
-
-                # Structural quality filters (cheap, run before validation):
-                # - CI-only PRs: source patch is 100% under .github/
-                # - No new test functions: test_patch only edits comments/docstrings
-                structural_reason = self._structural_quality_filter(patch, test_patch)
-                if structural_reason:
-                    skip_reasons[structural_reason] = skip_reasons.get(structural_reason, 0) + 1
-                    self._emit_progress(pr_label, "skip", structural_reason)
-                    continue
-
-                # Lite-style structural filters
-                lite_reason = self._lite_filter(pr, patch)
-                if lite_reason:
-                    skip_reasons[lite_reason] = skip_reasons.get(lite_reason, 0) + 1
-                    self._emit_progress(pr_label, "skip", lite_reason)
-                    continue
-
-                # Validation (optional via skip_validation)
-                fail_to_pass: list[str] = []
-                pass_to_pass: list[str] = []
-                timing: GradingTime | None = None
-                mutants: Mutants | None = None
-                validated_cmds: list[str] = []
-                flaky_dropped = 0
-                validation_status = "skipped"
-                if not self.options.skip_validation:
-                    if sandbox is None:
-                        sandbox = self._start_validation_sandbox()
-                    from repo2rlenv.pipelines.pr_runtime_validate import validate_pr
-
-                    targeted_cmds = targeted_test_cmds_for_pr(
-                        normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
-                        _files_in_patch(test_patch),
-                    )
-                    outcome = validate_pr(
-                        sandbox=sandbox,
-                        base_commit=pr.base_sha,
-                        patch=patch,
-                        test_patch=test_patch,
-                        test_cmds=targeted_cmds,
-                        language=self.bootstrap.language.value,
-                        timeout=self.options.validation_timeout_sec,
-                    )
-                    fail_to_pass = outcome.fail_to_pass
-                    pass_to_pass = outcome.pass_to_pass
-                    timing = outcome.timing
-                    mutants = outcome.mutants
-                    validated_cmds = outcome.test_cmds
-                    flaky_dropped = len(outcome.flaky)
-                    validation_status = outcome.status
-                    if timing is not None and timing.over_cap:
-                        reason = "verifier_timeout_over_cap"
+                    # Pre-validation skip filters
+                    reason = self._pre_filter(pr)
+                    if reason:
                         skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-                        self._emit_progress(pr_label, "skip", outcome.reason or reason)
-                        continue
-                    if (
-                        self.options.require_fail_to_pass
-                        and len(fail_to_pass) < self.options.min_fail_to_pass
-                    ):
-                        skip_reasons["no_fail_to_pass"] = skip_reasons.get("no_fail_to_pass", 0) + 1
-                        self._emit_progress(pr_label, "skip", outcome.reason or "no_fail_to_pass")
+                        self._emit_progress(pr_label, "skip", reason)
                         continue
 
-                # Emit the Harbor task
-                task = self._build_task(
-                    pr,
-                    patch,
-                    test_patch,
-                    fail_to_pass=fail_to_pass,
-                    pass_to_pass=pass_to_pass,
-                    validation_status=validation_status,
-                    flaky_dropped=flaky_dropped,
-                    timing=timing,
-                    mutants=mutants,
-                    test_cmds=validated_cmds or None,
-                )
-                from repo2rlenv.pipelines._localization import emit_missions
+                    # Fetch diff
+                    try:
+                        diff = self._provider.fetch_pr_diff(owner, name, pr.number, token=token)
+                    except _PROVIDER_ERRORS as exc:
+                        logger.warning("PR #%d: diff fetch failed: %s", pr.number, exc)
+                        skip_reasons["diff_fetch_failed"] = (
+                            skip_reasons.get("diff_fetch_failed", 0) + 1
+                        )
+                        self._emit_progress(pr_label, "error", "diff_fetch_failed")
+                        continue
 
-                written, no_loc = emit_missions(
-                    task,
-                    out_dir,
-                    mission=self.options.mission,
-                    offline=self.options.loc_offline,
-                    patch=patch,
-                    base_commit=pr.base_sha,
-                )
-                if not written:
-                    skip_reasons[no_loc or "not_emitted"] = (
-                        skip_reasons.get(no_loc or "not_emitted", 0) + 1
+                    patch, test_patch = split_patch_and_test_patch(diff)
+                    if not patch.strip():
+                        skip_reasons["empty_source_patch"] = (
+                            skip_reasons.get("empty_source_patch", 0) + 1
+                        )
+                        self._emit_progress(pr_label, "skip", "empty_source_patch")
+                        continue
+                    if not test_patch.strip():
+                        skip_reasons["no_test_patch"] = skip_reasons.get("no_test_patch", 0) + 1
+                        self._emit_progress(pr_label, "skip", "no_test_patch")
+                        continue
+
+                    # Structural quality filters (cheap, run before validation):
+                    # - CI-only PRs: source patch is 100% under .github/
+                    # - No new test functions: test_patch only edits comments/docstrings
+                    structural_reason = self._structural_quality_filter(patch, test_patch)
+                    if structural_reason:
+                        skip_reasons[structural_reason] = skip_reasons.get(structural_reason, 0) + 1
+                        self._emit_progress(pr_label, "skip", structural_reason)
+                        continue
+
+                    # Lite-style structural filters
+                    lite_reason = self._lite_filter(pr, patch)
+                    if lite_reason:
+                        skip_reasons[lite_reason] = skip_reasons.get(lite_reason, 0) + 1
+                        self._emit_progress(pr_label, "skip", lite_reason)
+                        continue
+
+                    # Validation (optional via skip_validation)
+                    fail_to_pass: list[str] = []
+                    pass_to_pass: list[str] = []
+                    timing: GradingTime | None = None
+                    mutants: Mutants | None = None
+                    validated_cmds: list[str] = []
+                    flaky_dropped = 0
+                    validation_status = "skipped"
+                    if not self.options.skip_validation:
+                        if sandbox is None:
+                            sandbox = self._start_validation_sandbox()
+                        from repo2rlenv.pipelines.pr_runtime_validate import validate_pr
+
+                        targeted_cmds = targeted_test_cmds_for_pr(
+                            normalize_test_cmds_for_runtime(self._test_cmds()),
+                            _files_in_patch(test_patch),
+                        )
+                        outcome = validate_pr(
+                            sandbox=sandbox,
+                            base_commit=pr.base_sha,
+                            patch=patch,
+                            test_patch=test_patch,
+                            test_cmds=targeted_cmds,
+                            language=self.bootstrap.language.value,
+                            timeout=self.options.validation_timeout_sec,
+                            fresh_stages=self.options.fresh_validation_stages,
+                            max_submission_bytes=self.options.max_submission_bytes,
+                        )
+                        fail_to_pass = outcome.fail_to_pass
+                        pass_to_pass = outcome.pass_to_pass
+                        timing = outcome.timing
+                        mutants = outcome.mutants
+                        validated_cmds = outcome.test_cmds
+                        flaky_dropped = len(outcome.flaky)
+                        validation_status = outcome.status
+                        if timing is not None and timing.over_cap:
+                            reason = "verifier_timeout_over_cap"
+                            skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                            self._emit_progress(pr_label, "skip", outcome.reason or reason)
+                            continue
+                        if (
+                            self.options.require_fail_to_pass
+                            and len(fail_to_pass) < self.options.min_fail_to_pass
+                        ):
+                            skip_reasons["no_fail_to_pass"] = (
+                                skip_reasons.get("no_fail_to_pass", 0) + 1
+                            )
+                            self._emit_progress(
+                                pr_label, "skip", outcome.reason or "no_fail_to_pass"
+                            )
+                            continue
+
+                    # Emit the Harbor task
+                    task = self._build_task(
+                        pr,
+                        patch,
+                        test_patch,
+                        fail_to_pass=fail_to_pass,
+                        pass_to_pass=pass_to_pass,
+                        validation_status=validation_status,
+                        flaky_dropped=flaky_dropped,
+                        timing=timing,
+                        mutants=mutants,
+                        test_cmds=validated_cmds or None,
                     )
-                    self._emit_progress(pr_label, "skip", no_loc or "not_emitted")
-                    continue
-                emitted += len(written)
-                logger.info(
-                    "emitted %s (F2P=%d, P2P=%d)",
-                    ", ".join(written),
-                    len(fail_to_pass),
-                    len(pass_to_pass),
-                )
-                for written_name in written:
-                    self._emit_progress(written_name, "emit")
+                    from repo2rlenv.pipelines._localization import emit_missions
+
+                    written, no_loc = emit_missions(
+                        task,
+                        out_dir,
+                        mission=self.options.mission,
+                        offline=self.options.loc_offline,
+                        patch=patch,
+                        base_commit=pr.base_sha,
+                    )
+                    if not written:
+                        reason = no_loc or "not_emitted"
+                        skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                        self._emit_progress(pr_label, "skip", reason)
+                        continue
+                    emitted += len(written)
+                    for written_name in written:
+                        self._emit_progress(written_name, "emit")
+                except Exception as exc:
+                    # One candidate's failure must not end the run. Infrastructure
+                    # failures (Docker, OS, subprocess) are counted apart from
+                    # failures of the candidate itself, and the sandbox is replaced.
+                    infra = isinstance(exc, _INFRA_ERRORS)
+                    reason = "infra_error" if infra else "candidate_error"
+                    logger.warning(
+                        "%s: %s: %s: %s", pr_label, reason, type(exc).__name__, exc, exc_info=True
+                    )
+                    skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                    self._emit_progress(pr_label, "error", f"{reason}: {type(exc).__name__}")
+                    if infra and sandbox is not None:
+                        sandbox.cleanup()
+                        sandbox = None
         finally:
             if sandbox is not None:
                 sandbox.cleanup()
@@ -1541,6 +1667,10 @@ class PRRuntimePipeline:
 
     # ----- sandbox -----------------------------------------------------------
 
+    def _test_cmds(self) -> list[str]:
+        """The configured test commands, else the ones the bootstrap agent recorded."""
+        return self.options.test_cmds or self.bootstrap.test_cmds
+
     def _start_validation_sandbox(self):
         """Spin up a DockerSandbox from the bootstrap image (shared across PRs)."""
         # The bootstrap image already contains the repo at the bootstrap-time HEAD.
@@ -1582,7 +1712,7 @@ class PRRuntimePipeline:
 
         # Grade with exactly what validation ran (Node script indirection resolved).
         resolved_test_cmds = test_cmds or targeted_test_cmds_for_pr(
-            normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
+            normalize_test_cmds_for_runtime(self._test_cmds()),
             _files_in_patch(test_patch),
         )
         eval_script = build_eval_script(
@@ -1595,6 +1725,7 @@ class PRRuntimePipeline:
             run_timeout=timing.run_timeout if timing is not None else None,
             copy_timeout=timing.copy_timeout if timing is not None else None,
             mutants=mutants,
+            max_submission_bytes=self.options.max_submission_bytes,
         )
         # Use image_tag for local-only bootstraps (Docker can resolve locally),
         # image_digest only when the image is in a registry that BuildKit can
@@ -1679,7 +1810,8 @@ class PRRuntimePipeline:
                 **(_runtime_aux_files(fail_to_pass, pass_to_pass) if fail_to_pass else {}),
                 **separate_verifier_files(mutants),
                 "environment/docker-compose.yaml": egress_guard_compose(
-                    fix_source_hosts(self.input.repo.source_kind)
+                    fix_source_hosts(self.input.repo.source_kind, self.bootstrap.language),
+                    self.bootstrap.language,
                 ),
             },
         )

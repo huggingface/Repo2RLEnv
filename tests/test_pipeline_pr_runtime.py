@@ -11,6 +11,9 @@ runs against real repos. These tests pin the pure-Python bits:
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
@@ -97,6 +100,106 @@ diff --git a/src/foo.py b/tests/test_foo.py
     # Either side being a test path classifies the hunk as a test patch
     assert "tests/test_foo.py" in test_patch
     assert patch == ""
+
+
+@pytest.mark.parametrize(
+    ("source_name", "test_name"),
+    [
+        ("src.py", "tests/test space.py"),
+        ("src.py", "tests/test 中文.py"),
+        ("src.py", "tests/test\tname.py"),
+        ("src.py", 'tests/test"name.py'),
+        ("src/源 file.py", "tests/test_ordinary.py"),
+        ("src/a b/utility.py", "tests/test space.py"),
+    ],
+)
+def test_split_real_git_diff_with_spaced_or_quoted_paths(
+    tmp_path: Path, source_name: str, test_name: str
+) -> None:
+    for name in (source_name, test_name):
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("old\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(tmp_path),
+            "-c",
+            "user.name=Example",
+            "-c",
+            "user.email=example@example.com",
+            "commit",
+            "-qm",
+            "base",
+        ],
+        check=True,
+    )
+    for name in (source_name, test_name):
+        (tmp_path / name).write_text("new\n", encoding="utf-8")
+    diff = subprocess.run(
+        ["git", "-C", str(tmp_path), "-c", "core.quotePath=true", "diff"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    patch, test_patch = split_patch_and_test_patch(diff)
+
+    assert patch.count("diff --git ") == 1
+    assert test_patch.count("diff --git ") == 1
+    assert _files_in_patch(patch) == [source_name]
+    assert _files_in_patch(test_patch) == [test_name]
+
+
+@pytest.mark.parametrize(
+    ("source_name", "target_name"),
+    [
+        ("src/old name.py", "tests/test new name.py"),
+        ("a/old name.py", "b/tests/test new name.py"),
+        ("b/old name.py", "a/tests/test new name.py"),
+    ],
+)
+def test_split_rename_without_hunks_to_spaced_test_path(
+    tmp_path: Path, source_name: str, target_name: str
+) -> None:
+    source = tmp_path / source_name
+    target = tmp_path / target_name
+    source.parent.mkdir(parents=True)
+    target.parent.mkdir(parents=True)
+    source.write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(tmp_path),
+            "-c",
+            "user.name=Example",
+            "-c",
+            "user.email=example@example.com",
+            "commit",
+            "-qm",
+            "base",
+        ],
+        check=True,
+    )
+    subprocess.run(["git", "-C", str(tmp_path), "mv", source_name, target_name], check=True)
+    diff = subprocess.run(
+        ["git", "-C", str(tmp_path), "diff", "--cached", "--find-renames"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    patch, test_patch = split_patch_and_test_patch(diff)
+
+    assert patch == ""
+    assert test_patch == diff
+    assert _files_in_patch(test_patch) == [target_name]
 
 
 def test_path_is_test_heuristic():
@@ -244,6 +347,18 @@ def test_build_eval_script_maps_rebuild_exit_statuses():
     assert "4) r2e_finish ungraded submission_restore_failed" in script
     # An out-of-memory kill while reading the agent's tree is the agent's doing.
     assert "*) r2e_finish graded submission_rebuild_crashed" in script
+
+
+def test_build_eval_script_passes_the_submission_limit_to_the_rebuild():
+    default = build_eval_script(base_commit="a" * 40, test_patch="", test_cmds=["pytest"])
+    raised = build_eval_script(
+        base_commit="a" * 40,
+        test_patch="",
+        test_cmds=["pytest"],
+        max_submission_bytes=64 * 1024 * 1024,
+    )
+    assert "--max-bytes" not in default
+    assert "--pristine /opt/r2e/pristine --max-bytes 67108864 " in raised
 
 
 def test_runtime_aux_files_shape():
@@ -545,24 +660,24 @@ def test_normalize_unittest_gets_verbosity():
     ]
 
 
-def test_normalize_go_test_gets_v_and_count_flags():
-    """`go test` without -v doesn't print --- PASS lines — parser needs them.
+def test_normalize_go_test_gets_json_and_count_flags():
+    """`go test -json` retains package identity and reports build failures.
 
     `-count=1` keeps go from serving a cached result instead of running the tests.
     """
-    assert normalize_test_cmds_for_runtime(["go test ./..."]) == ["go test -count=1 -v ./..."]
-    # Already verbose and uncached ⇒ no change
-    assert normalize_test_cmds_for_runtime(["go test -v -count=1 ./..."]) == [
-        "go test -v -count=1 ./..."
+    assert normalize_test_cmds_for_runtime(["go test ./..."]) == ["go test -json -count=1 ./..."]
+    # Already structured and uncached ⇒ no change
+    assert normalize_test_cmds_for_runtime(["go test -json -count=1 ./..."]) == [
+        "go test -json -count=1 ./..."
     ]
 
 
 def test_normalize_cargo_strips_quiet():
     """`cargo test -q` swallows per-test lines; strip it to recover parseable output."""
-    assert normalize_test_cmds_for_runtime(["cargo test -q"]) == ["cargo test"]
-    assert normalize_test_cmds_for_runtime(["cargo test --quiet"]) == ["cargo test"]
-    # Default `cargo test` is already parseable
-    assert normalize_test_cmds_for_runtime(["cargo test"]) == ["cargo test"]
+    expected = ["cargo test --no-fail-fast --message-format=json"]
+    assert normalize_test_cmds_for_runtime(["cargo test -q"]) == expected
+    assert normalize_test_cmds_for_runtime(["cargo test --quiet"]) == expected
+    assert normalize_test_cmds_for_runtime(["cargo test"]) == expected
 
 
 def test_normalize_jest_adds_verbose_and_strips_silent():
@@ -637,7 +752,7 @@ def test_normalize_strips_quiet_flag():
 def test_normalize_strips_dev_null_redirect():
     """`> /dev/null` or `&> /dev/null` would also swallow output we need to parse."""
     assert normalize_test_cmds_for_runtime(["go test ./... > /dev/null"]) == [
-        "go test -count=1 -v ./..."
+        "go test -json -count=1 ./..."
     ]
     assert normalize_test_cmds_for_runtime(["pytest &> /dev/null"]) == ["pytest -v"]
 
@@ -881,3 +996,100 @@ def test_pr_split_uses_the_grading_rule():
     source, tests = split_patch_and_test_patch(diff)
     assert "pkg/testdata/golden.json" in tests and "Tests/x.py" in tests
     assert "pkg/a.go" in source and "docs/tests/e.py" in source
+
+
+_DIFF = """diff --git a/src/foo.py b/src/foo.py
+--- a/src/foo.py
++++ b/src/foo.py
+@@ -1 +1 @@
+-x = 1
++x = 2
+diff --git a/tests/test_foo.py b/tests/test_foo.py
+--- a/tests/test_foo.py
++++ b/tests/test_foo.py
+@@ -1 +1,3 @@
+ import foo
++def test_x():
++    assert foo.x == 2
+"""
+
+
+def test_a_failing_candidate_is_counted_and_the_run_continues(monkeypatch, tmp_path):
+    from repo2rlenv.bootstrap.docker import DockerError
+    from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate
+
+    pipeline = _make_pipeline(require_linked_issue=False)
+    prs = [_make_pr("Fix it.", number=n) for n in (1, 2, 3)]
+
+    class Provider:
+        def list_merged_prs(self, *args, **kwargs):
+            return prs
+
+        def fetch_pr_diff(self, *args, **kwargs):
+            return _DIFF
+
+    sandboxes = []
+
+    class Sandbox:
+        cleaned = False
+
+        def cleanup(self):
+            self.cleaned = True
+
+    def start():
+        sandboxes.append(Sandbox())
+        return sandboxes[-1]
+
+    errors = iter([DockerError("daemon went away"), ValueError("bad patch"), None])
+
+    def validate(**kwargs):
+        error = next(errors)
+        if error is not None:
+            raise error
+        return pr_runtime_validate.ValidationOutcome(test_cmds=["pytest"], status="ok")
+
+    monkeypatch.setattr(pr_runtime, "provider_for", lambda repo: Provider())
+    monkeypatch.setattr(pr_runtime, "resolve_repo_token", lambda *a: None)
+    monkeypatch.setattr(pipeline, "_start_validation_sandbox", start)
+    monkeypatch.setattr(pr_runtime_validate, "validate_pr", validate)
+
+    result = pipeline.run(tmp_path)
+
+    assert result.candidates == 3
+    assert result.skip_reasons == {
+        "infra_error": 1,
+        "candidate_error": 1,
+        "no_fail_to_pass": 1,
+    }
+    # The infrastructure failure replaced the sandbox; the candidate failure didn't.
+    assert len(sandboxes) == 2
+    assert all(sandbox.cleaned for sandbox in sandboxes)
+
+
+def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
+    from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate
+
+    pipeline = _make_pipeline(require_linked_issue=False)
+    pipeline.options.test_cmds = ["pytest -m unit"]
+
+    class Provider:
+        def list_merged_prs(self, *args, **kwargs):
+            return [_make_pr("Fix it.")]
+
+        def fetch_pr_diff(self, *args, **kwargs):
+            return _DIFF
+
+    validated: list[list[str]] = []
+
+    def validate(**kwargs):
+        validated.append(kwargs["test_cmds"])
+        return pr_runtime_validate.ValidationOutcome(test_cmds=kwargs["test_cmds"], status="ok")
+
+    monkeypatch.setattr(pr_runtime, "provider_for", lambda repo: Provider())
+    monkeypatch.setattr(pr_runtime, "resolve_repo_token", lambda *a: None)
+    monkeypatch.setattr(pipeline, "_start_validation_sandbox", lambda: None)
+    monkeypatch.setattr(pr_runtime_validate, "validate_pr", validate)
+
+    pipeline.run(tmp_path)
+
+    assert validated == [["pytest -m unit -v tests/test_foo.py"]]

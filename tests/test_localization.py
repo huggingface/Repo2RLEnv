@@ -47,7 +47,6 @@ from repo2rlenv.pipelines.pr_runtime import (
     verifier_config,
 )
 from repo2rlenv.spec.options import (
-    CommitRuntimeOptions,
     CVEPatchesOptions,
     PRRuntimeOptions,
 )
@@ -147,12 +146,12 @@ def _load(task_dir: Path) -> dict:
 # ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("model", [PRRuntimeOptions, CommitRuntimeOptions, CVEPatchesOptions])
+@pytest.mark.parametrize("model", [PRRuntimeOptions, CVEPatchesOptions])
 def test_mission_defaults_to_remediation(model):
     assert model().mission == "remediation"
 
 
-@pytest.mark.parametrize("model", [PRRuntimeOptions, CommitRuntimeOptions, CVEPatchesOptions])
+@pytest.mark.parametrize("model", [PRRuntimeOptions, CVEPatchesOptions])
 def test_mission_accepts_the_three_values_and_rejects_others(model):
     for value in ("remediation", "localization", "both"):
         assert model(mission=value).mission == value
@@ -948,7 +947,7 @@ def test_remediation_task_agent_table_is_unchanged(tmp_path: Path):
 def test_loc_offline_option_defaults_on_for_every_pipeline():
     from repo2rlenv.spec.options import PRDiffOptions
 
-    for model in (PRRuntimeOptions, CommitRuntimeOptions, CVEPatchesOptions, PRDiffOptions):
+    for model in (PRRuntimeOptions, CVEPatchesOptions, PRDiffOptions):
         assert model().loc_offline is True
         assert model(loc_offline=False).loc_offline is False
 

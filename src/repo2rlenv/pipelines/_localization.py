@@ -2,7 +2,7 @@
 
 Where a remediation task asks the agent to *fix* a defect and grades the patch, a
 localization task asks it to *find* the defect and write a report. Both are built
-from the same validated candidate and share the same scrubbed image, 
+from the same validated candidate and share the same scrubbed image,
 so the pair measures two different skills on one defect.
 
 The localization task is derived from the remediation ``HarborTask`` rather than
@@ -579,7 +579,7 @@ def build_localization_task(
             category="localization",
             description=f"Locate the defect: {base.description}",
             keywords=[*base.keywords, "localization"],
-            agent={"network_mode": "public"} if offline else {},
+            agent={"network_mode": "no-network"} if offline else {},
             test_script=build_test_script(),
             verifier={**SEPARATE_VERIFIER, "timeout_sec": LOCALIZATION_TIMEOUT_SEC},
             artifacts=[{"source": REPORT_PATH}],
