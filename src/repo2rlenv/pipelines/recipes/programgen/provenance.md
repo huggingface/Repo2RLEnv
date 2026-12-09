@@ -33,6 +33,13 @@ Repo2RLEnv adaptations:
   an external dependency. The final consumer checks rebuild these artifacts.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
+- Closed-book cleanup preserves license and notice documents, including Markdown
+  and reStructuredText variants required by package metadata. Ordinary source
+  documentation and the reference implementation remain excluded.
+- Native Messages requests support explicit effort and automatic prompt caching.
+  Complete malformed responses retain measured cost before bounded recovery;
+  partial responses remain uncertain. Native admission-limit rejections with
+  Retry-After use the existing bounded backoff.
 - Capability probes use Repo2RLEnv's remote-worker interface and test actual
   Landlock file denial. They report forward/reverse readiness separately.
 - Author tools can explicitly select a pinned Docker runtime when the cloud kernel

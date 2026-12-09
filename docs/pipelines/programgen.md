@@ -4,9 +4,10 @@ description: "Reconstruct a library from its specification or a native program f
 ---
 
 **Experimental.** The owned generator is available through the shared CLI.
-Four forward pilots have passed construction certification; reverse generation and
-the 100-task reproduction remain in progress. Independent quality acceptance
-has not yet been established.
+Forward pilots have passed construction certification. A separate native Harbor
+replay confirmed reference reward 1 and empty-solution reward 0 on the Blinker
+export. Reverse certification, blind solver evaluation and the 100-task
+reproduction remain in progress; independent quality acceptance is still pending.
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
 
@@ -128,7 +129,9 @@ from the pilot. The first forward pilot (`pallets/itsdangerous`) passed 297/297
 reference tests with 97.1% measured line coverage and rejected the empty
 implementation. Its successful author run used $0.101949 in model calls; earlier
 failed attempts add $0.210371. These are pilot observations, not a per-task price
-forecast. Cloud charges are tracked separately and await billing reconciliation.
+forecast. Cloud charges are tracked separately. Where invoices are unavailable, campaign
+reports identify conservative resource-time estimates, with an additional billing
+reserve; they must not present those estimates as provider-confirmed charges.
 
 Exports carry the uniform `[metadata.repo2env.evaluation]` label, initially
 `unverified`. ProgramGen certification is preserved alongside the task and checked
@@ -139,8 +142,9 @@ separate from ProgramGen's original payload hash. Updating an advisory evaluatio
 label preserves the review identity but changes the physical `task.toml` bytes,
 so retain the original certified export when creating a labeled copy.
 Reverse exports now inline their toolchain and build sidecars through Compose;
-fresh cloud validation of that adaptation and a Harbor CLI replay are still
-pending before publication.
+fresh cloud validation of that reverse adaptation is still pending before
+publication. The forward Blinker replay used native Harbor Docker on a fresh
+Daytona worker and the original certified bundle, without rewriting its verifier.
 
 Each candidate receives a reserved model allowance from the campaign ledger.
 Each API request then reserves its maximum exposure within that allowance and
