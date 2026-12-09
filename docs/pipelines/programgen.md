@@ -3,8 +3,9 @@ title: "ProgramGen"
 description: "Reconstruct a library from its specification or a native program from observable behavior."
 ---
 
-**In development.** Capability probes are implemented. Generation, CLI registration
-and the 100-task reproduction are pending; this page describes the intended flow.
+**In development.** The owned generator and metered worker entry point are ported;
+CLI registration and the 100-task reproduction are pending. Cloud isolation and
+live generation are being piloted; there are no accepted tasks yet.
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
 
@@ -39,7 +40,10 @@ flowchart LR
 | Component repair | Failed artifact and concrete validation evidence | A bounded correction | Rerun affected checks on the final bundle |
 | Blind rollout | Only the task's public files | A solver implementation | Frozen verifier; no LLM reward |
 
-Canonical prompt references will be linked when their owned implementations land.
+The canonical prompts live with the owned implementation:
+[forward specification and critic](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/modes/forward/docs.py),
+[setup repair](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/modes/forward/env_agent.py),
+and [reverse test authoring](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/resources/prompts/programbench-agent-first-v1.txt).
 Generation does not edit a task simply because a particular solver fails it.
 
 ## Runtime requirements
@@ -59,6 +63,11 @@ fail and never substitutes local Docker.
 The target is 100 newly generated Harbor environments across both modes, with
 per-mode yield and cost measurements. The mode split and unit costs will be chosen
 from the pilot. No results or cost-per-task estimates are available yet.
+
+Each candidate receives a reserved model allowance from the campaign ledger.
+Each API request then reserves its maximum exposure within that allowance and
+settles from reported usage. Interrupted responses keep their reservation until
+reconciled. Cloud costs have separate reservations, including failed setup.
 
 This reproduces environment construction from
 [ProgramGen](https://arxiv.org/abs/2612.03336), not its model training results.

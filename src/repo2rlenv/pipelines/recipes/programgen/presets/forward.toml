@@ -1,0 +1,77 @@
+# Reconstruct a repository implementation from a complete generated specification.
+# Copy this file to programgen.toml in a work directory outside the checkout.
+# Copy examples/candidate.jsonl there as candidates.jsonl (10 inputs per mode).
+# Set credentials in your shell:
+#   export ANTHROPIC_API_KEY="your-model-key"
+#   export GITHUB_TOKEN="your-github-token"
+# Fill in the endpoint and model below. `produce` resumes by default.
+
+[agent]
+# Anthropic Messages-compatible service and its exact model identifier.
+api_base_url = "https://your-api.example/v1"
+model = "your-model"
+# Uncomment if your gateway requires Authorization: Bearer instead of x-api-key.
+# auth_scheme = "bearer"
+# Time limit for each session (seconds) and maximum agent turns.
+# SDK HTTP request timeout is separate: optionally export API_TIMEOUT_MS=900000
+# for a slow gateway; see the guide for stream-idle and gateway-side limits.
+timeout_seconds = 5400
+max_turns = 80
+
+[search]
+# GitHub search and maximum candidate count. Search replaces candidates.jsonl;
+# run produce directly to use the supplied examples instead.
+query = "topic:python-library stars:>50 archived:false"
+limit = 10
+# Optional token file, relative to this file; overrides GITHUB_TOKEN/GH_TOKEN.
+# token_file = "~/.config/programgen/github-token.txt"
+
+[create]
+mode = "forward"
+# Maximum repair attempts; every attempt must meet the same quality requirements.
+max_repair_attempts = 1
+
+[produce]
+# Paths are relative to this configuration file.
+candidates = "candidates.jsonl"
+# Select the ten forward rows from the mixed example input.
+modes = ["forward"]
+# Tasks that pass certification are recorded in tasks/promoted.jsonl.
+output = "tasks"
+# Task concurrency; combine with capability_workers when sizing API capacity.
+workers = 2
+resume = true
+
+[runtime]
+# Environment images follow the repository's detected language/runtime.
+# CPU and memory limits for build/test containers using these runtime settings.
+cpu_limit = "4"
+memory_limit = "8Gi"
+
+[docs]
+# Parallel capability sessions per task; two tasks can run eight such sessions.
+capability_workers = 4
+# Capability grouping budget for the specification (a positive integer).
+# The LLM outline may add one section for unmatched components.
+max_capabilities = 12
+# Use an LLM to review the specification; include core APIs exercised indirectly by tests.
+use_llm_critic = true
+require_core_indirect_coverage = true
+
+[env]
+# After rule-based prerequisite repairs, allow the LLM to propose setup steps
+# within a fixed budget. It cannot edit source/tests or change the test command
+# or minimum quality requirements.
+# Defaults: two proposals, a shared 300-second model budget, within runtime timeout.
+repair_agent = true
+# Minimum repository-test results. coverage_min applies to Python test coverage.
+min_measured_tests = 20
+# Repository test-count budget. Adapters that support filtering can reduce the suite.
+# Suites still over budget are marked hard. Use 0 to disable the budget.
+# Set any positive value to at least min_measured_tests.
+max_measured_tests = 500
+unit_test_pass_rate_min = 0.90
+coverage_min = 0.50
+# Minimum reference score in the final image; scoring runs without network access.
+final_image_golden_pass_rate_min = 0.90
+block_network = true

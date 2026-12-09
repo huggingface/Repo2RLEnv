@@ -3,7 +3,7 @@ title: "RFC 0036: ProgramGen repository reconstruction"
 navTitle: "0036 · ProgramGen"
 ---
 
-**Status:** draft; capability checks implemented, generation integration pending
+**Status:** draft; engine port and metered worker implemented, live pilot in progress
 
 **Author:** adithya-s-k
 
@@ -213,7 +213,11 @@ No released upstream tasks count as newly generated tasks in this campaign.
 5. Document measured yield, costs per accepted task, limitations and artifacts.
    Publication and training reproduction are separate from local generation.
 
-Still to measure: provider compatibility, reverse reference-service portability,
+The cloud probe must exercise private `/proc` mounting, not just namespace
+creation. A basic bubblewrap check can pass while author tool execution fails.
+Isolation startup failures must stop the author session before more paid turns.
+
+Still to measure: complete provider compatibility, reverse reference-service portability,
 model/provider cost, the final mode split, and whether image distribution needs an
 additional registry credential. Do not claim these are solved before the pilot.
 
@@ -225,5 +229,11 @@ additional registry credential. Do not claim these are solved before the pilot.
   `configs/`, `src/modes/`, `src/verification/`, `src/artifacts/` and `src/agent/`.
 - [Guide](../pipelines/programgen.md) and
   [provenance](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/provenance.md).
-- Current code: `src/repo2rlenv/pipelines/recipes/programgen/preflight.py`.
-- Tests: `tests/test_programgen.py`. No release or dataset yet.
+- Current code: `src/repo2rlenv/pipelines/recipes/programgen/`: cloud probes,
+  pinned `engine/` port, `job.py` worker request, provider adapter and per-request
+  spending guard. The parent campaign must reserve a child's full model allowance
+  before dispatch. Child receipts reconcile it; uncertain charges remain reserved.
+- Tests: `tests/test_programgen.py` and `tests/programgen/`. They cover upstream
+  artifact/verification contracts and owned budget boundaries using synthetic
+  fixtures. Live model and local container calls are forbidden in these tests.
+  No release or dataset yet.

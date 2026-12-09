@@ -1,0 +1,67 @@
+# Reconstruct a program from documentation and a black-box reference oracle.
+# Reverse promotes native Linux/x86_64 ELF references with the system C/C++ runtime.
+# Python/JS/TS interpreted entrypoints and private runtime bundles are not eligible.
+# Docker Compose is required for runtime certification.
+# The Docker host needs Landlock ABI 3+ (Linux 6.2+ with Landlock enabled).
+# Copy this file to programgen.toml in a work directory outside the checkout.
+# Copy examples/candidate.jsonl there as candidates.jsonl (10 inputs per mode).
+# Set credentials in your shell:
+#   export ANTHROPIC_API_KEY="your-model-key"
+#   export GITHUB_TOKEN="your-github-token"
+# Fill in the endpoint and model below. `produce` resumes by default.
+
+[agent]
+# Anthropic Messages-compatible service and its exact model identifier.
+api_base_url = "https://your-api.example/v1"
+model = "your-model"
+# Uncomment if your gateway requires Authorization: Bearer instead of x-api-key.
+# auth_scheme = "bearer"
+# Time limit for each session (seconds) and maximum agent turns.
+# SDK HTTP request timeout is separate: optionally export API_TIMEOUT_MS=900000
+# for a slow gateway; see the guide for stream-idle and gateway-side limits.
+timeout_seconds = 5400
+max_turns = 80
+
+[search]
+# GitHub search and maximum candidate count. Search replaces candidates.jsonl;
+# run produce directly to use the supplied examples instead.
+query = "topic:cli stars:>100 archived:false"
+limit = 10
+# Optional token file, relative to this file; overrides GITHUB_TOKEN/GH_TOKEN.
+# token_file = "~/.config/programgen/github-token.txt"
+
+[create]
+mode = "reverse"
+# harbor, programbench-native, or both.
+output_format = "harbor"
+# Maximum repair attempts; every attempt must meet the same quality requirements.
+max_repair_attempts = 1
+
+[produce]
+# Paths are relative to this configuration file.
+candidates = "candidates.jsonl"
+# Select the ten reverse rows from the mixed example input.
+modes = ["reverse"]
+# Tasks that pass certification are recorded in tasks/promoted.jsonl.
+output = "tasks"
+# Concurrent tasks on this machine, not a global LLM-request limit.
+workers = 2
+# Check saved task files and certification records, then resume unfinished work.
+resume = true
+
+[runtime]
+# From the generator checkout root: docker build -t programgen-toolchain:local -f tools/images/Dockerfile .
+# Base image for generated ProgramBench agent/verifier and native task recipes.
+builder_image = "programgen-toolchain:local"
+# CPU and memory limits for build/test containers using these runtime settings.
+cpu_limit = "4"
+memory_limit = "8Gi"
+
+[tests]
+# Minimum validated tests and behavior categories used for scoring; you may raise them.
+min_tests = 200
+min_coverage_categories = 8
+# Generation attempts before rejecting an inadequate suite.
+max_iters = 4
+# Optional stronger semantic audit; adds model calls and publication conditions.
+semantic_review = false

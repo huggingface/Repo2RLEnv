@@ -39,6 +39,9 @@ def test_readiness_requires_all_isolation_checks():
     assert argv[argv.index("--network") + 1] == "none"
     assert argv[argv.index("--cap-drop") + 1] == "ALL"
     assert timeout == 180
+    bubblewrap = next(argv for argv, _ in worker.calls if argv[0] == "bwrap")
+    assert bubblewrap[bubblewrap.index("--proc") + 1] == "/proc"
+    assert bubblewrap[bubblewrap.index("--cap-drop") + 1] == "ALL"
 
 
 @pytest.mark.parametrize("name", ["docker", "bwrap", "python3"])
