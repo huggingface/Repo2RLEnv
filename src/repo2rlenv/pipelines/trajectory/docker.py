@@ -204,7 +204,16 @@ def run_separate_trial(
 
     try:
         create(agent, setup, {task_dir / "solution": "/solution:ro", **mounts})
-        result = docker("start", "-a", agent, capture_output=True, text=True, timeout=900)
+        result = docker(
+            "start",
+            "-a",
+            agent,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=900,
+        )
         if result.returncode:
             return result.returncode, result.stdout + result.stderr
         docker("stop", agent, capture_output=True)
@@ -234,7 +243,16 @@ def run_separate_trial(
                         capture_output=True,
                         check=True,
                     )
-            result = docker("start", "-a", verifier, capture_output=True, text=True, timeout=1800)
+            result = docker(
+                "start",
+                "-a",
+                verifier,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=1800,
+            )
             return result.returncode, result.stdout + result.stderr
     finally:
         for name in names:

@@ -355,7 +355,7 @@ ADAPTERS = {"claude-code": claude_code_to_atif, "codex": codex_to_atif, "pi": pi
 
 def convert(path: str, fmt: str, session_ref: str) -> dict:
     rows, bad = [], 0
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             if not line.strip():
                 continue

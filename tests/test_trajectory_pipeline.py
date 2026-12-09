@@ -195,3 +195,73 @@ def test_spend_option_defaults_to_5_and_zero_is_unlimited():
 
     assert parse_options("trajectory_to_env", {}).max_llm_spend_usd == 5.0
     assert parse_options("trajectory_to_env", {"max_llm_spend_usd": "0"}).max_llm_spend_usd is None
+
+
+def test_session_logs_convert_without_the_locale_encoding(tmp_path):
+    """Windows decodes default-encoding text I/O as cp1252, which rejects most UTF-8 session logs.
+
+    `-X warn_default_encoding` makes every such call visible on any OS, so this fails on Linux too.
+    """
+    import json
+    import subprocess
+    import sys
+
+    message = "rename ← to → and keep the ✅"
+    session = tmp_path / "sessions" / "session.jsonl"
+    session.parent.mkdir()
+    row = {"type": "user", "sessionId": "s", "message": {"role": "user", "content": message}}
+    session.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    converted = tmp_path / "atif"
+    converted.mkdir()
+    script = (
+        "import json, sys, warnings\n"
+        "from pathlib import Path\n"
+        "from repo2rlenv.pipelines.trajectory.pipeline import convert_sessions, find_trajectories\n"
+        "from repo2rlenv.pipelines.trajectory.trajectory import Trajectory\n"
+        "warnings.simplefilter('error', EncodingWarning)\n"
+        "convert_sessions(Path(sys.argv[1]), 'claude-code', Path(sys.argv[2]), None)\n"
+        "[path] = find_trajectories(Path(sys.argv[2]))\n"
+        "print(json.dumps(Trajectory.load(path).user_messages()[0][1]))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-X", "warn_default_encoding", "-c", script, session.parent, converted],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == message
+
+
+def test_trajectory_host_text_io_names_an_encoding():
+    """Every host-side text read, write and text-mode subprocess in the package names an encoding.
+
+    `assets/` is skipped: those scripts run inside the Linux task image.
+    """
+    import ast
+    from pathlib import Path
+
+    import repo2rlenv.pipelines.trajectory as package
+
+    root = Path(package.__file__).parent
+    offenders = []
+    for path in sorted(root.rglob("*.py")):
+        if "assets" in path.relative_to(root).parts:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            keywords = {keyword.arg for keyword in node.keywords}
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr in ("read_text", "write_text"):
+                text_io = True
+            elif isinstance(func, ast.Name) and func.id == "open":
+                mode = node.args[1] if len(node.args) > 1 else None
+                mode = next((k.value for k in node.keywords if k.arg == "mode"), mode)
+                text_io = not (isinstance(mode, ast.Constant) and "b" in str(mode.value))
+            else:
+                text_io = bool(keywords & {"text", "universal_newlines"})
+            if text_io and "encoding" not in keywords:
+                offenders.append(f"{path.relative_to(root).as_posix()}:{node.lineno}")
+    assert offenders == [], f'add encoding="utf-8" to: {offenders}'

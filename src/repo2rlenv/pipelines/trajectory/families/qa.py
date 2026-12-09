@@ -254,8 +254,10 @@ class QA(Family):
             ),
             "tests/test.sh": TEST_SH,
             **separate_verifier_files(),
-            "tests/grader.py": GRADER.read_text(),
-            "tests/UPSTREAM_LICENSE": GRADER.with_name("UPSTREAM_LICENSE").read_text(),
+            "tests/grader.py": GRADER.read_text(encoding="utf-8"),
+            "tests/UPSTREAM_LICENSE": GRADER.with_name("UPSTREAM_LICENSE").read_text(
+                encoding="utf-8"
+            ),
             "solution/solve.py": p.reference_solution,
             "solution/solve.sh": SOLVE_SH,
             "task.toml": task_toml(
