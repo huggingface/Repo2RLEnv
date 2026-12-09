@@ -159,7 +159,11 @@ def _identity(configuration: dict, files: dict[str, TaskFile]) -> str:
             name: {"sha256": hashlib.sha256(asset.content).hexdigest(), "mode": asset.mode}
             for name, asset in sorted(files.items())
         }
-    record = {"configuration": normalized, "files": file_record}
+    return _record_identity(normalized, file_record)
+
+
+def _record_identity(configuration: dict, file_record: dict) -> str:
+    record = {"configuration": configuration, "files": file_record}
     raw = json.dumps(record, sort_keys=True, separators=(",", ":"), default=str)
     return "sha256:" + hashlib.sha256(raw.encode()).hexdigest()
 
@@ -213,6 +217,45 @@ def inspect_bundle(path: Path) -> dict[str, Any]:
     return _inspect_bundle(path)[0]
 
 
+def _inspect_programgen(path: Path, entries: list[Path], configuration: dict) -> dict:
+    """Bind the retained upstream layout without rewriting its certificates.
+
+    This is the review identity, independent of ProgramGen's construction
+    certificate. Evidence bytes are included, not interpreted as acceptance.
+    Native ProgramGen payload hashes still verify the original export separately.
+    """
+    metadata = configuration["metadata"]["repo2env"]
+    claimed = metadata.pop(_HASH_FIELD, None)
+    metadata.pop("evaluation", None)
+    records = {}
+    for item in entries:
+        relative = item.relative_to(path).as_posix()
+        parts = PurePosixPath(relative).parts
+        root = parts[0]
+        extra = len(parts) > 1 and root in {"workspace", ".programgen-verification"}
+        if relative not in {
+            "instruction.md",
+            "task.toml",
+            "quality_report.json",
+            "task_manifest.json",
+        }:
+            # Reuse canonical path validation; the prefix grants no file access.
+            relative_asset_path("environment/" + relative if extra else relative)
+        mode = item.stat().st_mode & 0o7777
+        allowed = {0o644, 0o755}
+        if root == ".programgen-verification":
+            allowed.add(0o640)  # Original atomic evidence writer's private files.
+        if mode not in allowed:
+            raise ValueError(f"Unexpected task asset mode: {relative}: {oct(mode)}")
+        if relative != "task.toml":
+            records[relative] = {
+                "sha256": hashlib.sha256(item.read_bytes()).hexdigest(),
+                "mode": mode,
+            }
+    actual = _record_identity(configuration, records)
+    return {"bundle_hash": actual, "claimed_hash": claimed, "integrity_passed": claimed == actual}
+
+
 def _inspect_bundle(path: Path) -> tuple[dict[str, Any], bool]:
     """``inspect_bundle`` plus whether the bundle is legacy-shaped.
 
@@ -228,6 +271,15 @@ def _inspect_bundle(path: Path) -> tuple[dict[str, Any], bool]:
     entries = _checked_entries(path)
     configuration = tomllib.loads((path / "task.toml").read_text(encoding="utf-8"))
     repo2env = configuration.get("metadata", {}).get("repo2env", {})
+    if (
+        repo2env.get("recipe") == "programgen"
+        and repo2env.get("recipe_version") == "1"
+        and configuration.get("metadata", {}).get("programgen_mode") in {"forward", "reverse"}
+        and configuration["metadata"].get("harbor_runtime_contract")
+        == "programgen.harbor-runtime.v2"
+        and _TRACKED_FIELD not in repo2env
+    ):
+        return _inspect_programgen(path, entries, configuration), True
     raw_tracked = repo2env.get(_TRACKED_FIELD)
     if raw_tracked is None:
         tracked = executable = None
