@@ -546,6 +546,10 @@ def write_quality_report(
     }
     if fallback_strategy or test_generation_source == "fallback":
         report["rejection_reason"] = "fallback-tests-are-debug-only"
+    elif not leak_scan_pass:
+        report["rejection_reason"] = "cleanroom-documentation-leak-scan-failed"
+    elif not docs_sanitized:
+        report["rejection_reason"] = "cleanroom-usage-documentation-missing"
     elif not recommended:
         report["rejection_reason"] = generated_tests.get(
             "rejection_reason", "agent-test-generation-unavailable-or-low-quality"

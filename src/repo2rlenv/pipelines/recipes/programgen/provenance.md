@@ -28,12 +28,18 @@ Repo2RLEnv adaptations:
 - The public controller uses shared remote jobs, recovery receipts and the Rich
   recipe UI. It labels exports before certification, keeping construction checks
   distinct from evidence-backed quality acceptance.
+- An optional private Hub bucket relays large evidence archives. Transfer receipts
+  bind SHA-256 and size; extraction limits and original certificate checks remain
+  mandatory. Upload credentials are scoped to a separate controller process.
 - Reverse Harbor exports inline the retained toolchain Dockerfile and build their
   sidecars through Compose. This removes the generating worker's local image as
   an external dependency. The final consumer checks rebuild these artifacts.
 - Reverse reference builds install explicit APT dependencies without recommended
   packages, avoiding unrelated desktop dependencies. Workers reuse the author
   image by immutable local image ID; failed pulls retain diagnostic output.
+- Reverse documentation instructions require reading the pinned usage files and
+  separate document/asset directories. Quality reports distinguish documentation
+  failures from test-generation failures; the original acceptance gates remain.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
 - Closed-book cleanup preserves license and notice documents, including Markdown

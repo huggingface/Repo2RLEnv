@@ -84,3 +84,6 @@ class ProgramGenOptions(BaseModel):
     prompt_cache: bool = True
     stream: bool = True
     tool_backend: Literal["docker", "bubblewrap"] = "docker"
+    artifact_bucket: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    )

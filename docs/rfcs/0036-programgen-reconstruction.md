@@ -140,6 +140,15 @@ legitimate test failure, confirm verifier files cannot be overwritten by the
 submission, and attempt reference-delegation and reward-file shortcuts. Generated
 task quality is not established by a successful preflight.
 
+The live forward pilot confirmed this distinction: native Harbor awarded reward
+1 to a learner that replaced the grading interpreter without implementing the
+library. A blind solver also exposed an omitted serialization requirement in the
+instruction. These are acceptance blockers. Preserve the upstream reproduction
+and its certificate, but require a separately labeled private-verifier adaptation
+and repaired behavioral specification before recommending the collection for RL.
+Recheck reference, empty, tampering and blind-solver controls against the adapted
+bundle; the original certificate cannot certify changed files.
+
 ## Anti-contamination
 
 Remove repository history, original implementation, packaged source distributions,

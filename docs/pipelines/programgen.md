@@ -8,8 +8,12 @@ Forward pilots have passed construction certification. A separate native Harbor
 replay confirmed reference reward 1 and empty-solution reward 0 on the Blinker
 export. A blind solver passed 24/25 tests, but review found an omitted pickling
 requirement in the instruction. That export needs specification repair before
-quality acceptance. Reverse certification and the 100-task reproduction remain
-in progress.
+quality acceptance. A separate deterministic attack also earned reward 1 without
+implementing the library by replacing the grading interpreter. The retained
+upstream forward verifier shares the learner's mutable runtime. Forward exports
+must pass a fresh private-verifier adaptation before trusted RL use; construction
+certification alone does not provide that isolation. Reverse certification and
+the 100-task reproduction remain in progress.
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
 
@@ -65,6 +69,15 @@ image. The controller records the immutable image ID and writes failed pull outp
 to `author-image-pull.json`. A setup failure stops that run before model dispatch;
 campaign schedulers should stop after repeated infrastructure failures rather than
 consume the remaining candidate list.
+
+For slow provider downloads, set `pipeline.options.artifact_bucket` to an existing
+private Hub bucket, such as `your-name/programgen-artifacts`. The optional relay
+uploads archives under SHA-256 keys and verifies their size and hash before the
+usual bounded extraction and certificate checks. It requires a Hub token with
+bucket access. Only the separate upload process receives that token; author tools
+and learner containers do not. Buckets are never created or made public by the
+pipeline. Account for storage separately and remove retained artifacts when the
+campaign's retention period ends. Omitting the option uses the provider's file API.
 
 To reconnect after a lost response, set `execution.resume: true` and rerun the
 same configuration. The controller observes the original job; it refuses changes

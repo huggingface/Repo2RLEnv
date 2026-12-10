@@ -520,8 +520,17 @@ developer contribution material.
 
 Keep this stage short. Copy or summarize only usage docs and necessary small
 assets; do not perform broad repository-wide rewrites.
+Read the repository's actual usage documentation before writing. Do not substitute
+remembered behavior of another version. Use paths relative to the current working
+directory when exploring, and record the exact files you read in included.source.
+If a tool fails, inspect its error and use Read on a known documentation file.
+Report an incomplete or unsafe extraction honestly; never assert leak_scan_pass
+merely to pass a gate.
 
 Write clean docs/assets and a JSON manifest at {manifest_path}.
+Put documents in {manifest_path.parent / "clean"} and assets in
+{manifest_path.parent / "assets"}. These must be separate directories, not their
+parent or the input repository. Exclude the manifest itself from both outputs.
 
 Manifest schema:
 {{

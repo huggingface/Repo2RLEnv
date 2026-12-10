@@ -246,7 +246,19 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
             timeout=120,
         ).checked("Archive candidate evidence")
         archive = run / (key + ".tar.gz")
-        worker.download(remote + "/evidence.tar.gz", archive)
+        if self.options.artifact_bucket:
+            from repo2rlenv.execution.bucket_transfer import download_via_bucket
+
+            transfer = download_via_bucket(
+                worker,
+                remote + "/evidence.tar.gz",
+                archive,
+                bucket=self.options.artifact_bucket,
+                python=runtime_python(wheel_hash),
+            )
+            save_record(run / (key + "-transfer.json"), transfer)
+        else:
+            worker.download(remote + "/evidence.tar.gz", archive)
         if local.exists():
             # Only a previous completed extraction can exist, never merge trees.
             if (local / "result.json").read_bytes() != result_path.read_bytes():
