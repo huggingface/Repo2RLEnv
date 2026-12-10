@@ -151,7 +151,11 @@ class MeteredMessages:
             "state": "reserved",
             "cost_basis": "provider_usage_at_configured_rates",
         }
+        receipt["request_file"] = f"payloads/{receipt['request_sha256']}.json"
         try:
+            # Private controller evidence, never a learner-visible asset. Only
+            # the JSON model body is retained; authentication headers stay out.
+            save_record(self.receipts / receipt["request_file"], payload)
             save_record(path, receipt)
         except BaseException:
             self.ledger.settle(

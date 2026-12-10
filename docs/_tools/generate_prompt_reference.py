@@ -120,6 +120,19 @@ def render(recipe: str, title: str) -> str:
         "campaign, outside learner-visible bundles. See the "
         "[prompt and evidence guide](../prompt_reference.md).\n\n"
     )
+    if recipe == "programgen":
+        result = (
+            f"# {title}: complete prompt reference\n\n"
+            "Read the [pipeline walkthrough](../programgen.md) first. These retained "
+            "templates and call sites show variable substitution, tool constraints, "
+            "repair feedback and output contracts. The author model is selected by "
+            "`pipeline.options.rates.model`; it must match the explicit rate card. "
+            "Roles do not select different models. New worker receipts bind the complete "
+            "JSON request body under `requests/payloads/` by SHA-256, without HTTP "
+            "authentication headers. Earlier campaign runtimes retain request hashes "
+            "and tool traces but not every complete request body. This private evidence "
+            "stays outside learner-visible bundles.\n\n"
+        )
     if recipe == "scaler":
         result = (
             f"# {title}: instruction construction\n\n"

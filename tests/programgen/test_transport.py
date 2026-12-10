@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from decimal import Decimal
 from unittest.mock import Mock
@@ -68,6 +69,30 @@ def test_settles_actual_usage_and_does_not_persist_credentials(meter):
     record = next(meter.receipts.glob("*.json")).read_text()
     assert "secret" not in record and "x-api-key" not in record
     assert json.loads(record)["response_id"] == "test-id"
+    receipt = json.loads(record)
+    body = (meter.receipts / receipt["request_file"]).read_text()
+    assert "secret" not in body and "x-api-key" not in body
+    payload = json.loads(body)
+    assert payload == {"model": "test-model", "max_tokens": 100}
+    assert (
+        hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        == (receipt["request_sha256"])
+    )
+
+
+def test_request_evidence_failure_prevents_dispatch_and_releases_allowance(meter, monkeypatch):
+    from repo2rlenv.pipelines.recipes.programgen import transport
+
+    def failed_write(path, data):
+        raise OSError("private evidence disk is full")
+
+    monkeypatch.setattr(transport, "save_record", failed_write)
+    sender = Mock()
+    with pytest.raises(OSError, match="evidence disk"):
+        request(meter, sender)
+    sender.assert_not_called()
+    assert meter.ledger.status()["reserved_usd"] == "0.000000"
+    assert meter.ledger.status()["accounted_usd"] == "0.000000"
 
 
 def test_cache_ttl_and_long_context_price_include_cached_tokens(rates):
