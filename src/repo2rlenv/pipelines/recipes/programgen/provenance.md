@@ -43,6 +43,15 @@ Repo2RLEnv adaptations:
 - Documentation-only rejection uses the bounded repair coordinator, retaining the
   validated executable and tests. Each repair writes separate docs and traces;
   failed build/test checks never become a documentation-only retry.
+- Forward specifications retain authored behavioral prose when they exceed the
+  document cap, with the existing `hard` pool label. The upstream 90/55-word
+  capability truncation is removed after a blind trial exposed missing semantics.
+- The portable reverse oracle explicitly starts its supervisor as root despite
+  the public image's `USER agent`; its reference worker still drops privileges.
+  Failed readiness retains container logs and state before cleanup.
+- Model receipts retain complete JSON request bodies in private, hash-bound
+  evidence without authentication headers. Older campaign wheels retained only
+  request digests and tool traces; that evidence is not retroactively recreated.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
 - Closed-book cleanup preserves license and notice documents, including Markdown

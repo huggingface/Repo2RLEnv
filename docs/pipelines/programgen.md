@@ -107,6 +107,10 @@ Generation does not edit a task simply because a particular solver fails it.
 Documentation repair runs only when all other construction checks pass. Previous
 docs and traces remain in the evidence; exhausting the repair allowance rejects
 the candidate rather than relaxing the requirements.
+Forward drafting receives a word allowance, but the final renderer preserves
+complete behavioral prose. A document exceeding the cap is tagged `hard` instead
+of cutting requirements mid-sentence. Earlier campaign exports that used the
+upstream compact renderer need separate review for missing semantics.
 
 ## Runtime requirements
 

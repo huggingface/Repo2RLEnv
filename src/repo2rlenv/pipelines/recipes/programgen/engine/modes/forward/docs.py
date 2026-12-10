@@ -26,7 +26,6 @@ from repo2rlenv.pipelines.recipes.programgen.engine.models import (
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.base import SpecArtifacts
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.document_rendering import (
     SUBMISSION_CONSTRAINTS,
-    _assemble_compact_document,
     _assemble_document,
     _capability_key,
     _directory_tree,
@@ -204,28 +203,11 @@ def _finalize_document_spec(
     pool = "standard"
     pool_reason = None
     if max_words > 0 and len(document.split()) > max_words:
-        document = _assemble_compact_document(
-            ref,
-            profile,
-            repo_path,
-            repo_env,
-            runtime_deps,
-            overview,
-            capabilities,
-            unit_tests,
-            repo_profile,
-            max_words=max_words,
-        )
-        document = _sanitize_document(document)
-        document, coverage, compact_appended = ensure_document_contract(document, repo_profile)
-        appended = appended or compact_appended
-        if len(document.split()) > max_words:
-            # A document whose deterministic contract cannot fit is a hard
-            # task, not a reason to destroy evidence or retry an agent forever.
-            # Keep the complete safe-compacted document and let downstream
-            # filters use the explicit pool tag.
-            pool = "hard"
-            pool_reason = "document-contract-exceeds-budget"
+        # A word cap is a routing hint, not permission to discard behavior.
+        # The upstream compact renderer cut each capability to 90/55 words,
+        # preserving signatures while silently dropping required semantics.
+        pool = "hard"
+        pool_reason = "document-contract-exceeds-budget"
     if appended and source.startswith("claude-code-sdk") and "api-appendix" not in source:
         source += "+api-appendix"
 

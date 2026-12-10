@@ -149,6 +149,12 @@ and repaired behavioral specification before recommending the collection for RL.
 Recheck reference, empty, tampering and blind-solver controls against the adapted
 bundle; the original certificate cannot certify changed files.
 
+The independent h11 trial also exposed a renderer defect: word-based compaction
+kept API signatures while cutting capability semantics to 90/55 words. The owned
+renderer now preserves the complete prose and uses the existing `hard` pool tag
+when it exceeds the document cap. This is an explicit reproduction difference;
+earlier bundles and their trial evidence remain unchanged.
+
 ## Anti-contamination
 
 Remove repository history, original implementation, packaged source distributions,
