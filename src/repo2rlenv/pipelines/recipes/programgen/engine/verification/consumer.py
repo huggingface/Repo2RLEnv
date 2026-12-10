@@ -446,6 +446,18 @@ def replay_consumer(
     return report
 
 
+def _build_reverse_images(task, prefix, metadata, run):
+    from repo2rlenv.pipelines.recipes.programgen.engine.artifacts.harbor import portable_image
+
+    for role, folder in (("agent", "environment"), ("verifier", "tests")):
+        command = ["docker", "build", "-t", prefix + "-" + role]
+        if metadata.get("programgen_inline_toolchain") is True:
+            # The shipped Compose sidecars refer to this content-derived tag.
+            # Build it alongside the private replay tag before --no-build replay.
+            command.extend(["-t", portable_image(task / folder)])
+        run(role + "-build", [*command, str(task / folder)])
+
+
 def _replay_reverse(
     task, evidence, prefix, label, report, run, container, override, target_sources=None
 ):
@@ -489,8 +501,7 @@ def _replay_reverse(
         else task / "environment/oracle/programgen_reference_oracle.py"
     )
     report["oracle_sha256"] = sha256_file(oracle_script)
-    run("agent-build", ["docker", "build", "-t", prefix + "-agent", str(task / "environment")])
-    run("verifier-build", ["docker", "build", "-t", prefix + "-verifier", str(task / "tests")])
+    _build_reverse_images(task, prefix, metadata, run)
     bases = [
         shlex.split(line)[1]
         for line in (task / "environment/Dockerfile").read_text().splitlines()

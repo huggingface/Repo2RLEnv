@@ -280,3 +280,29 @@ def test_inline_toolchain_removes_generation_worker_image_dependency(task):
         )
     (task / "environment/Dockerfile").write_text("FROM ubuntu:22.04\n")
     assert validate_runtime(task, config, "reverse")
+
+
+@pytest.mark.parametrize("portable", [False, True])
+def test_reverse_replay_builds_the_images_referenced_by_shipped_sidecars(task, portable):
+    from repo2rlenv.pipelines.recipes.programgen.engine.verification.consumer import (
+        _build_reverse_images,
+    )
+    from repo2rlenv.pipelines.recipes.programgen.export import annotate_task
+
+    if portable:
+        annotate_task(task, org="tests")
+    config = tomllib.loads((task / "task.toml").read_text())
+    commands = []
+    _build_reverse_images(
+        task, "trial", config["metadata"], lambda name, args: commands.append(args)
+    )
+    for command, folder, role in zip(commands, ("environment", "tests"), ("agent", "verifier")):
+        tags = [command[i + 1] for i, value in enumerate(command) if value == "-t"]
+        assert "trial-" + role in tags
+        assert command[-1] == str(task / folder)
+        if portable:
+            compose = yaml.safe_load((task / folder / "docker-compose.yaml").read_text())
+            for sidecar in ("pg-init", "pg-oracle"):
+                assert compose["services"][sidecar]["image"] in tags
+        else:
+            assert tags == ["trial-" + role]

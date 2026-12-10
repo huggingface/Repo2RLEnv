@@ -210,6 +210,7 @@ def generate_tests_prompt(
     manifest_path: Path,
     *,
     min_tests: int = 50,
+    min_coverage_categories: int = 4,
     iteration: int = 1,
     gold_executable: Path | None = None,
     artifact_root: str | None = None,
@@ -220,6 +221,18 @@ def generate_tests_prompt(
     artifact_root = artifact_root or "production"
     artifact_workspace = manifest_path.parent
     raw_test_target = max(min_tests + 20, int(min_tests * 1.4))
+    coverage_contract = (
+        "Configured acceptance requirement (takes precedence over generic examples below):\n"
+        f"At least {min_coverage_categories} distinct behavior categories must retain active "
+        "tests after gold validation and dummy pruning. List those categories in the "
+        "manifest coverage_categories. Give each branch in tests.json an explicit "
+        "category or coverage_category matching its manifest label, and use separate "
+        "branches for distinct behaviors. A category with no surviving tests does not "
+        "count. Cover real behavior supported by the pinned executable; do not pad the "
+        "count with aliases, renamed duplicates, or arbitrary splits of one behavior. "
+        "If the behavior surface cannot support this requirement, explain that in "
+        "known_limitations.\n\n"
+    )
     gold_probe_hint = _format_gold_probe_summary(gold_probe_summary)
     gold_hint = (
         f"\nGold executable for probing is already built at: {gold_executable}\n"
@@ -243,7 +256,7 @@ def generate_tests_prompt(
     use_compact_retry_prompt = _feedback_is_prompt_too_long(previous_attempt_feedback)
     previous_attempt_feedback = _format_previous_attempt_feedback(previous_attempt_feedback)
     if use_compact_retry_prompt:
-        return _compact_tests_prompt(
+        return coverage_contract + _compact_tests_prompt(
             ref=ref,
             repo_path=repo_path,
             manifest_path=manifest_path,
@@ -257,7 +270,7 @@ def generate_tests_prompt(
             gold_probe_summary=gold_probe_hint,
         )
     if prompt_template:
-        return _render_tests_prompt_template(
+        return coverage_contract + _render_tests_prompt_template(
             prompt_template,
             ref=ref,
             repo_path=repo_path,
@@ -271,7 +284,9 @@ def generate_tests_prompt(
             previous_attempt_feedback=previous_attempt_feedback,
             gold_probe_summary=gold_probe_hint,
         )
-    return f"""You generate high-quality behavioral tests for ProgramGen. Repository screening
+    return (
+        coverage_contract
+        + f"""You generate high-quality behavioral tests for ProgramGen. Repository screening
 has already finished; this stage creates or strengthens tests for an already-built
 ProgramBench task.
 
@@ -506,6 +521,7 @@ Every test must invoke only the candidate executable via CANDIDATE_EXECUTABLE
 or the workspace-root ./executable. Do not use eval/executable. Do not bundle
 an executable in branch archives. Do not assert source-level internals.
 """
+    )
 
 
 def clean_docs_prompt(ref: RepoRef, repo_path: Path, manifest_path: Path) -> str:

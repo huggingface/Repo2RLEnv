@@ -275,6 +275,7 @@ def run_test_stage(
                             repo_path,
                             attempt_manifest_path,
                             min_tests=_required_agent_tests(config),
+                            min_coverage_categories=config.tests.min_coverage_categories,
                             iteration=attempt + 1,
                             gold_executable=build.executable,
                             artifact_root=config.tests.artifact_root,
