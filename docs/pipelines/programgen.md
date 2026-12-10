@@ -99,6 +99,7 @@ worker automatically.
 | Blind rollout | Only the task's public files | A solver implementation | Frozen verifier; no LLM reward |
 
 The canonical prompts live with the owned implementation:
+[complete prompt reference and assembly](prompts/programgen.md),
 [forward specification and critic](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/modes/forward/docs.py),
 [setup repair](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/modes/forward/env_agent.py),
 and [reverse test authoring](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/resources/prompts/programbench-agent-first-v1.txt).

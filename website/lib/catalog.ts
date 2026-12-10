@@ -154,6 +154,18 @@ export const pipelines: Pipeline[] = [
   },
   // ---- implementation and reconstruction ----
   {
+    id: 'programgen',
+    page: 'programgen',
+    group: 'implementation',
+    kind: 'recipe',
+    family: 'repo_reconstruct',
+    method: 'ProgramGen',
+    shape: 'Rebuild a library from its specification or a native program from observable behavior',
+    reward: 'Fraction of hidden tests passed; quality acceptance pending',
+    runs: 'remote',
+    status: 'experimental',
+  },
+  {
     id: 'code_instruct',
     page: 'code_instruct',
     group: 'implementation',
