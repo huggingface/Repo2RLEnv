@@ -65,6 +65,13 @@ By default, `push` probes every registry you're logged in to in `~/.docker/confi
 
 A release publishes exactly the tasks you list, after checking that each one still has the bundle hash you expect. It works on research-recipe and Tasksmith bundles, which record a `bundle_hash` and a `recipe` in `[metadata.repo2env]`. Native output records only a `content_hash`, so `release stage` refuses it; publish native tasks with `push`. The full guide, including evidence documents and label normalization, is [Releasing Harbor task collections](../pipelines/dataset_release.md).
 
+The plan can include `license_notices`, a mapping of filenames to complete license
+or attribution text. Staging places these in `licenses/` and in `tasks.tar.gz`, so
+archive-only downloads retain them. Binary fixtures get explicit Hub storage
+rules, including files with unusual extensions; publication commits those rules
+before uploading artifacts. The generated card checks which tasks supply an
+oracle entry point before suggesting a collection-wide oracle run.
+
 <Steps>
 <Step>
 

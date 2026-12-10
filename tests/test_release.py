@@ -73,6 +73,28 @@ def test_release_from_current_task_directory_has_valid_manifest_paths(
     verify_release(stage)
 
 
+def test_license_notices_ship_with_archive_and_are_integrity_checked(selection, tmp_path):
+    selection.license_notices = {"UPSTREAM_LICENSE": "Example license text\n"}
+    stage = tmp_path / "stage"
+    stage_release(selection, stage)
+    with tarfile.open(stage / "tasks.tar.gz") as archive:
+        assert archive.extractfile("licenses/UPSTREAM_LICENSE").read() == b"Example license text\n"
+    assert "licenses/UPSTREAM_LICENSE" in (stage / "LICENSES.md").read_text()
+    verify_release(stage)
+    (stage / "licenses/UPSTREAM_LICENSE").write_text("changed")
+    with pytest.raises(ValueError, match="Staged release changed"):
+        verify_release(stage)
+
+
+@pytest.mark.parametrize(
+    "notices",
+    [{"../LICENSE": "text"}, {"LICENSE": " "}, {"License": "one", "LICENSE": "two"}],
+)
+def test_license_notice_paths_cannot_escape_or_collide(selection, notices):
+    with pytest.raises(ValueError, match="License notices"):
+        ReleasePlan.model_validate({**selection.model_dump(), "license_notices": notices})
+
+
 def test_release_cannot_stage_inside_a_selected_task(selection, monkeypatch):
     source = selection.tasks[0].path
     original = inspect_bundle(source)
@@ -245,6 +267,33 @@ def test_dataset_card_links_to_complete_harbor_bundles(selection, tmp_path):
         assert f"https://huggingface.co/datasets/org/example/blob/main/tasks/example/{name}" in card
 
 
+@pytest.mark.parametrize("reverse_first", [False, True])
+def test_mixed_release_card_does_not_promise_a_collection_oracle(
+    selection, tmp_path, reverse_first
+):
+    from repo2rlenv.campaigns.release import ReleaseTask, _card
+
+    reverse = tmp_path / "reverse"
+    (reverse / "solution").mkdir(parents=True)
+    (reverse / "solution/compile.sh").write_text("# Placeholder, not an oracle solution.\n")
+    selection.tasks.append(ReleaseTask(path=reverse, bundle_hash="not-used-by-card"))
+    if reverse_first:
+        selection.tasks.reverse()
+    manifest = {
+        "task_count": 2,
+        "tasks": [{"path": f"tasks/{task.path.name}"} for task in selection.tasks],
+        "quality_counts": {"unverified": 2},
+    }
+    card = _card(selection, manifest)
+    assert "harbor run --path ./dataset/tasks --agent oracle" not in card
+    assert "no ordinary Harbor oracle solution" in card
+    assert "reverse/solution/solve.sh" not in card
+    if reverse_first:
+        assert "harbor run --path ./dataset/tasks/reverse --agent nop" in card
+    else:
+        assert "harbor run --path ./dataset/tasks/example --agent oracle" in card
+
+
 def test_incomplete_task_cannot_be_advertised_in_registry_or_collection(selection, tmp_path):
     stage = tmp_path / "stage"
     stage_release(selection, stage)
@@ -258,7 +307,9 @@ def test_incomplete_task_cannot_be_advertised_in_registry_or_collection(selectio
         publish_release(
             stage, api=api, receipt=tmp_path / "receipt.json", collection_slug="org/collection"
         )
-    api.upload_file.assert_not_called()
+    assert [call.kwargs["path_in_repo"] for call in api.upload_file.call_args_list] == [
+        ".gitattributes"
+    ]
     api.add_collection_item.assert_not_called()
 
 
@@ -326,8 +377,21 @@ def test_new_large_release_uses_bounded_commits_and_publishes_card_last(selectio
     api.upload_folder.assert_not_called()
     batches = api.create_commit.call_args_list
     assert all(len(c.kwargs["operations"]) <= 5 for c in batches)
+    assert [op.path_in_repo for op in batches[0].kwargs["operations"]] == [".gitattributes"]
     last_paths = [op.path_in_repo for op in batches[-1].kwargs["operations"]]
     assert last_paths[-2:] == ["README.md", "release-files.json"]
+
+
+def test_binary_storage_rules_cover_unusual_extensions_and_escape_patterns(tmp_path):
+    from repo2rlenv.campaigns.release import _binary_storage_attributes
+
+    (tmp_path / "real.torrent").write_bytes(b"readable-prefix\0binary-fixture")
+    (tmp_path / "fixture [1].http").write_bytes(b"\xff")
+    (tmp_path / "README.md").write_text("ordinary text\n")
+    rules = _binary_storage_attributes(tmp_path)
+    assert "real.torrent filter=lfs diff=lfs merge=lfs -text" in rules
+    assert "fixture?[[]1[]].http filter=lfs" in rules
+    assert "README.md" not in rules
 
 
 def test_portable_evidence_is_separate_from_unchanged_task(selection, tmp_path):
