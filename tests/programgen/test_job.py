@@ -85,10 +85,14 @@ def test_worker_entrypoint_cannot_dispatch_from_the_controller(monkeypatch):
 
 @pytest.mark.parametrize("prompt_cache", [False, True])
 @pytest.mark.parametrize("stream", [False, True])
-def test_adaptive_effort_uses_current_messages_contract(tmp_path, monkeypatch, prompt_cache, stream):
+def test_adaptive_effort_uses_current_messages_contract(
+    tmp_path, monkeypatch, prompt_cache, stream
+):
     from repo2rlenv.pipelines.recipes.programgen.engine.agent import direct
 
-    job = candidate(effort="low", output_token_ceiling=65536, prompt_cache=prompt_cache, stream=stream)
+    job = candidate(
+        effort="low", output_token_ceiling=65536, prompt_cache=prompt_cache, stream=stream
+    )
     config = effective_config(job, tmp_path).agent
     calls = []
 

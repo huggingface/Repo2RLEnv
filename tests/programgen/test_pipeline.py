@@ -7,10 +7,13 @@ import tarfile
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from repo2rlenv.campaigns.budget import BudgetLedger
+from repo2rlenv.execution.base import CommandResult, RemoteCommandError
 from repo2rlenv.execution.lifecycle import save_record
 from repo2rlenv.pipelines.recipes.programgen import pipeline as module
 from repo2rlenv.pipelines.recipes.programgen.engine.verification.artifacts import (
@@ -21,6 +24,51 @@ from repo2rlenv.pipelines.recipes.programgen.engine.verification.artifacts impor
 from repo2rlenv.pipelines.recipes.programgen.export import annotate_task, certified_export
 from repo2rlenv.spec.input import GenerationInput
 from repo2rlenv.spec.programgen_options import ProgramGenOptions
+
+
+def test_author_image_cache_avoids_another_registry_request(tmp_path):
+    image = "sha256:" + "a" * 64
+    worker = Mock()
+    worker.exec.return_value = CommandResult(0, image + "\n")
+    pipeline = SimpleNamespace(options=SimpleNamespace(tool_backend="docker"))
+    assert (
+        module.ProgramGenPipeline._prepare_tools(
+            pipeline, worker, tmp_path, reverse=False, python="/test/python"
+        )
+        == image
+    )
+    assert worker.exec.call_count == 1
+    assert json.loads((tmp_path / "author-image.json").read_text()) == {
+        "image": image,
+        "cached": True,
+    }
+
+
+def test_author_image_pull_failure_retains_diagnostics(tmp_path):
+    worker = Mock()
+    worker.exec.side_effect = [
+        CommandResult(1, "", "No such image"),
+        CommandResult(1, "", "Synthetic registry failure"),
+    ]
+    pipeline = SimpleNamespace(options=SimpleNamespace(tool_backend="docker"))
+    with pytest.raises(RemoteCommandError, match=r"author-image-pull\.json"):
+        module.ProgramGenPipeline._prepare_tools(
+            pipeline, worker, tmp_path, reverse=False, python="/test/python"
+        )
+    assert json.loads((tmp_path / "author-image-pull.json").read_text())["stderr"] == (
+        "Synthetic registry failure"
+    )
+    assert not (tmp_path / "author-image.json").exists()
+
+
+def test_author_image_inspection_requires_an_immutable_id(tmp_path):
+    worker = Mock()
+    worker.exec.return_value = CommandResult(0, "")
+    pipeline = SimpleNamespace(options=SimpleNamespace(tool_backend="docker"))
+    with pytest.raises(ValueError, match="immutable image ID"):
+        module.ProgramGenPipeline._prepare_tools(
+            pipeline, worker, tmp_path, reverse=False, python="/test/python"
+        )
 
 
 def task_fixture(path: Path) -> None:

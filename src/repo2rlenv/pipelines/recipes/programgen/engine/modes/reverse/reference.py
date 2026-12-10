@@ -880,7 +880,7 @@ def _manifest_build_dockerfile(manifest: dict[str, Any]) -> str:
     return f"""FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y {package_line} \\
+RUN apt-get update && apt-get install -y --no-install-recommends {package_line} \\
     && rm -rf /var/lib/apt/lists/*
 {go_setup}{rust_setup}WORKDIR /src
 COPY src/ /src/
@@ -1297,7 +1297,7 @@ def build_dockerfile_for(profile: ProjectProfile, repo_path: Path | None = None)
     common = """FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y \\
+RUN apt-get update && apt-get install -y --no-install-recommends \\
     bash ca-certificates curl git build-essential pkg-config cmake meson ninja-build python3 python3-pip python3-venv nodejs npm \\
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src

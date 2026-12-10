@@ -31,6 +31,9 @@ Repo2RLEnv adaptations:
 - Reverse Harbor exports inline the retained toolchain Dockerfile and build their
   sidecars through Compose. This removes the generating worker's local image as
   an external dependency. The final consumer checks rebuild these artifacts.
+- Reverse reference builds install explicit APT dependencies without recommended
+  packages, avoiding unrelated desktop dependencies. Workers reuse the author
+  image by immutable local image ID; failed pulls retain diagnostic output.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
 - Closed-book cleanup preserves license and notice documents, including Markdown

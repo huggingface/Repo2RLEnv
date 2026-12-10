@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from collections import Counter
@@ -277,12 +278,26 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
     def _prepare_tools(self, worker, run: Path, *, reverse: bool, python: str) -> str | None:
         image = None
         if self.options.tool_backend == "docker":
-            worker.exec(["docker", "pull", "--quiet", "ubuntu:24.04"], timeout=180).checked(
-                "Author tool image"
-            )
-            image = worker.exec(
-                ["docker", "image", "inspect", "ubuntu:24.04", "--format", "{{.Id}}"], timeout=30
-            ).stdout.strip()
+            inspect = ["docker", "image", "inspect", "ubuntu:24.04", "--format", "{{.Id}}"]
+            result = worker.exec(inspect, timeout=30)
+            cached = result.returncode == 0
+            if not cached:
+                pull = worker.exec(["docker", "pull", "ubuntu:24.04"], timeout=180)
+                save_record(
+                    run / "author-image-pull.json",
+                    {
+                        "returncode": pull.returncode,
+                        "stdout": pull.stdout,
+                        "stderr": pull.stderr,
+                    },
+                )
+                pull.checked("Author tool image; see author-image-pull.json")
+                result = worker.exec(inspect, timeout=30)
+            result.checked("Inspect author tool image")
+            image = result.stdout.strip()
+            if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+                raise ValueError("Author tool image inspection returned no immutable image ID")
+            save_record(run / "author-image.json", {"image": image, "cached": cached})
         if reverse:
             dependencies = worker.exec(
                 ["uv", "pip", "install", "--python", python, "pytest==9.1.1"],

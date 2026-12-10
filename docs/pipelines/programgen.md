@@ -6,8 +6,10 @@ description: "Reconstruct a library from its specification or a native program f
 **Experimental.** The owned generator is available through the shared CLI.
 Forward pilots have passed construction certification. A separate native Harbor
 replay confirmed reference reward 1 and empty-solution reward 0 on the Blinker
-export. Reverse certification, blind solver evaluation and the 100-task
-reproduction remain in progress; independent quality acceptance is still pending.
+export. A blind solver passed 24/25 tests, but review found an omitted pickling
+requirement in the instruction. That export needs specification repair before
+quality acceptance. Reverse certification and the 100-task reproduction remain
+in progress.
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
 
@@ -58,6 +60,11 @@ account and kernel still need to pass the same capability checks.
 thresholds retain the upstream production presets. Candidates run sequentially
 within one worker; independent manifest shards can run on separate workers and
 share the same atomic campaign ledger. Each shard needs a unique `run_id`.
+Keep several candidates on each worker to reuse the installed runtime and author
+image. The controller records the immutable image ID and writes failed pull output
+to `author-image-pull.json`. A setup failure stops that run before model dispatch;
+campaign schedulers should stop after repeated infrastructure failures rather than
+consume the remaining candidate list.
 
 To reconnect after a lost response, set `execution.resume: true` and rerun the
 same configuration. The controller observes the original job; it refuses changes
