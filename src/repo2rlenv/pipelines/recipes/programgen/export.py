@@ -21,7 +21,11 @@ def annotate_task(task: Path, *, org: str, source_license: str = "NOASSERTION") 
     if metadata["programgen_mode"] == "reverse":
         _portable_reverse(task, configuration)
     evaluation = generated_evaluation(provenance="unattended")
-    if metadata["programgen_mode"] == "forward":
+    if metadata["programgen_mode"] == "forward" and metadata.get("language") == "python":
+        from repo2rlenv.pipelines.recipes.programgen.forward_private import install
+
+        install(task, configuration)
+    elif metadata["programgen_mode"] == "forward":
         evaluation = EvaluationLabel(
             status="needs_repair",
             stage="generation",

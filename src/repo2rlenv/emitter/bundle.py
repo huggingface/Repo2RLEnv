@@ -287,7 +287,8 @@ def _inspect_bundle(path: Path) -> tuple[dict[str, Any], bool]:
             or (repo2env.get("recipe") == "programgen" and repo2env.get("recipe_version") == "1")
         )
         and programgen_metadata.get("programgen_mode") in {"forward", "reverse"}
-        and programgen_metadata.get("harbor_runtime_contract") == "programgen.harbor-runtime.v2"
+        and programgen_metadata.get("harbor_runtime_contract")
+        in {"programgen.harbor-runtime.v2", "repo2rlenv.programgen.forward-private.v1"}
         and _TRACKED_FIELD not in repo2env
     ):
         return _inspect_programgen(path, entries, configuration), True

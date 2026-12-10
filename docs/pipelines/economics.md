@@ -7,12 +7,7 @@ Evidence audited **2026-09-30**. Recipe/Tasksmith samples were measured Septembe
 
 Read the [stage costs, models, tokens and compute](experiment_accounting.md) for each recipe, or the [published inventory](releases.md) for dataset versions and quality labels.
 
-The separate [ProgramGen reproduction](programgen_results.md), measured December
-10, 2026, produced 101 local construction exports for **$46.34 accounted**, with
-**$100 held separately**. That is about **$0.459 per construction export**,
-including failures and sampled reviews; none are independently accepted. Its
-cloud component is a conservative resource-time estimate. These amounts are
-outside the historical September subtotal below.
+The separate [ProgramGen reproduction](programgen_results.md), measured December 10, 2026, reports construction exports, sampled quality findings and campaign costs. Those amounts are outside the historical September subtotal below.
 
 ```mermaid
 flowchart TD

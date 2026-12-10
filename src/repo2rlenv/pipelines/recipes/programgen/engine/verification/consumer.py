@@ -286,15 +286,14 @@ def replay_consumer(
             RUNTIME_CONTRACT,
             forward_compose,
         )
+        from repo2rlenv.pipelines.recipes.programgen.forward_private import (
+            RUNTIME_CONTRACT as PRIVATE_FORWARD,
+        )
 
         caps = []
-        if (
-            view.mode == "forward"
-            and tomllib.loads((view.task / "task.toml").read_text())
-            .get("metadata", {})
-            .get("harbor_runtime_contract")
-            == RUNTIME_CONTRACT
-        ):
+        if view.mode == "forward" and tomllib.loads((view.task / "task.toml").read_text()).get(
+            "metadata", {}
+        ).get("harbor_runtime_contract") in {RUNTIME_CONTRACT, PRIVATE_FORWARD}:
             caps = [
                 argument
                 for cap in forward_compose()["services"]["main"]["cap_drop"]
@@ -963,6 +962,17 @@ raise SystemExit(0 if passed else 1)
 
 
 def _replay_forward(task, evidence, prefix, report, run, container, target_sources=None):
+    from repo2rlenv.pipelines.recipes.programgen.forward_private import (
+        COLLECT,
+    )
+    from repo2rlenv.pipelines.recipes.programgen.forward_private import (
+        RUNTIME_CONTRACT as PRIVATE_FORWARD,
+    )
+
+    private = (
+        tomllib.loads((task / "task.toml").read_text())["metadata"].get("harbor_runtime_contract")
+        == PRIVATE_FORWARD
+    )
     catalog = read_object(task / "tests/tests.json")
     expected = int(catalog.get("expected_test_count") or catalog.get("measured_test_count") or 0)
     if expected <= 0:
@@ -1008,22 +1018,63 @@ def _replay_forward(task, evidence, prefix, report, run, container, target_sourc
         )
         # Preserve the image's declared toolchain PATH. A login shell may reset
         # it via /etc/profile (for example removing /usr/local/go/bin).
-        run(
-            phase,
-            container(
+        if private:
+            artifacts = evidence / (phase + "-artifacts")
+            artifacts.mkdir()
+            agent_command = (
+                ("true" if phase == "dummy" else "bash /solution/solve.sh")
+                + " && "
+                + COLLECT["command"]
+            )
+            run(
+                phase + "-collect",
+                container(
+                    phase + "-collect",
+                    prefix,
+                    ["bash", "-c", agent_command],
+                    [
+                        "-v",
+                        f"{task / 'solution'}:/solution:ro",
+                        "-v",
+                        f"{artifacts}:/logs/artifacts",
+                    ],
+                ),
+            )
+            # Exactly as Harbor: only the archive crosses into a fresh verifier,
+            # and trusted tests are copied in before the private supervisor runs.
+            run(
                 phase,
-                prefix,
-                ["bash", "-c", command],
-                [
-                    "-v",
-                    f"{task / 'solution'}:/solution:ro",
-                    "-v",
-                    f"{task / 'tests'}:/tests:ro",
-                    "-v",
-                    f"{logs}:/logs/verifier",
-                ],
-            ),
-        )
+                container(
+                    phase,
+                    prefix,
+                    ["bash", "-c", "cp -a /trusted-tests /tests && bash /tests/test.sh"],
+                    [
+                        "-v",
+                        f"{task / 'tests'}:/trusted-tests:ro",
+                        "-v",
+                        f"{artifacts}:/logs/artifacts:ro",
+                        "-v",
+                        f"{logs}:/logs/verifier",
+                    ],
+                ),
+            )
+        else:
+            run(
+                phase,
+                container(
+                    phase,
+                    prefix,
+                    ["bash", "-c", command],
+                    [
+                        "-v",
+                        f"{task / 'solution'}:/solution:ro",
+                        "-v",
+                        f"{task / 'tests'}:/tests:ro",
+                        "-v",
+                        f"{logs}:/logs/verifier",
+                    ],
+                ),
+            )
         metrics, reward = (
             read_object(logs / "metrics.json"),
             float((logs / "reward.txt").read_text()),

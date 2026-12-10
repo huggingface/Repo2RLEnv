@@ -145,7 +145,10 @@ def validate_runtime(task: Path, config: dict, mode: str) -> list[str]:
     errors = []
     environment, verifier = config.get("environment", {}), config.get("verifier", {})
     contract = config.get("metadata", {}).get("harbor_runtime_contract")
-    if contract == RUNTIME_CONTRACT:
+    from repo2rlenv.pipelines.recipes.programgen import forward_private
+
+    private_forward = mode == "forward" and contract == forward_private.RUNTIME_CONTRACT
+    if contract == RUNTIME_CONTRACT or private_forward:
         if environment.get("network_mode") != "public":
             errors.append("trusted Harbor setup requires environment.network_mode=public")
         for phase in ("agent", "verifier"):
@@ -157,12 +160,14 @@ def validate_runtime(task: Path, config: dict, mode: str) -> list[str]:
     if "reference_oracle" in environment:
         errors.append("environment.reference_oracle requires a custom Harbor fork")
     if mode == "forward":
-        if (
+        if private_forward:
+            errors.extend(forward_private.validate(task, config))
+        elif (
             verifier.get("environment_mode") not in (None, "shared")
             or verifier.get("environment") is not None
         ):
             errors.append("forward requires standard Harbor shared verification")
-        if contract == RUNTIME_CONTRACT:
+        if contract == RUNTIME_CONTRACT or private_forward:
             try:
                 actual = yaml.safe_load((task / "environment/docker-compose.yaml").read_text())
                 if actual != forward_compose():
