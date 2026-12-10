@@ -15,6 +15,19 @@ from repo2rlenv.execution.base import RemoteWorker
 MAX_BYTES = 512 * 1024 * 1024
 
 
+def private_bucket_api(bucket: str):
+    """Check relay credentials and visibility before dispatching paid generation."""
+    from huggingface_hub import HfApi, get_token
+
+    token = get_token()
+    if not token:
+        raise ValueError("A Hub token is required for artifact_bucket")
+    api = HfApi(token=token)
+    if api.bucket_info(bucket).private is not True:
+        raise ValueError("Generation evidence requires a private artifact bucket")
+    return api, token
+
+
 def _identity(path: Path) -> tuple[int, str]:
     if path.is_symlink() or not path.is_file():
         raise ValueError("Bucket transfer requires a regular artifact file")
@@ -45,14 +58,7 @@ def download_via_bucket(
     worker: RemoteWorker, source: str, destination: Path, *, bucket: str, python: str
 ) -> dict:
     """Transfer via an explicitly selected private bucket; never create one implicitly."""
-    from huggingface_hub import HfApi, get_token
-
-    token = get_token()
-    if not token:
-        raise ValueError("A Hub token is required for artifact_bucket")
-    api = HfApi(token=token)
-    if api.bucket_info(bucket).private is not True:
-        raise ValueError("Generation evidence requires a private artifact bucket")
+    api, token = private_bucket_api(bucket)
     result = worker.exec(
         [python, "-m", __name__, bucket, source],
         env={"HF_TOKEN": token, "HF_HUB_DISABLE_PROGRESS_BARS": "1"},

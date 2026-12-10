@@ -172,6 +172,10 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
             api_key = os.environ.get("ANTHROPIC_API_KEY")
             if not api_key:
                 raise ValueError("Set ANTHROPIC_API_KEY in the controller environment")
+            if self.options.artifact_bucket:
+                from repo2rlenv.execution.bucket_transfer import private_bucket_api
+
+                private_bucket_api(self.options.artifact_bucket)
             self.event("runtime", "started", f"Prepare {candidate.mode}: {candidate.repo}")
             prepare_docker(worker)
             install_runtime(worker, execution.runtime_wheel, run / "runtime")
