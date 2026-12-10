@@ -82,7 +82,7 @@ Sequential. `0001-<name>.md`, `0002-<name>.md`, …. Never reuse a number. If an
 | 0033 | Evidence-based quality review | implemented; experimental, opt-in | [0033-evidence-based-quality-review.md](0033-evidence-based-quality-review.md) | Bounded pilot; see RFC measurements |
 | 0034 | `trajectory_to_env` | experimental implementation | [0034-trajectory-to-env.md](0034-trajectory-to-env.md) | Local smoke run; dataset unpublished |
 | 0035 | `pr_runtime` per-candidate environments | draft | [0035-pr-runtime-per-candidate-environments.md](0035-pr-runtime-per-candidate-environments.md) | n/a |
-| 0036 | ProgramGen repository reconstruction | draft; owned forward/reverse implementation | [0036-programgen-reconstruction.md](0036-programgen-reconstruction.md) | [101 construction exports; quality blockers documented](../pipelines/programgen_results.md) |
+| 0036 | ProgramGen repository reconstruction | implemented; experimental forward/reverse recipe | [0036-programgen-reconstruction.md](0036-programgen-reconstruction.md) | [101 construction exports; quality blockers documented](../pipelines/programgen_results.md) |
 
 <!-- Update this table whenever a new RFC lands or an RFC's status changes. -->
 

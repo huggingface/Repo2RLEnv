@@ -20,7 +20,7 @@ Authors used `claude-haiku-5-5` for forward generation and `claude-sonnet-5-5` f
 | Construction | Full per-export certificate, original-reference execution, negative controls, and exact downloaded payload hashes. This is not independent acceptance. |
 | Forward baseline | The unchanged Blinker bundle returned native Harbor oracle reward 1 and nop reward 0. |
 | Blind forward solving | Four unchanged bundles were attempted independently; see the table below. |
-| Reward integrity | One native Harbor attack on Blinker replaced the grading interpreter and obtained reward 1 without implementing the library. The same shared-runtime design remains in all forward exports. |
+| Reward integrity | One native Harbor attack on Blinker replaced the grading interpreter and obtained reward 1 without implementing the library. The same shared-runtime design remains in these 100 original forward exports; see the later runtime controls below. |
 | Reverse reference | The latest jq revision retained 421 active tests across eight categories and passed the full construction gate. The prior 399-test revision is separate evidence. |
 | Independent acceptance | **0 tasks.** Forward tasks are `needs_repair`; reverse has native baseline and blind-rollout evidence but needs broader independent review. |
 
@@ -69,4 +69,30 @@ Other failures included missing dependencies or unsuitable reference builds, ins
 - Retain complete private request bodies for new runtimes, with hashes and no authentication headers. Earlier evidence has request hashes and traces, not reconstructed payloads.
 - Preserve original certificates when applying shared review labels, including the early unlabeled pilot.
 
-The main remaining production requirement is a fresh private verifier for forward tasks, followed by reference, empty, tamper and blind controls. Construction results must not be promoted to trusted RL data before that work passes.
+## Private verifier follow-up
+
+New Python forward tasks use a separate Harbor verifier. Only a bounded source
+archive crosses from the learner; the verifier keeps its own interpreter and
+trusted grading code. Package installation and tests run as an unprivileged user.
+The implementation preserves the original tests, command and graded denominator.
+
+A separately adapted copy of the original Blinker task passed native Harbor on
+Daytona, without trial exceptions:
+
+| Control | Reward |
+|---|---:|
+| Original reference solution | 1 |
+| Empty submission | 0 |
+| Replace the learner's grading interpreter, without implementing the library | 0 |
+
+The adaptation kept the original instruction and tests. Its payload has a new
+identity and does not reuse the original construction certificate. The original
+101 exports remain unchanged. Earlier failed adaptation attempts are retained:
+one found a worker-local verifier image tag, and another exposed a login-shell
+PATH reset that bypassed the editable-install environment. Both were fixed and
+the full control set rerun.
+
+These controls close the demonstrated learner-runtime attack. They do not prove
+resistance to code that forges pytest results inside the test process, or resolve
+instruction omissions found in the blind pilots. Existing tasks still need
+migration, fresh certification and independent review before trusted RL use.

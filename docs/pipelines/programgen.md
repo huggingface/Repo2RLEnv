@@ -7,10 +7,11 @@ description: "Reconstruct a library from its specification or a native program f
 The local reproduction produced **101 construction-certified Harbor tasks**:
 100 forward libraries and one reverse native program. Five independent blind
 rollouts provide sampled evidence; **none of the collection is quality-accepted**.
-The retained upstream forward verifier shares the learner's mutable runtime. A
-native Harbor attack earned reward 1 by replacing the grading interpreter without
-implementing the library. Forward tasks need a fresh private verifier before
-trusted RL use. Read the [results, findings and costs](programgen_results.md).
+The original forward exports retain the upstream shared runtime; a native Harbor
+attack earned reward 1 by replacing its grading interpreter. New Python forward
+exports use a fresh private verifier, described below. The original collection
+keeps its `needs_repair` labels until adapted revisions pass their own review.
+Read the [results, findings and costs](programgen_results.md).
 
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
@@ -65,8 +66,12 @@ prices before running. `--provider modal` selects the other worker backend, whos
 account and kernel still need to pass the same capability checks.
 
 `target` bounds exported tasks, `max_candidates` bounds attempts and
-`model_budget_usd` caps model spend per candidate. Repair counts and quality
-thresholds retain the upstream production presets. Candidates run sequentially
+`model_budget_usd` caps model spend per candidate. Request reservations conservatively cover the model's
+whole context window, so two simultaneous capability writers can require more
+headroom than their eventual usage. For small pilot allowances, set
+`capability_workers: 1`; this serializes documentation sections without changing
+quality gates. Repair counts and quality thresholds retain the upstream
+production presets. Candidates run sequentially
 within one worker; independent manifest shards can run on separate workers and
 share the same atomic campaign ledger. Each shard needs a unique `run_id`.
 Keep several candidates on each worker to reuse the installed runtime and author
@@ -174,9 +179,10 @@ Cloud charges are tracked separately. Where invoices are unavailable, campaign
 reports identify conservative resource-time estimates, with an additional billing
 reserve; they must not present those estimates as provider-confirmed charges.
 
-Exports carry the uniform `[metadata.repo2env.evaluation]` label. Reverse exports
-start as `unverified`; new forward exports are explicitly `needs_repair` because
-of the shared-runtime verifier finding. Earlier certified bundles remain unchanged;
+Exports carry the uniform `[metadata.repo2env.evaluation]` label. Reverse and new
+Python forward exports start as `unverified`. Non-Python forward exports retain
+the upstream shared verifier and are labeled `needs_repair`.
+Earlier certified bundles remain unchanged;
 their campaign review records the same blocker. ProgramGen certification is preserved alongside the task and checked
 against the exact downloaded bytes. Shared review supports ProgramGen's additional
 workspace and evidence folders without moving or rewriting them. Its review hash
@@ -195,6 +201,36 @@ Each candidate receives a reserved model allowance from the campaign ledger.
 Each API request then reserves its maximum exposure within that allowance and
 settles from reported usage. Interrupted responses keep their reservation until
 reconciled. Cloud costs have separate reservations, including failed setup.
+
+## Python forward grading
+
+```mermaid
+flowchart LR
+    A[Learner container] -->|Source archive only| B[Fresh verifier container]
+    B --> C[Restore trusted test configuration and hidden tests]
+    C --> D[Unprivileged package installation and test execution]
+    D --> E[Stop all test processes]
+    E --> F[Trusted grader writes reward]
+```
+
+The learner's interpreter, installed packages, processes and git metadata do not
+cross into grading. Archive extraction rejects links, traversal, duplicate paths
+and oversized submissions. The verifier restores the image's pytest/build
+configuration and the original hidden tests. Package setup runs in a disposable
+virtual environment as UID 20001 through the shared grading launcher; the trusted
+grader runs afterward with the image's isolated Python interpreter.
+
+This owned adaptation keeps the original test command and measured reward
+denominator. Its runtime ID is `repo2rlenv.programgen.forward-private.v1`.
+Certification checks the exact shipped helpers and replays source transfer into
+a fresh container. Harbor reuses the portable `environment/` recipe; the upstream
+`tests/Dockerfile` referenced a worker-local image and is omitted from new exports.
+
+This boundary addresses learner-container tampering. It does **not** establish
+resistance to code that manipulates the test framework from inside the test
+process, or prove that the instruction describes every tested behavior. Those
+remain independent acceptance checks. Changing an old export invalidates its
+construction certificate; retain the original and certify the new revision.
 
 This reproduces environment construction from
 [ProgramGen](https://arxiv.org/abs/2612.03336), not its model training results.

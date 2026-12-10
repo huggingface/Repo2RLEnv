@@ -110,7 +110,7 @@ def private_task(root):
         json.dumps(
             {
                 "expected_test_count": 20,
-                "test_command": ["python3", "-m", "pytest", "-v"],
+                "test_command": ["bash", "-lc", "python3 -m pytest -v"],
                 "python_install_contract": PythonInstallContract(
                     strategy="source-roots",
                     project_root=".",

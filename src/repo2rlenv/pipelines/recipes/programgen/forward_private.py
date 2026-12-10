@@ -51,7 +51,11 @@ def runtime_files(catalog: dict) -> dict[str, str]:
     setup = (
         "set -eu\n"
         "python3 -m venv --system-site-packages /workspace/.programgen-venv\n"
-        "export PATH=/workspace/.programgen-venv/bin:$PATH\n" + setup
+        "export PIP_NO_INDEX=1 PIP_DISABLE_PIP_VERSION_CHECK=1\n"
+        "printf '%s\\n' 'source /workspace/.programgen-venv/bin/activate' "
+        "> /workspace/.programgen-activate\n"
+        "export BASH_ENV=/workspace/.programgen-activate\n"
+        'source "$BASH_ENV"\n' + setup
     )
     from repo2rlenv.pipelines import _grader_launcher
 

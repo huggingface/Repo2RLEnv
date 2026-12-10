@@ -883,7 +883,10 @@ def _run_capability_session(
         data = None
         raw = manifest_path.read_bytes() if manifest_path.is_file() else None
         after = raw.decode() if raw is not None else None
-        problem = "The writer did not update the manifest or return a usable JSON object."
+        problem = str(
+            getattr(result, "error", None)
+            or "The writer did not update the manifest or return a usable JSON object."
+        )
         if result.success and after is not None and (before is None or after != before):
             data = _read_json_dict(manifest_path)
             if data is None:

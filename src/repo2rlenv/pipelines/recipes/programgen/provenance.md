@@ -28,6 +28,13 @@ Repo2RLEnv adaptations:
 - The public controller uses shared remote jobs, recovery receipts and the Rich
   recipe UI. It labels exports before certification, keeping construction checks
   distinct from evidence-backed quality acceptance.
+- New Python forward exports use an owned private verifier. Only bounded regular
+  source files cross into a fresh container; trusted configuration and tests are
+  restored there. The shared UID/process-isolation launcher runs setup and tests
+  in a disposable venv before a trusted process computes the upstream reward.
+  This changes the runtime contract, not the measured suite or denominator.
+  Non-Python forward exports retain the upstream shared runtime and are labeled
+  `needs_repair`. Original campaign exports and certificates remain unchanged.
 - An optional private Hub bucket relays large evidence archives. Transfer receipts
   bind SHA-256 and size; extraction limits and original certificate checks remain
   mandatory. Upload credentials are scoped to a separate controller process.

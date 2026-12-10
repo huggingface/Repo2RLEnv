@@ -49,8 +49,10 @@ async def test_private_forward_harbor_controls(tmp_path, submission):
             [
                 (
                     "test_value.py",
-                    "import pytest\nfrom value import double\n"
-                    "@pytest.mark.parametrize('x', range(20))\ndef test_double(x):\n    assert double(x) == 2*x\n",
+                    "import sys\nimport pytest\nfrom value import double\n"
+                    "@pytest.mark.parametrize('x', range(20))\ndef test_double(x):\n"
+                    "    assert sys.prefix == '/workspace/.programgen-venv'\n"
+                    "    assert double(x) == 2*x\n",
                 )
             ]
         )

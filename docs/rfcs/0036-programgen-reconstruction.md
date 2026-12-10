@@ -3,7 +3,7 @@ title: "RFC 0036: ProgramGen repository reconstruction"
 navTitle: "0036 · ProgramGen"
 ---
 
-**Status:** draft; owned engine implemented, 101 local construction exports, independent acceptance pending
+**Status:** implemented, experimental; 101 original construction exports, independent acceptance pending
 
 **Author:** adithya-s-k
 
@@ -105,9 +105,11 @@ flowchart TD
 
 ### Output
 
-Each task contains `task.toml`, `instruction.md`, `environment/`, `tests/test.sh`
-and a private `solution/solve.sh` reference path. Reverse additionally includes
-the Compose reference service. Reproduction-specific metadata records mode,
+Each task contains `task.toml`, `instruction.md`, `environment/` and `tests/test.sh`.
+Forward includes a private `solution/solve.sh` reference path. Reverse retains
+the upstream placeholder `solution/compile.sh` and the Compose reference service;
+its positive construction control uses the original executable, not a cleanroom
+Harbor oracle solution. Reproduction-specific metadata records mode,
 source commit/license, upstream revision, prompt revision, measured test count,
 coverage where available, reference score and construction status. Use the
 repository's uniform quality labels; do not map upstream promotion automatically
@@ -148,6 +150,16 @@ and its certificate, but require a separately labeled private-verifier adaptatio
 and repaired behavioral specification before recommending the collection for RL.
 Recheck reference, empty, tampering and blind-solver controls against the adapted
 bundle; the original certificate cannot certify changed files.
+
+New Python forward exports use the owned
+`repo2rlenv.programgen.forward-private.v1` runtime. Only a bounded regular-file
+source archive crosses to a fresh verifier built from the portable environment
+recipe. The verifier restores trusted configuration and hidden tests, runs package
+setup and tests through the shared unprivileged launcher, stops test processes,
+then computes the original graded reward with a trusted image interpreter.
+Construction certification binds the helpers and replays this transfer. It does
+not establish resistance to in-process test-framework forgery. Non-Python forward
+exports retain the upstream runtime and the `needs_repair` label.
 
 The independent h11 trial also exposed a renderer defect: word-based compaction
 kept API signatures while cutting capability semantics to 90/55 words. The owned
@@ -250,9 +262,11 @@ verifier defect; all forward exports remain `needs_repair`. The reverse pilot
 remains `unverified` pending broader review. This was a convenience sample,
 not the proposed stratified collection-wide acceptance study.
 
-Still pending: a private forward verifier with fresh adversarial controls,
-broader reverse review, live Modal compatibility and provider invoice
-reconciliation. Construction certification is not independent acceptance.
+The Python private-verifier adaptation applies to new generation; it does not
+retroactively validate the retained collection. Still pending: per-task migration
+and review, in-process forgery checks, broader reverse review, live Modal
+compatibility and provider invoice reconciliation. Construction certification is
+not independent acceptance.
 
 ## References and implementation
 

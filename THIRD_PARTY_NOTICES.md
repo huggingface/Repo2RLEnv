@@ -14,7 +14,7 @@ ByteDance attribution, and accompanies its exported verifier code.
 
 | Recipe | Referenced revision | Bundled material license | Scope and changes |
 |---|---|---|---|
-| `programgen` (in development) | [4b766f9110b5439a882946492c8f2d72f7bb0451](https://github.com/LegoX/ProgramGen/tree/4b766f9110b5439a882946492c8f2d72f7bb0451) | Apache-2.0 | [Provenance](src/repo2rlenv/pipelines/recipes/programgen/provenance.md); in-tree forward/reverse engine, prompts and contract tests; owned metering and cloud dispatch |
+| `programgen` (experimental) | [4b766f9110b5439a882946492c8f2d72f7bb0451](https://github.com/LegoX/ProgramGen/tree/4b766f9110b5439a882946492c8f2d72f7bb0451) | Apache-2.0 | [Provenance](src/repo2rlenv/pipelines/recipes/programgen/provenance.md); in-tree forward/reverse engine, prompts and contract tests; owned metering and cloud dispatch |
 | `frontiersmith` | [166c8be14a62b013ef78e6868e4355421c8c6456](https://github.com/FrontierCS/FrontierSmith/tree/166c8be14a62b013ef78e6868e4355421c8c6456) | Apache-2.0 (original implementation) | [Provenance](src/repo2rlenv/pipelines/recipes/frontiersmith/provenance.md); method inspiration only, no upstream assets copied |
 | `codemidas` | [arXiv:2609.22068v1](https://arxiv.org/abs/2609.22068v1) | Apache-2.0 (our implementation; method reproduction) | [Provenance](src/repo2rlenv/pipelines/recipes/codemidas/provenance.md); no upstream code or prompt text bundled |
 | `swe_smith` | [9b74ac08118a](https://github.com/SWE-bench/SWE-smith/tree/9b74ac08118a85c39c356802f7961893af73e07f) | MIT | [Provenance](src/repo2rlenv/pipelines/recipes/swe_smith/provenance.md) |

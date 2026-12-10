@@ -45,3 +45,27 @@ def test_oversized_spec_keeps_late_behavior_and_markdown_instead_of_word_truncat
     assert result.docs_manifest["pool_reason"] == "document-contract-exceeds-budget"
     assert not result.docs_manifest["length_ok"]
     assert result.document == (tmp_path / "state/forward/document.md").read_text()
+
+
+def test_capability_failure_preserves_budget_diagnosis(tmp_path, monkeypatch):
+    import pytest
+
+    from repo2rlenv.pipelines.recipes.programgen.engine.agent import (
+        RetryableAgentInterruption,
+    )
+
+    error = "requested $4.081920, remaining $0.81 (in_flight_reservations)"
+    monkeypatch.setattr(
+        docs.agent_runner,
+        "run_agent_session",
+        lambda **kwargs: SimpleNamespace(success=False, output="", error=error),
+    )
+    with pytest.raises(RetryableAgentInterruption, match="in_flight_reservations"):
+        docs._run_capability_session(
+            CreateConfig(repo="example/library"),
+            StageState(tmp_path / "state"),
+            tmp_path,
+            tmp_path / "capability.json",
+            "Write a capability document",
+            "writer.jsonl",
+        )
