@@ -89,6 +89,26 @@ def test_programgen_review_accepts_advisory_overlay_without_rewriting_evidence(p
     assert evidence.read_bytes() == evidence_bytes
 
 
+def test_historical_programgen_without_recipe_labels_can_be_reviewed(programgen_bundle, tmp_path):
+    from repo2rlenv.emitter.evaluation import EvaluationLabel
+    from repo2rlenv.quality.labels import write_labeled_copy
+
+    path = programgen_bundle / "task.toml"
+    config = tomllib.loads(path.read_text())
+    config["metadata"].pop("repo2env")
+    config["metadata"]["artifact_contract_version"] = "programgen.forward-harbor.v7"
+    path.write_text(tomli_w.dumps(config))
+    original = path.read_bytes()
+    before = inspect_bundle(programgen_bundle)["bundle_hash"]
+    copied = write_labeled_copy(programgen_bundle, tmp_path / "reviewed", EvaluationLabel())
+    assert inspect_bundle(copied)["bundle_hash"] == before
+    assert path.read_bytes() == original
+    config["metadata"]["artifact_contract_version"] = "unknown"
+    path.write_text(tomli_w.dumps(config))
+    with pytest.raises(ValueError, match="asset path"):
+        inspect_bundle(programgen_bundle)
+
+
 @pytest.mark.parametrize(
     "recipe,extra", [("other", "workspace/README.md"), ("programgen", "unrecognized.txt")]
 )
@@ -106,6 +126,19 @@ def test_programgen_layout_rejects_evidence_links(programgen_bundle, tmp_path):
     target.unlink()
     target.symlink_to(tmp_path)
     with pytest.raises(ValueError, match="symlink"):
+        inspect_bundle(programgen_bundle)
+
+
+def test_programgen_private_reference_permissions_remain_bound(programgen_bundle):
+    target = programgen_bundle / "environment/oracle/executable"
+    target.parent.mkdir()
+    target.write_bytes(b"reference fixture")
+    target.chmod(0o700)
+    before = inspect_bundle(programgen_bundle)["bundle_hash"]
+    target.chmod(0o755)
+    assert inspect_bundle(programgen_bundle)["bundle_hash"] != before
+    target.chmod(0o4700)
+    with pytest.raises(ValueError, match="mode"):
         inspect_bundle(programgen_bundle)
 
 

@@ -296,7 +296,9 @@ def test_reverse_replay_builds_the_images_referenced_by_shipped_sidecars(task, p
     _build_reverse_images(
         task, "trial", config["metadata"], lambda name, args: commands.append(args)
     )
-    for command, folder, role in zip(commands, ("environment", "tests"), ("agent", "verifier")):
+    for command, folder, role in zip(
+        commands, ("environment", "tests"), ("agent", "verifier"), strict=True
+    ):
         tags = [command[i + 1] for i, value in enumerate(command) if value == "-t"]
         assert "trial-" + role in tags
         assert command[-1] == str(task / folder)

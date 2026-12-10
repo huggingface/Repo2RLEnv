@@ -226,7 +226,7 @@ def _inspect_programgen(path: Path, entries: list[Path], configuration: dict) ->
     """
     if sys.platform == "win32":
         raise ValueError("ProgramGen certificates require a POSIX filesystem; use Linux or macOS")
-    metadata = configuration["metadata"]["repo2env"]
+    metadata = configuration["metadata"].setdefault("repo2env", {})
     claimed = metadata.pop(_HASH_FIELD, None)
     metadata.pop("evaluation", None)
     records = {}
@@ -247,6 +247,8 @@ def _inspect_programgen(path: Path, entries: list[Path], configuration: dict) ->
         allowed = {0o644, 0o755}
         if root == ".programgen-verification":
             allowed.add(0o640)  # Original atomic evidence writer's private files.
+        if relative == "environment/oracle/executable":
+            allowed.add(0o700)  # Reverse-mode private reference, never a learner mount.
         if mode not in allowed:
             raise ValueError(f"Unexpected task asset mode: {relative}: {oct(mode)}")
         if relative != "task.toml":
@@ -273,12 +275,19 @@ def _inspect_bundle(path: Path) -> tuple[dict[str, Any], bool]:
     entries = _checked_entries(path)
     configuration = tomllib.loads((path / "task.toml").read_text(encoding="utf-8"))
     repo2env = configuration.get("metadata", {}).get("repo2env", {})
+    programgen_metadata = configuration.get("metadata", {})
+    legacy_programgen = (
+        not repo2env.get("recipe")
+        and programgen_metadata.get("programgen_mode") == "forward"
+        and programgen_metadata.get("artifact_contract_version") == "programgen.forward-harbor.v7"
+    )
     if (
-        repo2env.get("recipe") == "programgen"
-        and repo2env.get("recipe_version") == "1"
-        and configuration.get("metadata", {}).get("programgen_mode") in {"forward", "reverse"}
-        and configuration["metadata"].get("harbor_runtime_contract")
-        == "programgen.harbor-runtime.v2"
+        (
+            legacy_programgen
+            or (repo2env.get("recipe") == "programgen" and repo2env.get("recipe_version") == "1")
+        )
+        and programgen_metadata.get("programgen_mode") in {"forward", "reverse"}
+        and programgen_metadata.get("harbor_runtime_contract") == "programgen.harbor-runtime.v2"
         and _TRACKED_FIELD not in repo2env
     ):
         return _inspect_programgen(path, entries, configuration), True
