@@ -498,18 +498,17 @@ def write_quality_report(
         and not fallback_strategy
         and category_ok
     )
-    recommended = (
+    non_docs_pass = (
         build_success
         and min_tests_ok
         and lint_pass_rate >= 0.9
-        and docs_sanitized
-        and leak_scan_pass
         and dummy_ok
         and gold_ok
         and branch_ok
         and layout_ok
         and strategy_ok
     )
+    recommended = non_docs_pass and docs_sanitized and leak_scan_pass
     report = {
         "build_success": build_success,
         "gold_tests_pass": gold_ok,
@@ -543,6 +542,7 @@ def write_quality_report(
         },
         "fixture_count": int(generated_tests.get("fixture_count", 0)),
         "recommended_for_training": recommended,
+        "documentation_repairable": non_docs_pass and not recommended,
     }
     if fallback_strategy or test_generation_source == "fallback":
         report["rejection_reason"] = "fallback-tests-are-debug-only"

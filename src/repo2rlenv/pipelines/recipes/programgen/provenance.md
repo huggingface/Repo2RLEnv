@@ -40,6 +40,9 @@ Repo2RLEnv adaptations:
 - Reverse documentation instructions require reading the pinned usage files and
   separate document/asset directories. Quality reports distinguish documentation
   failures from test-generation failures; the original acceptance gates remain.
+- Documentation-only rejection uses the bounded repair coordinator, retaining the
+  validated executable and tests. Each repair writes separate docs and traces;
+  failed build/test checks never become a documentation-only retry.
 - The worker request pins the repository SHA, keeps credentials outside task
   files, selects Harbor output and enforces the upstream production quality floor.
 - Closed-book cleanup preserves license and notice documents, including Markdown

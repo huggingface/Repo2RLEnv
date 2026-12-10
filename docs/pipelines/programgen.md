@@ -95,7 +95,7 @@ worker automatically.
 | Forward specification draft | Relevant implementation and interface evidence | Human-readable behavior without implementation details | Document/schema checks |
 | Forward critic and repair | Draft and tested-interface evidence | Missing or ambiguous requirements, then a targeted revision | Coverage of direct and core indirect APIs |
 | Reverse tests and usage | Buildable reference, repository evidence and observed behavior | Usage contract and diverse hidden tests | Repeated reference runs and dummy-program rejection |
-| Component repair | Failed artifact and concrete validation evidence | A bounded correction | Rerun affected checks on the final bundle |
+| Reverse documentation repair | Pinned usage files and the specific documentation failure | Corrected usage docs and manifest; reuse the validated executable and tests | The same quality gate, then full certification; at most one repair in the production preset |
 | Blind rollout | Only the task's public files | A solver implementation | Frozen verifier; no LLM reward |
 
 The canonical prompts live with the owned implementation:
@@ -104,6 +104,9 @@ The canonical prompts live with the owned implementation:
 [setup repair](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/modes/forward/env_agent.py),
 and [reverse test authoring](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/programgen/engine/resources/prompts/programbench-agent-first-v1.txt).
 Generation does not edit a task simply because a particular solver fails it.
+Documentation repair runs only when all other construction checks pass. Previous
+docs and traces remain in the evidence; exhausting the repair allowance rejects
+the candidate rather than relaxing the requirements.
 
 ## Runtime requirements
 

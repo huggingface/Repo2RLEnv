@@ -1,7 +1,9 @@
 # Adapted from LegoX/ProgramGen, Apache-2.0. See the ProgramGen recipe provenance.md.
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 from repo2rlenv.pipelines.recipes.programgen.engine.artifacts import append_verifiable_task
 from repo2rlenv.pipelines.recipes.programgen.engine.artifacts.formats import (
@@ -13,8 +15,11 @@ from repo2rlenv.pipelines.recipes.programgen.engine.artifacts.oracle_runtime imp
 )
 from repo2rlenv.pipelines.recipes.programgen.engine.execution.probes import smoke_probe
 from repo2rlenv.pipelines.recipes.programgen.engine.execution.runtime import resolve_runtime
+from repo2rlenv.pipelines.recipes.programgen.engine.execution.state import StageState
 from repo2rlenv.pipelines.recipes.programgen.engine.models import (
     BuildabilityResult,
+    PromotionResult,
+    QualityDecision,
     ReferenceBuild,
     StaticResult,
 )
@@ -304,6 +309,35 @@ class ReverseMode(TaskMode):
 
     def prepare_environment(self, reference, tests, spec) -> EnvArtifacts:
         return EnvArtifacts()
+
+    def evaluate_quality(self, promotion: PromotionResult, *, attempt: int = 0) -> QualityDecision:
+        decision = super().evaluate_quality(promotion, attempt=attempt)
+        if (
+            decision.report.get("documentation_repairable") is True
+            and self.config.agent.run_agent
+            and self.config.docs.clean_docs
+            and not self.config.dry_run
+        ):
+            return replace(decision, status="repairable")
+        return decision
+
+    def repair_spec(self, reference, tests, previous, repair_report) -> SpecArtifacts:
+        # Keep earlier manifests and traces intact. The coordinator retains the
+        # reference and validated tests, and enforces max_repair_attempts.
+        state = StageState(self.state.root / "docs-repairs" / uuid4().hex)
+        state.write_json("feedback.json", repair_report)
+        docs, assets, manifest = run_docs_stage(
+            config=replace(self.config, resume=False),
+            state=state,
+            ref=self.ref,
+            repo_path=reference.repo_path,
+            profile=reference.profile,
+            repair_feedback=str(repair_report.get("rejection_reason") or "invalid documentation"),
+        )
+        return SpecArtifacts(docs=docs, assets_dir=assets, docs_manifest=manifest)
+
+    def reuse_environment_after_spec_repair(self, repair_report) -> bool:
+        return True
 
     def quality_gate(self, reference, tests, spec, env) -> dict:
         config = self.config

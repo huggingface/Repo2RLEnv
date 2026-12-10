@@ -229,6 +229,7 @@ def run_docs_stage(
     ref: RepoRef,
     repo_path: Path,
     profile: ProjectProfile,
+    repair_feedback: str | None = None,
 ) -> tuple[list[Path], Path, dict]:
     state.start("docs")
     docs_dir = state.root / "docs" / "clean"
@@ -244,8 +245,18 @@ def run_docs_stage(
         and config.docs.clean_docs
         and not config.dry_run
     ):
+        prompt = clean_docs_prompt(ref, repo_path, manifest_path)
+        if repair_feedback:
+            prompt += (
+                "\nThe previous documentation failed validation: "
+                + repair_feedback
+                + ". Repair only the usage documentation and its manifest. Read the pinned "
+                "repository docs, preserve necessary behavior, and omit implementation details. "
+                "Do not modify the executable, tests, or quality thresholds. Finish promptly; "
+                "report any remaining limitation honestly.\n"
+            )
         result = run_claude_code_session(
-            prompt=clean_docs_prompt(ref, repo_path, manifest_path),
+            prompt=prompt,
             cwd=repo_path,
             log_path=state.logs_dir / "docs_agent.jsonl",
             config=config.agent,
