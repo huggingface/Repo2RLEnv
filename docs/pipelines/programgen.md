@@ -4,13 +4,15 @@ description: "Reconstruct a library from its specification or a native program f
 ---
 
 **Experimental.** The owned generator is available through the shared CLI.
-The local reproduction produced **101 construction-certified Harbor tasks**:
+The reproduction produced **101 construction-certified Harbor tasks**:
 100 forward libraries and one reverse native program. Five independent blind
 rollouts provide sampled evidence; **none of the collection is quality-accepted**.
 The original forward exports retain the upstream shared runtime; a native Harbor
 attack earned reward 1 by replacing its grading interpreter. New Python forward
 exports use a fresh private verifier, described below. The original collection
 keeps its `needs_repair` labels until adapted revisions pass their own review.
+Download the [101-task dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen)
+from the [Repo2RLEnv collection](https://huggingface.co/collections/FineEnvs/repo2rlenv-verifiable-rl-environments-6aa82300d7494c050f50508d).
 Read the [results, findings and costs](programgen_results.md).
 
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and

@@ -262,6 +262,12 @@ verifier defect; all forward exports remain `needs_repair`. The reverse pilot
 remains `unverified` pending broader review. This was a convenience sample,
 not the proposed stratified collection-wide acceptance study.
 
+The [101-task experimental dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen)
+is published in the FineEnvs Repo2RLEnv collection with those review labels.
+Publication changes only task metadata and retains the original configuration
+alongside each certificate so its payload identity can be reconstructed. Complete
+Harbor folders, a mode-preserving archive and a pinned registry are provided.
+
 The Python private-verifier adaptation applies to new generation; it does not
 retroactively validate the retained collection. Still pending: per-task migration
 and review, in-process forgery checks, broader reverse review, live Modal

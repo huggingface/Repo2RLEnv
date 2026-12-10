@@ -3,7 +3,7 @@ title: "ProgramGen reproduction results"
 description: "Construction yield, sampled quality findings and measured costs from the December 2026 reproduction."
 ---
 
-Measured **2026-12-10**, at **13:33:08 UTC**. This is a local experimental collection, not a published or quality-accepted dataset. Read the [pipeline](programgen.md) and [RFC](../rfcs/0036-programgen-reconstruction.md) for its implementation and contracts.
+Measured **2026-12-10**, at **13:33:08 UTC**, with later validation costs recorded below. The [101-task dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen) is published as experimental research artifacts, not a quality-accepted training set. Read the [pipeline](programgen.md) and [RFC](../rfcs/0036-programgen-reconstruction.md) for its implementation and contracts.
 
 ## What was reproduced
 
@@ -12,6 +12,27 @@ The owned generator produced **101 construction-certified Harbor bundles**: **10
 The input pool came from the pinned upstream candidate manifest plus curated small CPU repositories. The forward exports are Python libraries. The reverse pilot targets `jqlang/jq`; it is an assisted checkpoint recovery, with every revision and failed attempt retained. This sample does not reproduce the paper's language distribution, training run, or benchmark scores.
 
 Authors used `claude-haiku-5-5` for forward generation and `claude-sonnet-5-5` for reverse generation. Independent blind pilots used `openai/gpt-6-sol`. Execution ran on Daytona Linux x86_64 workers, up to 14 forward workers concurrently. Modal remained an implemented option, but its account spend limit prevented this campaign from validating it.
+
+## Published artifacts
+
+The [Hub dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen)
+contains complete task folders, a mode-preserving `tasks.tar.gz`, a pinned Harbor
+registry, per-task evidence, source notices and measured costs. Its uniform labels
+are **100 `needs_repair` and 1 `unverified`**.
+
+Publication copies change only `task.toml` metadata: review labels and bundle
+identity, shared source metadata for the early pilot, and jq's inherited training
+recommendation. Other files retain their original bytes and modes. Each portable
+`evidence/<task_id>/construction.json` includes the exact original TOML and hashes
+needed to reconstruct the certified payload. These annotated copies are not
+claimed to have new construction certificates. Raw model requests and complete
+agent traces remain private. The separately tested private-verifier Blinker
+revision is outside this 101-task release.
+
+Publication verification compared **12,036 remote file identities**, downloaded
+the archive, checked all 101 bundle identities and reconstructed each original
+construction payload. The [pinned manifest](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen/resolve/37ee1b45a48ccee52c92d3377bd550e8491da400/manifest.json)
+records the release. Use `tasks.tar.gz` to preserve executable file modes.
 
 ## Construction and quality are different
 

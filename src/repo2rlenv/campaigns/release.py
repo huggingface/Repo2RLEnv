@@ -110,19 +110,23 @@ def _files(root: Path) -> dict:
     return records
 
 
-def _binary_storage_attributes(root: Path) -> str:
-    """Declare binary fixtures whose extensions the Hub may not recognize."""
+def _storage_attributes(root: Path) -> str:
+    """Declare binary and large files before the Hub can amend the attributes."""
     lines = ["# Generated for this release; binary artifacts use Hub object storage."]
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
-        content = path.read_bytes()
-        try:
-            content.decode("utf-8")
-            binary = b"\0" in content
-        except UnicodeDecodeError:
-            binary = True
-        if binary:
+        # Large text patches also use object storage. Omitting them lets the
+        # Hub append rules during upload, invalidating our sealed file manifest.
+        needs_storage = path.stat().st_size >= 10_000_000
+        if not needs_storage:
+            content = path.read_bytes()
+            try:
+                content.decode("utf-8")
+                needs_storage = b"\0" in content
+            except UnicodeDecodeError:
+                needs_storage = True
+        if needs_storage:
             name = path.relative_to(root).as_posix()
             # The Hub's HTTP preupload parser does not recognize Git's C-quoted
             # paths. Keep patterns unquoted; bracket-escape glob characters and
@@ -278,7 +282,7 @@ def stage_release(plan: ReleasePlan, destination: Path) -> dict:
             )
             + "\n"
         )
-        (temporary / ".gitattributes").write_text(_binary_storage_attributes(temporary))
+        (temporary / ".gitattributes").write_text(_storage_attributes(temporary))
         save_record(
             temporary / "release-files.json",
             {"version": 1, "repo_id": plan.repo_id, "files": _files(temporary)},

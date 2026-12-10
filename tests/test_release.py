@@ -383,14 +383,16 @@ def test_new_large_release_uses_bounded_commits_and_publishes_card_last(selectio
 
 
 def test_binary_storage_rules_cover_unusual_extensions_and_escape_patterns(tmp_path):
-    from repo2rlenv.campaigns.release import _binary_storage_attributes
+    from repo2rlenv.campaigns.release import _storage_attributes
 
     (tmp_path / "real.torrent").write_bytes(b"readable-prefix\0binary-fixture")
     (tmp_path / "fixture [1].http").write_bytes(b"\xff")
     (tmp_path / "README.md").write_text("ordinary text\n")
-    rules = _binary_storage_attributes(tmp_path)
+    (tmp_path / "large.patch").write_bytes(b"a" * 10_000_000)
+    rules = _storage_attributes(tmp_path)
     assert "real.torrent filter=lfs diff=lfs merge=lfs -text" in rules
     assert "fixture?[[]1[]].http filter=lfs" in rules
+    assert "large.patch filter=lfs" in rules
     assert "README.md" not in rules
 
 
