@@ -1,0 +1,72 @@
+---
+title: "ProgramGen reproduction results"
+description: "Construction yield, sampled quality findings and measured costs from the December 2026 reproduction."
+---
+
+Measured **2026-12-10**, at **13:33:08 UTC**. This is a local experimental collection, not a published or quality-accepted dataset. Read the [pipeline](programgen.md) and [RFC](../rfcs/0036-programgen-reconstruction.md) for its implementation and contracts.
+
+## What was reproduced
+
+The owned generator produced **101 construction-certified Harbor bundles**: **100 forward** library tasks and **1 reverse** native-program task. Original exports and their certificates are retained byte for byte. Separate reviewed copies carry advisory labels bound to the original bundle. All 101 passed the final Harbor configuration, certificate, payload-hash and review-identity audit.
+
+The input pool came from the pinned upstream candidate manifest plus curated small CPU repositories. The forward exports are Python libraries. The reverse pilot targets `jqlang/jq`; it is an assisted checkpoint recovery, with every revision and failed attempt retained. This sample does not reproduce the paper's language distribution, training run, or benchmark scores.
+
+Authors used `claude-haiku-5-5` for forward generation and `claude-sonnet-5-5` for reverse generation. Independent blind pilots used `openai/gpt-6-sol`. Execution ran on Daytona Linux x86_64 workers, up to 14 forward workers concurrently. Modal remained an implemented option, but its account spend limit prevented this campaign from validating it.
+
+## Construction and quality are different
+
+| Check | Evidence and limit |
+|---|---|
+| Construction | Full per-export certificate, original-reference execution, negative controls, and exact downloaded payload hashes. This is not independent acceptance. |
+| Forward baseline | The unchanged Blinker bundle returned native Harbor oracle reward 1 and nop reward 0. |
+| Blind forward solving | Four unchanged bundles were attempted independently; see the table below. |
+| Reward integrity | One native Harbor attack on Blinker replaced the grading interpreter and obtained reward 1 without implementing the library. The same shared-runtime design remains in all forward exports. |
+| Reverse reference | The latest jq revision retained 421 active tests across eight categories and passed the full construction gate. The prior 399-test revision is separate evidence. |
+| Independent acceptance | **0 tasks.** Forward tasks are `needs_repair`; reverse has native baseline and blind-rollout evidence but needs broader independent review. |
+
+| Blind forward task | Reward | Model cost | Review finding |
+|---|---:|---:|---|
+| MarkupSafe | 1.000 | $0.148127 | Successful solve; shared verifier blocker still applies. |
+| Blinker | 0.960 | $0.143846 | The specification omitted required pickling identity behavior. |
+| cachetools | 0.788 | $0.266125 | Tests require custom timer attribute forwarding that the instruction omits. Other failures also need attribution. |
+| h11 | 0.500 | $0.245099 | Compact rendering cut behavioral descriptions mid-sentence; the remaining failures include solver errors. |
+
+These are convenience samples, not a model leaderboard or collection pass rate. A lower solve score does not by itself show that a task is good or bad. No verifier or instruction was edited to make these particular solver runs pass.
+
+The unchanged jq reverse bundle also completed native Harbor: nop reward **0**, then a blind solve reward **0.3824** (**161/421 tests**, **$0.149522** in model usage). Both trials had no exceptions. Its trace archive was recovered from the private bucket after the upload acknowledgement timed out, verified by content hash, and its model ledger reconciled. That is one solver sample, not independent acceptance.
+
+Reverse mode retains the upstream placeholder `solution/compile.sh`, not a cleanroom `solution/solve.sh`. Its positive control runs the original executable as a privileged verifier input. Do not report that as an ordinary Harbor oracle solve.
+
+## Measured economics
+
+| Scope | Recorded amount |
+|---|---:|
+| Settled model usage, including failed attempts and sampled reviews | $17.61 |
+| Conservative cloud resource-time estimate | $28.72 |
+| Total accounted at this snapshot | **$46.34** |
+| Unresolved usage and contingencies held separately | **$100.00** |
+| Accounted / construction export at this snapshot | $0.459 |
+| Cost per independently accepted task | Not available: none accepted. |
+
+Cloud figures use create-to-deletion or confirmed-absence observations, rounded up with a 25% margin; they are not provider invoices. Four workers had already disappeared from the original provider organization when cleanup was reconciled; their observation times give conservative lifetime upper bounds. The $500 campaign cap includes the pilot. Parent allowances for interrupted requests remain reserved until reconciled. Storage and billing contingencies are also held; reserves are not charges. No campaign workers remain active. Interactive assistant usage is excluded.
+
+For **99 successful forward attempts with ordinary run receipts**, mean author cost was **$0.088**, median **$0.087**, and median generation time **6.4 minutes**. These figures exclude failed attempts, cloud setup, transfers, and independent review. They are not all-in task prices. The first itsdangerous pilot is excluded from that timing/cost sample, but included in collection and campaign totals.
+
+## Yield and failures
+
+The common registry contains **149 finished forward execution receipts**, of which **99 produced local exports**. The first itsdangerous pilot is outside that registry. These are attempt counts: retries and setup-only failures must not be presented as distinct-candidate yield. The reverse history includes **11 finished execution or explicit repair receipts**, not that many distinct repositories.
+
+There were also **154 setup-only run records** with no candidate dispatched. The initial image-pull failure did not retain enough diagnostics to establish its root cause. Later runs kept pull output, reused image IDs, and stopped after repeated infrastructure failures. A large candidate list therefore does not imply a high generation rejection rate.
+
+Other failures included missing dependencies or unsuitable reference builds, insufficient surviving tests/categories, documentation rejected by leakage checks, interrupted provider responses, and archives containing links. Rejected artifacts and unresolved usage remain available for diagnosis; none count as accepted tasks.
+
+## Changes prompted by the pilot
+
+- Preserve full forward behavioral prose instead of the inherited 90/55-word truncation. Long documents retain the existing `hard` label.
+- Pass the actual category minimum to every reverse test prompt, including custom templates and context retries.
+- Repair documentation alone when all other gates pass. If tests are regenerated, record a new revision and run full certification again.
+- Make reverse sidecar images portable, start the restricted oracle supervisor with the required user, and retain startup diagnostics.
+- Retain complete private request bodies for new runtimes, with hashes and no authentication headers. Earlier evidence has request hashes and traces, not reconstructed payloads.
+- Preserve original certificates when applying shared review labels, including the early unlabeled pilot.
+
+The main remaining production requirement is a fresh private verifier for forward tasks, followed by reference, empty, tamper and blind controls. Construction results must not be promoted to trusted RL data before that work passes.

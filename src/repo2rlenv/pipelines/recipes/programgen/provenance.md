@@ -33,7 +33,8 @@ Repo2RLEnv adaptations:
   mandatory. Upload credentials are scoped to a separate controller process.
 - Reverse Harbor exports inline the retained toolchain Dockerfile and build their
   sidecars through Compose. This removes the generating worker's local image as
-  an external dependency. The final consumer checks rebuild these artifacts.
+  an external dependency. The final consumer checks rebuild these artifacts and
+  tag the images with the exact content-derived names shipped in Compose.
 - Reverse reference builds install explicit APT dependencies without recommended
   packages, avoiding unrelated desktop dependencies. Workers reuse the author
   image by immutable local image ID; failed pulls retain diagnostic output.
@@ -43,6 +44,9 @@ Repo2RLEnv adaptations:
 - Documentation-only rejection uses the bounded repair coordinator, retaining the
   validated executable and tests. Each repair writes separate docs and traces;
   failed build/test checks never become a documentation-only retry.
+- Reverse test prompts receive the actual configured category minimum on default,
+  custom-template and context-retry paths. The production preset still requires
+  eight surviving behavior categories; generic upstream examples are retained.
 - Forward specifications retain authored behavioral prose when they exceed the
   document cap, with the existing `hard` pool label. The upstream 90/55-word
   capability truncation is removed after a blind trial exposed missing semantics.
@@ -76,7 +80,8 @@ Passing them does not establish end-to-end generation or reproduction results.
 Provider/model selection and candidate selection differ from the paper and must
 be included in campaign results; no training-score equivalence is claimed.
 
-This is an environment-generation reproduction in progress. Model training and
+This is an experimental environment-generation reproduction; construction and
+independent quality findings are documented separately. Model training and
 the paper's benchmark scores are outside its scope. Candidate repositories and
 generated task artifacts retain their own license and provenance records;
 Apache-2.0 on the generator does not relicense them.

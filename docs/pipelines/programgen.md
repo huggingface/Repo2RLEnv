@@ -4,16 +4,14 @@ description: "Reconstruct a library from its specification or a native program f
 ---
 
 **Experimental.** The owned generator is available through the shared CLI.
-Forward pilots have passed construction certification. A separate native Harbor
-replay confirmed reference reward 1 and empty-solution reward 0 on the Blinker
-export. A blind solver passed 24/25 tests, but review found an omitted pickling
-requirement in the instruction. That export needs specification repair before
-quality acceptance. A separate deterministic attack also earned reward 1 without
-implementing the library by replacing the grading interpreter. The retained
-upstream forward verifier shares the learner's mutable runtime. Forward exports
-must pass a fresh private-verifier adaptation before trusted RL use; construction
-certification alone does not provide that isolation. Reverse certification and
-the 100-task reproduction remain in progress.
+The local reproduction produced **101 construction-certified Harbor tasks**:
+100 forward libraries and one reverse native program. Five independent blind
+rollouts provide sampled evidence; **none of the collection is quality-accepted**.
+The retained upstream forward verifier shares the learner's mutable runtime. A
+native Harbor attack earned reward 1 by replacing the grading interpreter without
+implementing the library. Forward tasks need a fresh private verifier before
+trusted RL use. Read the [results, findings and costs](programgen_results.md).
+
 See [RFC 0036](../rfcs/0036-programgen-reconstruction.md) for the contracts and
 acceptance criteria.
 
@@ -24,6 +22,13 @@ It has two distinct modes:
 |---|---|---|---|
 | Forward | Behavioral specification and implementation-free workspace | The library's tested interfaces | Hidden tests from the original repository |
 | Reverse | Usage documentation and a reference query client | A native program with matching behavior | Hidden behavioral tests, checked against the reference |
+
+Reverse mode retains the upstream placeholder `solution/compile.sh`; it does not
+provide a cleanroom reference solution for Harbor's `oracle` agent. Its positive
+construction control uses the original executable as a privileged verifier input.
+That checks the tests and grading runtime, not whether an independent agent can
+reconstruct the program. Native Harbor execution and blind rollouts are separate
+validation steps.
 
 ```mermaid
 flowchart LR
@@ -158,13 +163,14 @@ retries an earlier attempt whose cost is still uncertain.
 
 ## Reproduction scope and credit
 
-The target is 100 newly generated Harbor environments across both modes, with
-per-mode yield and cost measurements. The mode split and unit costs will be chosen
-from the pilot. The first forward pilot (`pallets/itsdangerous`) passed 297/297
-reference tests with 97.1% measured line coverage and rejected the empty
-implementation. Its successful author run used $0.101949 in model calls; earlier
-failed attempts add $0.210371. These are pilot observations, not a per-task price
-forecast. Cloud charges are tracked separately. Where invoices are unavailable, campaign
+The December 2026 campaign exceeded its 100-task construction target with
+100 forward exports and one reverse jq export, all generated on Daytona.
+The [results report](programgen_results.md) records the mode split, attempt
+denominators, sampled blind rollouts and economics. This curated CPU sample does
+not reproduce the paper's language distribution, model training or benchmark
+scores. Modal account limits prevented a live validation of that provider.
+
+Cloud charges are tracked separately. Where invoices are unavailable, campaign
 reports identify conservative resource-time estimates, with an additional billing
 reserve; they must not present those estimates as provider-confirmed charges.
 
@@ -178,9 +184,11 @@ includes every artifact, including the retained construction evidence; it is
 separate from ProgramGen's original payload hash. Updating an advisory evaluation
 label preserves the review identity but changes the physical `task.toml` bytes,
 so retain the original certified export when creating a labeled copy.
-Reverse exports now inline their toolchain and build sidecars through Compose;
-fresh cloud validation of that reverse adaptation is still pending before
-publication. The forward Blinker replay used native Harbor Docker on a fresh
+Reverse exports inline their toolchain and build sidecars through Compose. The jq
+pilot passed strict certification and fresh native Harbor replay: nop reward 0,
+then a blind solve passed 161/421 tests. Its positive construction control uses
+the privileged reference executable, not an ordinary Harbor oracle solution.
+The forward Blinker replay returned oracle reward 1 and nop reward 0 on a fresh
 Daytona worker and the original certified bundle, without rewriting its verifier.
 
 Each candidate receives a reserved model allowance from the campaign ledger.

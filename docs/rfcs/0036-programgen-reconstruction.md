@@ -3,7 +3,7 @@ title: "RFC 0036: ProgramGen repository reconstruction"
 navTitle: "0036 · ProgramGen"
 ---
 
-**Status:** draft; engine port and metered worker implemented, live pilot in progress
+**Status:** draft; owned engine implemented, 101 local construction exports, independent acceptance pending
 
 **Author:** adithya-s-k
 
@@ -242,9 +242,17 @@ removed after tool exit or timeout. The full tool path is probed before model
 dispatch. This is a declared runtime difference from the paper's released engine;
 it does not alter construction prompts or verifier quality floors.
 
-Still to measure: complete provider compatibility, reverse reference-service portability,
-model/provider cost, the final mode split, and whether image distribution needs an
-additional registry credential. Do not claim these are solved before the pilot.
+The [December reproduction results](../pipelines/programgen_results.md) record
+100 forward exports and one reverse jq export, five blind rollouts and campaign
+costs. Native Harbor replay exercised the reverse sidecars on a fresh Daytona
+worker. A forward interpreter-tampering attack demonstrated a shared-runtime
+verifier defect; all forward exports remain `needs_repair`. The reverse pilot
+remains `unverified` pending broader review. This was a convenience sample,
+not the proposed stratified collection-wide acceptance study.
+
+Still pending: a private forward verifier with fresh adversarial controls,
+broader reverse review, live Modal compatibility and provider invoice
+reconciliation. Construction certification is not independent acceptance.
 
 ## References and implementation
 

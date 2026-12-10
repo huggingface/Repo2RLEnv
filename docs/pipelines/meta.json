@@ -32,6 +32,7 @@
     "dataarc",
     "scaler",
     "frontiersmith",
-    "programgen"
+    "programgen",
+    "programgen_results"
   ]
 }
