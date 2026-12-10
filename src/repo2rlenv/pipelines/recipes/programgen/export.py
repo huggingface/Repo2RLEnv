@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 
 import tomli_w
 
-from repo2rlenv.emitter.evaluation import generated_evaluation
+from repo2rlenv.emitter.evaluation import EvaluationLabel, generated_evaluation
 
 
 def annotate_task(task: Path, *, org: str, source_license: str = "NOASSERTION") -> None:
@@ -20,6 +20,20 @@ def annotate_task(task: Path, *, org: str, source_license: str = "NOASSERTION") 
     configuration["task"]["name"] = f"{org}/{task.name}"
     if metadata["programgen_mode"] == "reverse":
         _portable_reverse(task, configuration)
+    evaluation = generated_evaluation(provenance="unattended")
+    if metadata["programgen_mode"] == "forward":
+        evaluation = EvaluationLabel(
+            status="needs_repair",
+            stage="generation",
+            reason_codes=["shared_verifier_runtime", "validation_incomplete"],
+            detail=(
+                "This forward export retains the upstream shared grading runtime, whose "
+                "interpreter is mutable by the learner. Construction certification does not "
+                "establish reward integrity. Adapt to a fresh private verifier and validate "
+                "the resulting task before trusted RL use."
+            ),
+            provenance="unattended",
+        ).toml_metadata()
     metadata["repo2env"] = {
         "spec_version": "0.2.0",
         "pipeline": "repo_reconstruct",
@@ -32,7 +46,7 @@ def annotate_task(task: Path, *, org: str, source_license: str = "NOASSERTION") 
         "reward_kinds": ["test_execution"],
         # Construction certification is separate from our evidence-bound quality
         # acceptance, which additionally requires controls, review and a rollout.
-        "evaluation": generated_evaluation(provenance="unattended"),
+        "evaluation": evaluation,
     }
     path.write_text(tomli_w.dumps(configuration), encoding="utf-8")
 

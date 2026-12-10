@@ -160,8 +160,10 @@ forecast. Cloud charges are tracked separately. Where invoices are unavailable, 
 reports identify conservative resource-time estimates, with an additional billing
 reserve; they must not present those estimates as provider-confirmed charges.
 
-Exports carry the uniform `[metadata.repo2env.evaluation]` label, initially
-`unverified`. ProgramGen certification is preserved alongside the task and checked
+Exports carry the uniform `[metadata.repo2env.evaluation]` label. Reverse exports
+start as `unverified`; new forward exports are explicitly `needs_repair` because
+of the shared-runtime verifier finding. Earlier certified bundles remain unchanged;
+their campaign review records the same blocker. ProgramGen certification is preserved alongside the task and checked
 against the exact downloaded bytes. Shared review supports ProgramGen's additional
 workspace and evidence folders without moving or rewriting them. Its review hash
 includes every artifact, including the retained construction evidence; it is

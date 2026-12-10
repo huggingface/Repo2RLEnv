@@ -126,7 +126,9 @@ def test_labels_do_not_claim_independent_quality_and_certificate_binds_bytes(tmp
     task = certified_export(tmp_path, result)
     configuration = tomllib.loads((task / "task.toml").read_text())
     assert configuration["task"]["name"] == "tests/example"
-    assert configuration["metadata"]["repo2env"]["evaluation"]["status"] == "unverified"
+    label = configuration["metadata"]["repo2env"]["evaluation"]
+    assert label["status"] == "needs_repair"
+    assert "shared_verifier_runtime" in label["reason_codes"]
     (task / "tests/test.sh").write_text("exit 0")
     with pytest.raises(ValueError, match="certificate"):
         certified_export(tmp_path, result)
