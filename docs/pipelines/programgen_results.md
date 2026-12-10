@@ -92,6 +92,19 @@ one found a worker-local verifier image tag, and another exposed a login-shell
 PATH reset that bypassed the editable-install environment. Both were fixed and
 the full control set rerun.
 
+A fresh Blinker generation through the ordinary CLI also completed full
+certification with the private runtime: **25/25 tests on both reference runs**,
+**0 reward for the empty submission**, and matching downloaded payload and
+certificate hashes. It used Sonnet with one capability writer and **$0.219929**
+in model usage. This is a new revision of an existing repository task, not a
+102nd distinct environment, and its quality label remains `unverified`.
+
+After the follow-up controls and fresh-generation attempts, the campaign ledger
+records **$46.89 accounted**, **$100 held**, and **$353.11 remaining** under the
+$500 cap. All campaign workers are stopped. The same cloud-estimate and billing
+caveats above apply; this follow-up does not change the original snapshot's
+per-export cost calculation.
+
 These controls close the demonstrated learner-runtime attack. They do not prove
 resistance to code that forges pytest results inside the test process, or resolve
 instruction omissions found in the blind pilots. Existing tasks still need
