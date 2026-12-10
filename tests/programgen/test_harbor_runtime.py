@@ -75,6 +75,15 @@ def test_reference_only_mounted_in_oracle_service(verifier):
     assert "cp -a /seed-assets/. /workspace/" in config["services"]["pg-init"]["command"][-1]
 
 
+@pytest.mark.parametrize("verifier", [False, True])
+def test_inline_oracle_supervisor_does_not_inherit_the_public_image_user(verifier):
+    services = reverse_compose("fixture:local", verifier=verifier, portable=True)["services"]
+    assert services["pg-oracle"]["user"] == "root"
+    assert services["main"]["user"] == ("root" if verifier else "agent")
+    assert services["pg-oracle"]["read_only"]
+    assert services["pg-oracle"]["cap_drop"] == ["ALL"]
+
+
 def test_output_is_complete_before_certification_and_relocatable(task, tmp_path):
     config = tomllib.loads((task / "task.toml").read_text())
     assert "reference_oracle" not in config["environment"]

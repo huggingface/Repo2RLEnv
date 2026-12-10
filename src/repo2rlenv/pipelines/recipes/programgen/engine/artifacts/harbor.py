@@ -113,6 +113,9 @@ def reverse_compose(
         "volumes": {name: {} for name in ("pg-workspace", "pg-tmp", "pg-socket")},
     }
     if portable:
+        # The public image ends in USER agent. Only the private oracle
+        # supervisor starts as root, then drops its reference worker's UID.
+        result["services"]["pg-oracle"]["user"] = "root"
         for name in ("pg-init", "pg-oracle"):
             result["services"][name]["build"] = {"context": ".", "dockerfile": "Dockerfile"}
             result["services"][name]["pull_policy"] = "build"

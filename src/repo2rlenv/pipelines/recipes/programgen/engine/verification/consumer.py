@@ -540,6 +540,8 @@ def _replay_reverse(
             "none",
             "--init",
             "--read-only",
+            "--user",
+            "root",
             "--cap-drop",
             "ALL",
             "--cap-add",
@@ -576,6 +578,18 @@ def _replay_reverse(
     deadline = time.monotonic() + 30
     while not (socket / "oracle.sock").exists():
         if time.monotonic() >= deadline:
+            run(
+                "oracle-startup-log",
+                ["docker", "logs", prefix + "-oracle"],
+                check=False,
+                timeout=15,
+            )
+            run(
+                "oracle-startup-state",
+                ["docker", "inspect", "--format", "{{json .State}}", prefix + "-oracle"],
+                check=False,
+                timeout=15,
+            )
             raise RuntimeError("oracle socket did not become ready")
         time.sleep(0.1)
     run(
