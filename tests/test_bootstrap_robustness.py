@@ -283,3 +283,21 @@ def test_capture_python_constraints_returns_empty_on_probe_failure():
             platform="linux/amd64",
         )
     assert pins == []
+
+
+def test_probe_python_script_compiles_and_runs_cleanly():
+    import io
+    from contextlib import redirect_stdout
+
+    from repo2rlenv.bootstrap.python_pins import (
+        _PROBE_PYTHON_SCRIPT,
+        sanitize_python_constraints,
+    )
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        exec(compile(_PROBE_PYTHON_SCRIPT, "<probe>", "exec"), {})
+    raw = buf.getvalue()
+    pins = sanitize_python_constraints(raw)
+    assert pins == [line for line in raw.splitlines() if line]
+    assert not any(line.lower().startswith("pip==") for line in pins)
