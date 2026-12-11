@@ -27,10 +27,7 @@ _UV_NAME_RE = re.compile(r"^(?:.+/)?uv$")
 # Inline stdlib-only probe executed inside the committed Python container.
 _PROBE_PYTHON_SCRIPT = (
     "import importlib.metadata as m, json, re\n"
-    "ver_re = re.compile("
-    r"r'^([1-9][0-9]*!)?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))*"
-    r"((a|b|rc)(0|[1-9][0-9]*))?(\.post(0|[1-9][0-9]*))?"
-    r"(\.dev(0|[1-9][0-9]*))?(\+[a-z0-9]+(\.[a-z0-9]+)*)?$', re.IGNORECASE)\n"
+    f"ver_re = re.compile({_PEP440_VERSION_RE.pattern!r}, re.IGNORECASE)\n"
     "pkgs = {}\n"
     "for d in m.distributions():\n"
     "    name = (d.metadata.get('Name') or '').strip()\n"
@@ -61,8 +58,8 @@ _PROBE_PYTHON_SCRIPT = (
     "    if key == 'pip':\n"
     "        continue\n"
     "    pkgs[key] = f'{name}=={ver}'\n"
-    "for line in sorted(pkgs.values(), key=str.lower):\n"
-    "    print(line)\n"
+    "for key in sorted(pkgs):\n"
+    "    print(pkgs[key])\n"
 )
 
 
