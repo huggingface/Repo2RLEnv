@@ -457,3 +457,34 @@ def test_worst_status_wins_when_a_test_reports_twice(parser, first, second, expe
         f"  test_x (pkg.mod.Case.test_x) (i=2) ... {second}\n"
     )
     assert parser(log) == {"pkg.mod.Case.test_x": expected}
+
+
+def test_skip_reason_containing_ellipsis_is_recorded(parser):
+    log = (
+        "test_direct (pkg.mod.Case.test_direct) ... skipped 'waiting ... later'\n"
+        "test_doc (pkg.mod.Case.test_doc)\n"
+        "Checks fallback. ... skipped 'needs ... server'\n"
+        "test_non_status (pkg.mod.Case.test_non_status) ... skipped_item\n"
+    )
+    assert parser(log) == {
+        "pkg.mod.Case.test_direct": "SKIPPED",
+        "pkg.mod.Case.test_doc": "SKIPPED",
+    }
+
+
+def test_subtest_parent_ellipsis_does_not_bind_following_stdout_as_docstring(parser):
+    log = "test_loop (pkg.mod.Case.test_loop) ... \nchecking helper ... ok\n"
+    assert parser(log) == {}
+
+
+def test_ansi_colored_unittest_output_is_parsed(parser):
+    log = (
+        "test_add (pkg.mod.Case.test_add) ... \x1b[32mok\x1b[0m\n"
+        "test_broken (pkg.mod.Case.test_broken) ... \x1b[31mFAIL\x1b[0m\n"
+        "test_skip (pkg.mod.Case.test_skip) ... \x1b[33mskipped 'later'\x1b[0m\n"
+    )
+    assert parser(log) == {
+        "pkg.mod.Case.test_add": "PASSED",
+        "pkg.mod.Case.test_broken": "FAILED",
+        "pkg.mod.Case.test_skip": "SKIPPED",
+    }

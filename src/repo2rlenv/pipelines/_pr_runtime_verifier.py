@@ -89,6 +89,7 @@ _PYTEST_PROGRESS = (
 )
 _PYTEST_PROGRESS_RE = re.compile(_PYTEST_PROGRESS)
 _WHITESPACE_RE = re.compile(r"\s")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def _verbose_match(line: str) -> tuple[str, str] | None:
@@ -204,6 +205,8 @@ def parse_pytest(log: str) -> dict[str, str]:
     if not log:
         return out
     for raw in log.split("\n"):
+        if "\x1b" in raw:
+            raw = _ANSI_RE.sub("", raw)
         line = raw.strip()
         if not line:
             continue
@@ -272,9 +275,20 @@ def _ut_status(tail: str) -> str | None:
     text = tail.strip()
     if not text:
         return None
-    if text.startswith("skipped"):
+    if text == "skipped" or (text.startswith("skipped") and text[7] in (" ", "\t", "'", '"')):
         return SKIPPED
     return _UT_STATUS.get(text)
+
+
+def _ut_split_result(stripped: str) -> tuple[str, str, str]:
+    head, sep, tail = stripped.rpartition(" ... ")
+    if sep and _ut_status(tail) is None:
+        idx = stripped.rfind(" ... skipped")
+        if idx >= 0:
+            cand_tail = stripped[idx + 5 :]
+            if _ut_status(cand_tail) == SKIPPED:
+                return stripped[:idx], " ... ", cand_tail
+    return head, sep, tail
 
 
 def parse_unittest(log: str) -> dict[str, str]:
@@ -288,11 +302,14 @@ def parse_unittest(log: str) -> dict[str, str]:
         return out
     pending: str | None = None
     for raw in log.split("\n"):
+        if "\x1b" in raw:
+            raw = _ANSI_RE.sub("", raw)
         line = raw.rstrip()
         claimed, pending = pending, None
-        if not line.strip():
+        stripped = line.strip()
+        if not stripped:
             continue
-        head, sep, tail = line.strip().rpartition(" ... ")
+        head, sep, tail = _ut_split_result(stripped)
         if sep:
             m = _UT_NAME_RE.match(head)
             if m:
@@ -304,7 +321,9 @@ def parse_unittest(log: str) -> dict[str, str]:
                 if status is not None:
                     _ut_record(out, claimed, status)
             continue
-        m = _UT_NAME_RE.match(line.strip())
+        if stripped.endswith(" ..."):
+            continue
+        m = _UT_NAME_RE.match(stripped)
         if m:
             pending = _ut_canonical(m["method"], m["dotted"])
             continue
@@ -450,7 +469,11 @@ def parse_cargo_test(log: str) -> dict[str, str]:
                     if isinstance(executable, str) and executable:
                         executables.setdefault(_file_name(executable), found)
                     if found.split("/")[1] == "lib":
-                        libraries.setdefault(message["target"]["name"], found.split("/")[0])
+                        pkg = found.split("/")[0]
+                        target_name = message["target"]["name"]
+                        libraries.setdefault(target_name, pkg)
+                        # Cargo prints `Doc-tests <crate_name>` with hyphens normalized to `_`.
+                        libraries.setdefault(target_name.replace("-", "_"), pkg)
                 elif reason == "compiler-message" and found:
                     detail = message.get("message")
                     if isinstance(detail, dict) and detail.get("level") == "error":
@@ -458,6 +481,8 @@ def parse_cargo_test(log: str) -> dict[str, str]:
                 elif reason == "build-finished" and message.get("success") is False:
                     build_failed = True
                 continue
+        if "\x1b" in raw:
+            raw = _ANSI_RE.sub("", raw)
         m = _CARGO_RUNNING_RE.match(raw)
         if m:
             unit = executables.get(_file_name(m.group("executable").strip()))
@@ -545,7 +570,6 @@ _JEST_GLYPH = {
     "◯": SKIPPED,
 }
 # Keep these patterns in sync with log_parsers/jest_parser.py.
-_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _VITEST_MARKER_RE = re.compile(r"^\s*(?:RUN\s+v\d+\.\d+|Test Files\s+\d)", re.MULTILINE)
 _VITEST_TEST_RE = re.compile(
     r"^\s*(?P<glyph>[✓×↓□]) (?:\|(?P<project>[^|]+)\| | (?P<label>\S+)  )?"
