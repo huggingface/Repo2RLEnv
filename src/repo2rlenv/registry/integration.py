@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import logging
 import re
+import shlex
+import subprocess
 import time
 import tomllib
 from dataclasses import dataclass, field
@@ -23,6 +25,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from repo2rlenv.bootstrap.python_pins import (
+    PYTHON_CONSTRAINTS_PATH,
+    format_constraints_write_command,
+    pin_python_installs,
+    sanitize_python_constraints,
+    uses_python_environment,
+)
 from repo2rlenv.registry import probe as probe_mod
 from repo2rlenv.registry.auth import (
     RegistryAuth,
@@ -674,8 +683,21 @@ def _build_clean_recipe(owner: str, name: str, data: dict) -> str | None:
             f"|| git fetch --unshallow origin 2>/dev/null || true"
         )
         lines.append(f"RUN git checkout {ref} || git checkout -f {ref} || true")
+    constraints = sanitize_python_constraints(data.get("python_constraints"))
+    test_cmds_joined = " ".join(str(c) for c in (data.get("test_cmds") or []))
+    is_python_recipe = uses_python_environment(
+        data.get("language"), data.get("test_cmds") or [], rebuild
+    )
+    use_constraints = bool(constraints and is_python_recipe)
+    qpath = shlex.quote(PYTHON_CONSTRAINTS_PATH)
+    if use_constraints:
+        write_cmd = format_constraints_write_command(constraints, PYTHON_CONSTRAINTS_PATH)
+        lines.append(f"RUN {write_cmd}")
     for cmd in rebuild:
-        lines.append(f"RUN {cmd}")
+        rendered = (
+            pin_python_installs(str(cmd), PYTHON_CONSTRAINTS_PATH) if use_constraints else cmd
+        )
+        lines.append(f"RUN {rendered}")
     # Defensive: guarantee the TEST RUNNER (and its plugins) are installed.
     # Bootstrap rebuild_cmds sometimes miss them — e.g. `pip install -e '.[tests]'`
     # is a silent no-op on repos that declare test deps via PEP 735
@@ -687,16 +709,56 @@ def _build_clean_recipe(owner: str, name: str, data: dict) -> str | None:
     #   1. `pip install --group tests` (pip>=25.1) pulls the full PEP 735 group;
     #      slim images ship pip 25.0 so upgrade first. Harmless when no group.
     #   2. bare `pip install pytest` as a last-resort runner guarantee.
-    test_cmds_joined = " ".join(str(c) for c in (data.get("test_cmds") or []))
     if "pytest" in test_cmds_joined or data.get("language") == "python":
-        lines.append(
-            "RUN (pip install -U pip -q && pip install --group tests -q) >/dev/null 2>&1 || true"
-        )
-        lines.append(
-            "RUN python3 -m pytest --version >/dev/null 2>&1 || "
-            "pip install pytest -q >/dev/null 2>&1 || pip3 install pytest -q >/dev/null 2>&1 || true"
-        )
+        if use_constraints:
+            lines.append(
+                f"RUN (pip install -U pip -q && pip install -c {qpath} --group tests -q) "
+                ">/dev/null 2>&1 || true"
+            )
+            lines.append(
+                "RUN python3 -m pytest --version >/dev/null 2>&1 || "
+                f"pip install -c {qpath} pytest -q >/dev/null 2>&1 || "
+                f"pip3 install -c {qpath} pytest -q >/dev/null 2>&1 || true"
+            )
+        else:
+            lines.append(
+                "RUN (pip install -U pip -q && pip install --group tests -q) "
+                ">/dev/null 2>&1 || true"
+            )
+            lines.append(
+                "RUN python3 -m pytest --version >/dev/null 2>&1 || "
+                "pip install pytest -q >/dev/null 2>&1 || "
+                "pip3 install pytest -q >/dev/null 2>&1 || true"
+            )
+    if use_constraints:
+        lines.append(f"RUN rm -f {qpath}")
     return "\n".join(lines) + "\n"
+
+
+def _maybe_capture_local_constraints(local_ref: str, data: dict) -> list[str]:
+    """Capture Python pins from an existing local bootstrap image for older caches."""
+    if "python_constraints" in data:
+        return sanitize_python_constraints(data.get("python_constraints"))
+    test_cmds = data.get("test_cmds") or []
+    rebuild_cmds = data.get("rebuild_cmds") or []
+    if not uses_python_environment(data.get("language"), test_cmds, rebuild_cmds):
+        return []
+    try:
+        inspect_proc = subprocess.run(
+            ["docker", "image", "inspect", local_ref],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if inspect_proc.returncode != 0:
+        return []
+    from repo2rlenv.bootstrap.runner import _capture_python_constraints
+
+    return _capture_python_constraints(local_ref, test_cmds, rebuild_cmds=rebuild_cmds)
 
 
 def _load_bootstrap_recipe(
@@ -734,6 +796,10 @@ def _load_bootstrap_recipe(
             if bj.is_file():
                 try:
                     data = _json.loads(bj.read_text(encoding="utf-8"))
+                    if "python_constraints" not in data:
+                        captured = _maybe_capture_local_constraints(local_ref, data)
+                        if captured:
+                            data = {**data, "python_constraints": captured}
                     recipe = _build_clean_recipe(owner, name, data)
                     if recipe:
                         return recipe, "agent_replay"

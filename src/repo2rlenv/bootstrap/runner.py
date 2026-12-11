@@ -26,6 +26,11 @@ from repo2rlenv.bootstrap.docker import (
     is_docker_available,
 )
 from repo2rlenv.bootstrap.language import base_image_for, detect_language
+from repo2rlenv.bootstrap.python_pins import (
+    python_probe_shell_command,
+    sanitize_python_constraints,
+    uses_python_environment,
+)
 from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
 from repo2rlenv.spec.input import AuthSpec, BootstrapSpec, LLMSpec, RepoSpec
 
@@ -295,6 +300,32 @@ def _verify_committed_image(
     # 2 = pytest internal error / collection failure = env broken.
     ok = r.exit_code in (0, 1, 5)
     return (ok, f"exit={r.exit_code}; {detail}")
+
+
+def _capture_python_constraints(
+    tag: str,
+    test_cmds: list[str] | tuple[str, ...],
+    *,
+    rebuild_cmds: list[str] | tuple[str, ...] = (),
+    platform: str | None = None,
+    timeout: int = 60,
+) -> list[str]:
+    """Snapshot `pkg==version` constraints from the committed Python container."""
+    script = python_probe_shell_command(test_cmds, rebuild_cmds)
+    args = ["docker", "run", "--rm"]
+    if platform:
+        args.extend(["--platform", platform])
+    args.extend(["-w", "/workspace", tag, "bash", "-lc", script])
+    r = _run(args, timeout=timeout)
+    if not r.ok:
+        logger.warning(
+            "python package constraint probe failed for %s (exit=%d): %s",
+            tag,
+            r.exit_code,
+            (r.stderr or r.stdout)[-200:].strip(),
+        )
+        return []
+    return sanitize_python_constraints(r.stdout)
 
 
 def _resolve_repo_digest(tag: str) -> str | None:
@@ -694,6 +725,15 @@ def ensure_bootstrap(
                     verify_detail[:200],
                 )
 
+            python_constraints: list[str] = []
+            if uses_python_environment(lang.value, outcome.test_cmds, outcome.rebuild_cmds):
+                python_constraints = _capture_python_constraints(
+                    tag,
+                    outcome.test_cmds,
+                    rebuild_cmds=outcome.rebuild_cmds,
+                    platform=spec.platform,
+                )
+
             pushed = False
             if spec.image_registry and "/" in spec.image_registry:
                 _emit("push_start", {"detail": tag})
@@ -738,6 +778,7 @@ def ensure_bootstrap(
             pushed_to_registry=pushed,
             verify_passed=verify_ok,
             verify_detail=verify_detail,
+            python_constraints=python_constraints,
         )
         cache_mod.save(result, spec.cache_dir, options=cache_opts)
 
