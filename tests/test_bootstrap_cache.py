@@ -112,3 +112,22 @@ def test_cache_save_and_load_with_options(tmp_path: Path):
         cache_mod.load(result.repo, result.ref, tmp_path, options={"platform": "linux/amd64"})
         is None
     )
+
+
+def test_python_constraints_roundtrip_and_legacy_default(tmp_path: Path):
+    """python_constraints round-trips cleanly and old caches default to []."""
+    import json
+
+    result = _sample_result()
+    result.python_constraints = ["pytest==8.3.5", "pytest-asyncio==0.24.0"]
+    slot = cache_mod.save(result, tmp_path)
+    loaded = cache_mod.load(result.repo, result.ref, tmp_path)
+    assert loaded is not None
+    assert loaded.python_constraints == ["pytest==8.3.5", "pytest-asyncio==0.24.0"]
+
+    payload = json.loads((slot / "bootstrap.json").read_text(encoding="utf-8"))
+    payload.pop("python_constraints")
+    (slot / "bootstrap.json").write_text(json.dumps(payload), encoding="utf-8")
+    legacy = cache_mod.load(result.repo, result.ref, tmp_path)
+    assert legacy is not None
+    assert legacy.python_constraints == []

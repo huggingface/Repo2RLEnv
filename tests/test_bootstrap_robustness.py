@@ -233,6 +233,53 @@ def test_bootstrap_result_has_verify_fields():
     )
     assert hasattr(result, "verify_passed")
     assert hasattr(result, "verify_detail")
+    assert hasattr(result, "python_constraints")
     # Defaults
     assert result.verify_passed is False
     assert result.verify_detail == ""
+    assert result.python_constraints == []
+
+
+def test_capture_python_constraints_filters_and_uses_venv_prefix():
+    from repo2rlenv.bootstrap.runner import _capture_python_constraints
+
+    captured_args: list[list[str]] = []
+
+    def fake_run(args, *, timeout, **kw):
+        captured_args.append(list(args))
+        return _exec_result(
+            0,
+            out="\n".join(
+                [
+                    "pip==25.0",
+                    "pytest_asyncio==0.24.0",
+                    "pytest==8.3.5",
+                    "pytest-asyncio==0.24.0",
+                    "python-apt==2.7.7ubuntu3",
+                    "Flask==3.1.0",
+                ]
+            ),
+        )
+
+    with mock.patch.object(runner_mod, "_run", side_effect=fake_run):
+        pins = _capture_python_constraints(
+            "local/r2e-bootstrap/pallets__flask:abc123",
+            [". /workspace/.venv/bin/activate && python -m pytest -q"],
+            platform="linux/amd64",
+        )
+
+    assert len(captured_args) == 1
+    assert ". /workspace/.venv/bin/activate && " in captured_args[0][-1]
+    assert pins == ["Flask==3.1.0", "pytest==8.3.5", "pytest-asyncio==0.24.0"]
+
+
+def test_capture_python_constraints_returns_empty_on_probe_failure():
+    from repo2rlenv.bootstrap.runner import _capture_python_constraints
+
+    with mock.patch.object(runner_mod, "_run", return_value=_exec_result(1, err="boom")):
+        pins = _capture_python_constraints(
+            "local/r2e-bootstrap/pallets__flask:abc123",
+            ["python -m pytest"],
+            platform="linux/amd64",
+        )
+    assert pins == []
