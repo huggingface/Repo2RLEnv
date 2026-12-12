@@ -43,4 +43,6 @@ class BootstrapResult:
     pushed_to_registry: bool = False
     verify_passed: bool = False  # did test_cmds work in a FRESH container from the committed image
     verify_detail: str = ""  # short note (last 200 chars of verify output, or skip reason)
+    # Pinned `pkg==version` constraints captured from the committed Python test environment
+    python_constraints: list[str] = field(default_factory=list)
     extra: dict = field(default_factory=dict)

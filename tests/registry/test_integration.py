@@ -489,3 +489,112 @@ class TestModeSelection:
         )
         with pytest.raises(RuntimeError, match="visibility"):
             prepare_dataset_for_push(tmp_path, hf_owner="testorg", require_registry=True)
+
+
+class TestInlineRecipePinning:
+    def test_pin_python_installs_handles_compounds_and_ignores_quoted_strings(self) -> None:
+        from repo2rlenv.bootstrap.python_pins import pin_python_installs
+
+        cpath = "/tmp/r2e-constraints.txt"
+        attrs_cmd = "cd /workspace && HATCH_VCS_PRETEND_VERSION=0.0.0 pip install -e .[tests]"
+        assert pin_python_installs(attrs_cmd) == (
+            f"cd /workspace && HATCH_VCS_PRETEND_VERSION=0.0.0 pip install -c {cpath} -e .[tests]"
+        )
+        httpx_cmd = "pip install -e '.[brotli,cli]' && uv pip install pytest-asyncio"
+        expected_httpx = (
+            f"pip install -c {cpath} -e '.[brotli,cli]' && uv pip install -c {cpath} pytest-asyncio"
+        )
+        assert pin_python_installs(httpx_cmd) == expected_httpx
+        assert (
+            pin_python_installs("python3 -u -m pip install pytest pytest-xdist")
+            == f"python3 -u -m pip install -c {cpath} pytest pytest-xdist"
+        )
+        assert (
+            pin_python_installs("/workspace/.venv/bin/pip3 install -e .")
+            == f"/workspace/.venv/bin/pip3 install -c {cpath} -e ."
+        )
+        quoted_cmd = "python3 -c \"print('pip install pytest')\""
+        assert pin_python_installs(quoted_cmd) == quoted_cmd
+
+    def test_build_clean_recipe_pins_python_and_defensive_installs(self) -> None:
+        data = {
+            "ref": "954f5684e4841aad84a8eec7ace7b81a0d3f6831",
+            "language": "python",
+            "dockerfile_reconstruction": "FROM python:3.12-slim\nRUN pip install -e /workspace\n",
+            "rebuild_cmds": [
+                "pip install -e /workspace",
+                "pip install pytest pytest-xdist",
+            ],
+            "test_cmds": ["python -m pytest"],
+            "python_constraints": [
+                "click==8.1.8",
+                "pytest==8.3.5",
+                "pytest-xdist==3.6.1",
+                "werkzeug==3.1.3",
+            ],
+        }
+        recipe = integ._build_clean_recipe("pallets", "flask", data)
+        assert recipe is not None
+        expected_write = (
+            "printf '%s\\n' click==8.1.8 pytest==8.3.5 pytest-xdist==3.6.1 werkzeug==3.1.3 "
+            "> /tmp/r2e-constraints.txt"
+        )
+        assert expected_write in recipe
+        assert "RUN pip install -c /tmp/r2e-constraints.txt -e /workspace" in recipe
+        assert "RUN pip install -c /tmp/r2e-constraints.txt pytest pytest-xdist" in recipe
+        assert "pip install -c /tmp/r2e-constraints.txt --group tests -q" in recipe
+        assert "pip install -c /tmp/r2e-constraints.txt pytest -q" in recipe
+        assert recipe.rstrip().endswith("RUN rm -f /tmp/r2e-constraints.txt")
+
+    def test_build_clean_recipe_leaves_non_python_untouched(self) -> None:
+        data = {
+            "ref": "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265",
+            "language": "go",
+            "dockerfile_reconstruction": "FROM golang:1.23\n",
+            "rebuild_cmds": ["go mod download"],
+            "test_cmds": ["go test ./..."],
+        }
+        recipe = integ._build_clean_recipe("gorilla", "mux", data)
+        assert recipe is not None
+        assert "r2e-constraints.txt" not in recipe
+        assert "RUN go mod download" in recipe
+
+    def test_load_bootstrap_recipe_backfills_pins_for_existing_local_image(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        slot = tmp_path / "workspace" / "bootstrap" / "encode__httpx" / "b5addb64f016"
+        slot.mkdir(parents=True)
+        (slot / "bootstrap.json").write_text(
+            json.dumps(
+                {
+                    "ref": "b5addb64f0161ff6bfe94c124ef76f6a1fba5254",
+                    "language": "python",
+                    "dockerfile_reconstruction": "FROM python:3.12-slim\n",
+                    "rebuild_cmds": [
+                        "pip install -e '.[brotli,cli]'",
+                        "pip install pytest pytest-asyncio",
+                    ],
+                    "test_cmds": ["python -m pytest"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(
+            integ.subprocess,
+            "run",
+            lambda *a, **kw: mock.Mock(returncode=0, stdout="[]", stderr=""),
+        )
+        with mock.patch(
+            "repo2rlenv.bootstrap.runner._capture_python_constraints",
+            return_value=["pytest==8.3.5", "pytest-asyncio==0.24.0"],
+        ):
+            recipe, source = integ._load_bootstrap_recipe(
+                "local/r2e-bootstrap/encode__httpx:b5addb64f016"
+            )
+        assert source == "agent_replay"
+        assert recipe is not None
+        assert "pytest-asyncio==0.24.0" in recipe
+        assert "RUN pip install -c /tmp/r2e-constraints.txt pytest pytest-asyncio" in recipe
