@@ -61,6 +61,7 @@ from repo2rlenv.pipelines._env_guard import (
     fix_source_hosts,
     git_history_scrub,
 )
+from repo2rlenv.pipelines._go_interface import InterfaceReport, describe_interface
 from repo2rlenv.pipelines._grader_tools import is_test_path
 from repo2rlenv.pipelines._grading_time import (
     UNMEASURED_RUN_SEC,
@@ -1495,6 +1496,7 @@ class PRRuntimePipeline:
                     validated_cmds: list[str] = []
                     flaky_dropped = 0
                     validation_status = "skipped"
+                    interface: InterfaceReport | None = None
                     if not self.options.skip_validation:
                         if sandbox is None:
                             sandbox = self._start_validation_sandbox()
@@ -1538,6 +1540,10 @@ class PRRuntimePipeline:
                                 pr_label, "skip", outcome.reason or "no_fail_to_pass"
                             )
                             continue
+                        if self.options.test_interface == "describe":
+                            interface = self._describe_interface(
+                                sandbox, pr.base_sha, patch, test_patch, outcome.pre_log
+                            )
 
                     # Emit the Harbor task
                     task = self._build_task(
@@ -1551,6 +1557,7 @@ class PRRuntimePipeline:
                         timing=timing,
                         mutants=mutants,
                         test_cmds=validated_cmds or None,
+                        interface=interface,
                     )
                     write_harbor_task(task, out_dir)
                     emitted += 1
@@ -1687,6 +1694,33 @@ class PRRuntimePipeline:
 
     # ----- task builder -------------------------------------------------------
 
+    def _describe_interface(
+        self, sandbox, base_commit: str, patch: str, test_patch: str, base_log: str
+    ) -> InterfaceReport:
+        """The `test_interface="describe"` report for one validated PR."""
+        if self.bootstrap.language.value != "go":
+            return InterfaceReport("unsupported")
+        from repo2rlenv.pipelines.pr_runtime_validate import go_interface_sources
+
+        files = [
+            path
+            for path in _files_in_patch(patch) + _files_in_patch(test_patch)
+            if path.endswith(".go")
+        ]
+        sources = go_interface_sources(sandbox, base_commit, patch, test_patch, files)
+        if sources is None:
+            return InterfaceReport(
+                "uncertain", unresolved=("the patches don't apply to a scratch index",)
+            )
+        return describe_interface(
+            before=sources.before,
+            after=sources.after,
+            tests=sources.tests,
+            modules=sources.modules,
+            base_log=base_log,
+            test_patch=test_patch,
+        )
+
     def _build_task(
         self,
         pr: PullRequestSummary,
@@ -1700,6 +1734,7 @@ class PRRuntimePipeline:
         timing: GradingTime | None = None,
         mutants: Mutants | None = None,
         test_cmds: list[str] | None = None,
+        interface: InterfaceReport | None = None,
     ) -> HarborTask:
         owner, name = self.input.repo.owner_name
         task_id = f"{owner}__{name}-{pr.number}"
@@ -1763,6 +1798,7 @@ class PRRuntimePipeline:
                 # Measured at validation; sets the per-run and verifier limits.
                 **({"grading_time": timing.metadata()} if timing is not None else {}),
                 "tamper_check": "mutants" if mutants is not None and mutants.ids else "unavailable",
+                **({"test_interface": interface.metadata()} if interface is not None else {}),
             },
             # Difficulty + coverage metadata so consumers can slice train/eval
             # by hardness and judge regression-guard strength (p2p_count == 0
@@ -1786,7 +1822,8 @@ class PRRuntimePipeline:
                 name,
                 token=getattr(self, "_token", None),
                 provider=getattr(self, "_provider", github),
-            ),
+            )
+            + (f"\n\n{interface.section}" if interface is not None and interface.section else ""),
             oracle_diff=patch,
             repo2env=repo2env,
             difficulty="medium",
