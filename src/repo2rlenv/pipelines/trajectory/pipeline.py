@@ -40,7 +40,8 @@ def find_trajectories(root: Path) -> list[Path]:
     found = []
     for path in sorted(root.rglob("*.json")) if root.is_dir() else [root]:
         try:
-            if str(json.loads(path.read_text()).get("schema_version", "")).startswith("ATIF"):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if str(data.get("schema_version", "")).startswith("ATIF"):
                 found.append(path)
         except (ValueError, UnicodeDecodeError, AttributeError):
             pass
@@ -59,7 +60,9 @@ def convert_sessions(root: Path, fmt: str, out_dir: Path, limit: int | None) -> 
         except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
             # Retain a per-input failure for the same reporting boundary as ATIF inputs.
             trajectory = {"conversion_error": f"{type(error).__name__}: {error}"[:500]}
-        destination.write_text(json.dumps(trajectory, indent=1, ensure_ascii=False))
+        destination.write_text(
+            json.dumps(trajectory, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
         converted.append(destination)
     return converted
 
@@ -67,7 +70,7 @@ def convert_sessions(root: Path, fmt: str, out_dir: Path, limit: int | None) -> 
 def add_provenance(task_dir: Path, record: dict) -> None:
     """Add the top-level version and [metadata.repo2env] table repo2rlenv tooling reads."""
     toml_path = task_dir / "task.toml"
-    data = {"version": "1.0", **tomllib.loads(toml_path.read_text())}
+    data = {"version": "1.0", **tomllib.loads(toml_path.read_text(encoding="utf-8"))}
     data.setdefault("metadata", {})["repo2env"] = {
         "spec_version": "0.2.0",
         "pipeline": PipelineName.TRAJECTORY_TO_ENV.value,
@@ -79,7 +82,7 @@ def add_provenance(task_dir: Path, record: dict) -> None:
         "source_trace": str(record["source_trace"]),
         "evaluation": generated_evaluation(provenance="unattended"),
     }
-    toml_path.write_text(tomli_w.dumps(data))
+    toml_path.write_text(tomli_w.dumps(data), encoding="utf-8")
 
 
 class TrajectoryPipeline:
@@ -119,7 +122,9 @@ class TrajectoryPipeline:
             console.info(f"LLM spend: ${llm.spent_usd():.2f}{limit}; cached replies are free")
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "report.json").write_text(json.dumps(records, indent=1, default=str))
+        (out_dir / "report.json").write_text(
+            json.dumps(records, indent=1, default=str), encoding="utf-8"
+        )
         kept = [record for record in records if record["kept"]]
         for record in kept:
             add_provenance(out_dir / record["task_id"], record)
