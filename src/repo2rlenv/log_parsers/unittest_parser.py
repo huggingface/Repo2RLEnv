@@ -59,6 +59,7 @@ _STATUS_WORDS: dict[str, TestStatus] = {
 
 # Failure blocks below the run repeat each name: `FAIL: test_x (pkg.Class.test_x)`.
 _BLOCK_RE = re.compile(r"^(?P<status>FAIL|ERROR):\s+(?P<name>.+?)\s*$")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 # Worst status wins when a test reports more than once, i.e. a parent whose
@@ -87,9 +88,21 @@ def _status_for(tail: str) -> TestStatus | None:
     if not text:
         # A parent test whose subtests report separately.
         return None
-    if text.startswith("skipped"):
+    if text == "skipped" or (text.startswith("skipped") and text[7] in (" ", "\t", "'", '"')):
         return "SKIPPED"
     return _STATUS_WORDS.get(text)
+
+
+def _split_result(stripped: str) -> tuple[str, str, str]:
+    """Split `<head> ... <status>` in linear time, tolerating ` ... ` inside skip reasons."""
+    head, sep, tail = stripped.rpartition(" ... ")
+    if sep and _status_for(tail) is None:
+        idx = stripped.rfind(" ... skipped")
+        if idx >= 0:
+            cand_tail = stripped[idx + 5 :]
+            if _status_for(cand_tail) == "SKIPPED":
+                return stripped[:idx], " ... ", cand_tail
+    return head, sep, tail
 
 
 def parse_unittest(log: str) -> dict[str, TestStatus]:
@@ -105,14 +118,16 @@ def parse_unittest(log: str) -> dict[str, TestStatus]:
     # A name printed without a status is only claimed by the very next line.
     pending: str | None = None
     for raw in log.split("\n"):
+        if "\x1b" in raw:
+            raw = _ANSI_RE.sub("", raw)
         line = raw.rstrip()
         claimed, pending = pending, None
-        if not line.strip():
+        stripped = line.strip()
+        if not stripped:
             continue
 
-        # A named subtest message may itself contain ` ... `, so split at the
-        # final separator before the result word.
-        head, sep, tail = line.strip().rpartition(" ... ")
+        # A named subtest message or skip reason may itself contain ` ... `.
+        head, sep, tail = _split_result(stripped)
         if sep:
             m = _NAME_RE.match(head)
             if m:
@@ -128,7 +143,11 @@ def parse_unittest(log: str) -> dict[str, TestStatus]:
                     _record(out, claimed, status)
             continue
 
-        m = _NAME_RE.match(line.strip())
+        if stripped.endswith(" ..."):
+            # Parent of subtests (`test_x (pkg.C.test_x) ... `): not a docstring header.
+            continue
+
+        m = _NAME_RE.match(stripped)
         if m:
             pending = _canonical(m["method"], m["dotted"])
             continue
