@@ -1,0 +1,423 @@
+{
+  "repository": "https://github.com/LegoX/ProgramGen",
+  "revision": "4b766f9110b5439a882946492c8f2d72f7bb0451",
+  "license": "Apache-2.0",
+  "namespace": "repo2rlenv.pipelines.recipes.programgen.engine",
+  "files": [
+    {
+      "source": "src/__init__.py",
+      "destination": "engine/__init__.py",
+      "upstream_sha256": "01b857de63be91aa19a79f428e00005aef73ea40654c1f737810c93f9c289e11"
+    },
+    {
+      "source": "src/agent/__init__.py",
+      "destination": "engine/agent/__init__.py",
+      "upstream_sha256": "9b0127102906c69fba74e36a6d12b946d53e3d0d8209e79787c850250aa9879c"
+    },
+    {
+      "source": "src/agent/client.py",
+      "destination": "engine/agent/client.py",
+      "upstream_sha256": "b6d62fa7ecd85812526d9a13a1144ac62c351114e97a90e778c220f9cbfc1506"
+    },
+    {
+      "source": "src/agent/completion.py",
+      "destination": "engine/agent/completion.py",
+      "upstream_sha256": "ceb2453182cb36cab69e38d2c868014a2a819bb201bcb7142aba3480bad90b08"
+    },
+    {
+      "source": "src/agent/direct.py",
+      "destination": "engine/agent/direct.py",
+      "upstream_sha256": "1ae14e0ebe25ec401f27fa273cfc998563df64dc6c0b3a0dcfefacd8f99ef572"
+    },
+    {
+      "source": "src/agent/retry.py",
+      "destination": "engine/agent/retry.py",
+      "upstream_sha256": "358ddd8b1a55c9bd8b6cb07ae6d0b5d659e3982075747dc9a04855ddac6c5250"
+    },
+    {
+      "source": "src/agent/usage.py",
+      "destination": "engine/agent/usage.py",
+      "upstream_sha256": "ed4e27243937b6e218643cda7f59071bb215343d28e8d03f05509f2ee8c43045"
+    },
+    {
+      "source": "src/artifacts/__init__.py",
+      "destination": "engine/artifacts/__init__.py",
+      "upstream_sha256": "de8f19dd2d4a5335da0d960af06c4d8d701a94222e5c4b2ad0bfc8fc4209ea01"
+    },
+    {
+      "source": "src/artifacts/formats.py",
+      "destination": "engine/artifacts/formats.py",
+      "upstream_sha256": "119d30ff0472c4b8134e644d558b3fe45a6ef12399ee8bb9ea91f68c03d0585b"
+    },
+    {
+      "source": "src/artifacts/harbor.py",
+      "destination": "engine/artifacts/harbor.py",
+      "upstream_sha256": "747696595c8eb6f35120afa17450e1662a7ea2e0d3f5bec83b36d961bb3d89ca"
+    },
+    {
+      "source": "src/artifacts/oracle_runtime.py",
+      "destination": "engine/artifacts/oracle_runtime.py",
+      "upstream_sha256": "83bfd07ff4e4a56611388ee34d8a34b38f0fa16734e405dc63213a2a1bca9a98"
+    },
+    {
+      "source": "src/artifacts/outcomes.py",
+      "destination": "engine/artifacts/outcomes.py",
+      "upstream_sha256": "ed8ddfa58b466630d09438bae1146d95701ee5445fc0d502067f1e8daa47c2c7"
+    },
+    {
+      "source": "src/artifacts/reference_oracle.py",
+      "destination": "engine/artifacts/reference_oracle.py",
+      "upstream_sha256": "1f95483d06470aa342210c4287342e03d3e98ad855d158fcfa41ebde3602ee0c"
+    },
+    {
+      "source": "src/config.py",
+      "destination": "engine/config.py",
+      "upstream_sha256": "375f3aab3ab11e4db396745ab97a7519271d9b40088b83a6e3b2ff7c64eaf7b5"
+    },
+    {
+      "source": "src/diagnostics.py",
+      "destination": "engine/diagnostics.py",
+      "upstream_sha256": "081c4de273eb2648cae95ada467888fef009b4a752a3b22be0e1fc80f18ec4b0"
+    },
+    {
+      "source": "src/execution/__init__.py",
+      "destination": "engine/execution/__init__.py",
+      "upstream_sha256": "2d9efcb9bf870070cc6ce03872c4d2020bda18b59e74d9b548f05bfb991bf72f"
+    },
+    {
+      "source": "src/execution/probes.py",
+      "destination": "engine/execution/probes.py",
+      "upstream_sha256": "6c32bd92acd779562985cdab1efcde73ab44a67e6a8414ffa2f9bc8d9bfa9ae3"
+    },
+    {
+      "source": "src/execution/runtime.py",
+      "destination": "engine/execution/runtime.py",
+      "upstream_sha256": "47c03408930db38ee50b90d992baa7d395907bd3ca710332480de5eeb513ce07"
+    },
+    {
+      "source": "src/execution/sandbox.py",
+      "destination": "engine/execution/sandbox.py",
+      "upstream_sha256": "a928b6b9bab9ba554be64c86a8d27a8fd10b2add1774f208d52e774d09e5ec18"
+    },
+    {
+      "source": "src/execution/scheduling.py",
+      "destination": "engine/execution/scheduling.py",
+      "upstream_sha256": "15cfee3f9de031657203e73d0e88012bcc7d6bd5f181e2aef3866e02ba34bc7b"
+    },
+    {
+      "source": "src/execution/state.py",
+      "destination": "engine/execution/state.py",
+      "upstream_sha256": "3a94a0a3321b7893ce9d9a631a88d2a368368deca0e7d0edc673c71834af53c8"
+    },
+    {
+      "source": "src/inventory/__init__.py",
+      "destination": "engine/inventory/__init__.py",
+      "upstream_sha256": "2f57fabb6afcc04fea70d23f0c581e4748e058ccaf10e75825e89a8c61246bbf"
+    },
+    {
+      "source": "src/inventory/github.py",
+      "destination": "engine/inventory/github.py",
+      "upstream_sha256": "8b1d12ce5c611b9cad22a5ce46bdd5454d86f32920b33a78db1685a031da98e9"
+    },
+    {
+      "source": "src/inventory/inputs.py",
+      "destination": "engine/inventory/inputs.py",
+      "upstream_sha256": "689cd0f57e35f50c946e05611fa92cadcfd7063303c54ce000728234fb35728c"
+    },
+    {
+      "source": "src/inventory/repository.py",
+      "destination": "engine/inventory/repository.py",
+      "upstream_sha256": "9830940454f65e3d442873e05362ee1855c12984e84ddec5158bb22fd97cc97e"
+    },
+    {
+      "source": "src/models.py",
+      "destination": "engine/models.py",
+      "upstream_sha256": "0d73fc5fe4912d22f31cf2c6dc2587aa7b76da0f23a1e926925d4758d8a6b09b"
+    },
+    {
+      "source": "src/modes/__init__.py",
+      "destination": "engine/modes/__init__.py",
+      "upstream_sha256": "4cfe99c62ae209dbac903b7ba93bb8cd818268cdb548e06a3b0e472b669d7f31"
+    },
+    {
+      "source": "src/modes/base.py",
+      "destination": "engine/modes/base.py",
+      "upstream_sha256": "89269522782fa28cdc673d08ca743d26fe6225d3780635e07c7c7aa98bc13b8e"
+    },
+    {
+      "source": "src/modes/forward/__init__.py",
+      "destination": "engine/modes/forward/__init__.py",
+      "upstream_sha256": "0653e8c0969ffb3397572f05dc6f830f764d5d213fe6f222f0cf56ffa9fd7931"
+    },
+    {
+      "source": "src/modes/forward/contracts.py",
+      "destination": "engine/modes/forward/contracts.py",
+      "upstream_sha256": "3dbfbd3ac59fdfe447ec661c573f6ea00de39cf10fcc58cf3beae879febc7755"
+    },
+    {
+      "source": "src/modes/forward/docs.py",
+      "destination": "engine/modes/forward/docs.py",
+      "upstream_sha256": "684dd29b58ddfee652830ed2706b729b0623a43df9eb9a42e9d81caa40709997"
+    },
+    {
+      "source": "src/modes/forward/document_rendering.py",
+      "destination": "engine/modes/forward/document_rendering.py",
+      "upstream_sha256": "0152d93ef3f2e2b31086c0dec2d69550445bba33a2ec4712934ec4a907c53fc1"
+    },
+    {
+      "source": "src/modes/forward/document_review.py",
+      "destination": "engine/modes/forward/document_review.py",
+      "upstream_sha256": "e72b5ab9ca743a23b84a471350d1aab28297bbb786385ed44df27a26ec6f36c9"
+    },
+    {
+      "source": "src/modes/forward/env.py",
+      "destination": "engine/modes/forward/env.py",
+      "upstream_sha256": "275e708bfcd07fc2d0d2f56072b83f57af4bd4c9b3c59a9dcbbee8d5c2705580"
+    },
+    {
+      "source": "src/modes/forward/env_agent.py",
+      "destination": "engine/modes/forward/env_agent.py",
+      "upstream_sha256": "c472710f07f3479b398ed85988cb5aa2e43dad8944d2b758b15570da52c95abb"
+    },
+    {
+      "source": "src/modes/forward/go_tests.py",
+      "destination": "engine/modes/forward/go_tests.py",
+      "upstream_sha256": "6e87a7ea7e0d4ee610dd8ecebcbec22792337db051ab733b1adb4b033b85a00f"
+    },
+    {
+      "source": "src/modes/forward/grader.py",
+      "destination": "engine/modes/forward/grader.py",
+      "upstream_sha256": "17ea0a11d5cf76f6906e35a0023be020eedccba52a9ed3c0d65fe1600a8bb388"
+    },
+    {
+      "source": "src/modes/forward/measurement.py",
+      "destination": "engine/modes/forward/measurement.py",
+      "upstream_sha256": "893b13f731f7263ad29eda2b24ebe8c2a89e7ff398d09b5f3612563a1efea0cb"
+    },
+    {
+      "source": "src/modes/forward/mode.py",
+      "destination": "engine/modes/forward/mode.py",
+      "upstream_sha256": "f428b2a6cb440268664839bc54b0fce43b5489bf6ee85ad103ee42896a37787c"
+    },
+    {
+      "source": "src/modes/forward/output.py",
+      "destination": "engine/modes/forward/output.py",
+      "upstream_sha256": "b5c9007ca58e3dde9f38add1717439480cf9127b67be55ad7baee3f540e67bce"
+    },
+    {
+      "source": "src/modes/forward/prerequisite_recipe.py",
+      "destination": "engine/modes/forward/prerequisite_recipe.py",
+      "upstream_sha256": "41ffd997427a9c7fee0ee58105e86fafd456b4e8fc2f1b21ab125032b7e9c5e1"
+    },
+    {
+      "source": "src/modes/forward/profiles.py",
+      "destination": "engine/modes/forward/profiles.py",
+      "upstream_sha256": "fbf0c3fbf0ff111603f19469370a95a6441acf74b4fcdbbd5cfadc8e9d0e9e5c"
+    },
+    {
+      "source": "src/modes/forward/python_api.py",
+      "destination": "engine/modes/forward/python_api.py",
+      "upstream_sha256": "05727e82d96b1260996374a72f7990fda8542b6a7a7c723d84d3712f7373b3f1"
+    },
+    {
+      "source": "src/modes/forward/python_dependencies.py",
+      "destination": "engine/modes/forward/python_dependencies.py",
+      "upstream_sha256": "49c9af3e82e7eb2f1c6a35ed4677d1ffe4e519bfbae261d70264ed44360454b3"
+    },
+    {
+      "source": "src/modes/forward/python_install.py",
+      "destination": "engine/modes/forward/python_install.py",
+      "upstream_sha256": "11c7b2edc496d389206f38c97353825ee50ac10ff038fed68f30c2f403f281e2"
+    },
+    {
+      "source": "src/modes/forward/test_contracts.py",
+      "destination": "engine/modes/forward/test_contracts.py",
+      "upstream_sha256": "5c906ec47731d3dc4359819077e58dcb8d79aad21dacd72f24b333fd4785bb87"
+    },
+    {
+      "source": "src/modes/forward/test_payloads.py",
+      "destination": "engine/modes/forward/test_payloads.py",
+      "upstream_sha256": "6064fb851ef040b01b6f8ee42475503909d7f080918b39638eacc31416bdbddf"
+    },
+    {
+      "source": "src/modes/forward/test_reports.py",
+      "destination": "engine/modes/forward/test_reports.py",
+      "upstream_sha256": "c076332125b1dfcc9c085e989dc5ef80d3ee8f05a0ecbff6b91cc954e1baef22"
+    },
+    {
+      "source": "src/modes/registry.py",
+      "destination": "engine/modes/registry.py",
+      "upstream_sha256": "096cfff05547c57a3e822ffe32095b93da73fff866c787d00c050add7b71799e"
+    },
+    {
+      "source": "src/modes/reverse/__init__.py",
+      "destination": "engine/modes/reverse/__init__.py",
+      "upstream_sha256": "fea5a0eb6166fd3d1e8797b6aba23d4a535b65dc2a5418b909068693f59c94d2"
+    },
+    {
+      "source": "src/modes/reverse/behavior_tests.py",
+      "destination": "engine/modes/reverse/behavior_tests.py",
+      "upstream_sha256": "40c7b42554d334bb401cc68c9fdda3c26a3bb167c813cb369298ed73dab9672c"
+    },
+    {
+      "source": "src/modes/reverse/mode.py",
+      "destination": "engine/modes/reverse/mode.py",
+      "upstream_sha256": "3997f3b85b78a46098c348b371d673e4e734c28d19795f42b706bd1bb4fb1627"
+    },
+    {
+      "source": "src/modes/reverse/output.py",
+      "destination": "engine/modes/reverse/output.py",
+      "upstream_sha256": "df28619da09595148ac5a27101dd98449afc4064af8813572614042b85079fce"
+    },
+    {
+      "source": "src/modes/reverse/reference.py",
+      "destination": "engine/modes/reverse/reference.py",
+      "upstream_sha256": "8172690421983ea3f105293583bb597a2de20a19b89c6c481059b26d9ecf6544"
+    },
+    {
+      "source": "src/modes/reverse/test_artifacts.py",
+      "destination": "engine/modes/reverse/test_artifacts.py",
+      "upstream_sha256": "97227350f3df53d5a1b1e85fa229e27c0234eb05a1d968d14e04b5e940cf55b6"
+    },
+    {
+      "source": "src/modes/reverse/tests.py",
+      "destination": "engine/modes/reverse/tests.py",
+      "upstream_sha256": "6668319829a522d4ba79b52d671011f419ef0b6719bb7fbf96261fb42a38abc0"
+    },
+    {
+      "source": "src/network.py",
+      "destination": "engine/network.py",
+      "upstream_sha256": "24dd3d073bf5ed04a109f8bda5e93406d151f1af05866bb9e6404dfac7083c35"
+    },
+    {
+      "source": "src/pipeline.py",
+      "destination": "engine/pipeline.py",
+      "upstream_sha256": "5878d0e319cae986638782e185c01694ca99e505459f8f887f52bebc78d0fdd9"
+    },
+    {
+      "source": "src/production.py",
+      "destination": "engine/production.py",
+      "upstream_sha256": "7842ba94a1f2ca5e1fec23372925eb72421a69590948792530b05bfe86cf2490"
+    },
+    {
+      "source": "src/resources/__init__.py",
+      "destination": "engine/resources/__init__.py",
+      "upstream_sha256": "12f8252eca4b2f035326236a43b03cbe587aeea4810fe50807768b5cf7407c8a"
+    },
+    {
+      "source": "src/resources/prompts/programbench-agent-first-v1.txt",
+      "destination": "engine/resources/prompts/programbench-agent-first-v1.txt",
+      "upstream_sha256": "2c8b75eff3a6ab4d352f2f67432dbe52cb1ea205fe9d72de75febc1c396c1bc3"
+    },
+    {
+      "source": "src/resources/rendering.py",
+      "destination": "engine/resources/rendering.py",
+      "upstream_sha256": "dea8021e6576ec95129a512d7795217ec7ccf75a99caa9bb68db2f9ab4b42ef3"
+    },
+    {
+      "source": "src/verification/__init__.py",
+      "destination": "engine/verification/__init__.py",
+      "upstream_sha256": "ea35f03fb29544e00603d7046134b5b149e545177a6656e0528b1b58149cbb8c"
+    },
+    {
+      "source": "src/verification/_source_probe.py",
+      "destination": "engine/verification/_source_probe.py",
+      "upstream_sha256": "0b1776d9e4fc8576f051edfd5bf965a234d07d1934023885e10e0ec479a46991"
+    },
+    {
+      "source": "src/verification/artifacts.py",
+      "destination": "engine/verification/artifacts.py",
+      "upstream_sha256": "dd78298a5b854177462f9e5965724845451f781af0ab49855aa5d6cbf457f5ce"
+    },
+    {
+      "source": "src/verification/checks.py",
+      "destination": "engine/verification/checks.py",
+      "upstream_sha256": "241b9af426467a7ab40eaed1e9dbd7165067cbe3385f9b5648dd88ae3d7ed234"
+    },
+    {
+      "source": "src/verification/consumer.py",
+      "destination": "engine/verification/consumer.py",
+      "upstream_sha256": "f76a8ba481fde4c07d35e7c8594c6ff54dc732ffeb4b6de8257b5178e3ffd6e7"
+    },
+    {
+      "source": "src/verification/forward.py",
+      "destination": "engine/verification/forward.py",
+      "upstream_sha256": "b132583eaff7f8e298d1124cb34730ba8b19c8363eaed335bc24e8d6c38f0b0b"
+    },
+    {
+      "source": "src/verification/generation.py",
+      "destination": "engine/verification/generation.py",
+      "upstream_sha256": "22403379d3377633baa0f4c0abc8af9e2768f552c2e76bdc16734c95ccfec19b"
+    },
+    {
+      "source": "src/verification/policy.py",
+      "destination": "engine/verification/policy.py",
+      "upstream_sha256": "95541a782750cdbc297ec27a05390ebe75759b568d757d85469722c3d7fff751"
+    },
+    {
+      "source": "src/verification/reverse.py",
+      "destination": "engine/verification/reverse.py",
+      "upstream_sha256": "e28ace944c2a4d391c064afe49da8affa0bb83cac1502ac4d8d3dee356f895cb"
+    },
+    {
+      "source": "src/verification/semantics.py",
+      "destination": "engine/verification/semantics.py",
+      "upstream_sha256": "bff06cad54dfe604c25265f0be79d4d259a09bea3e15bd6be5bcf1510c5da3e4"
+    },
+    {
+      "source": "src/verification/target_sources.py",
+      "destination": "engine/verification/target_sources.py",
+      "upstream_sha256": "8dc6e0f93fcd2c7039fb593d9c2bfb4fc91978e8645dd12a04a529d682e33bda"
+    },
+    {
+      "source": "src/verification/verify.py",
+      "destination": "engine/verification/verify.py",
+      "upstream_sha256": "609883ec3b0060a47f9ae78a5beea4f0e4e8ffe7a39db73d068adc89fec70079"
+    },
+    {
+      "source": "tests/test_harbor_runtime.py",
+      "destination": "tests/programgen/test_harbor_runtime.py",
+      "upstream_sha256": "d83aedb540c406225207d53340bc633f2050f0d4ea613b080e3df631428357e9"
+    },
+    {
+      "source": "tests/test_verification.py",
+      "destination": "tests/programgen/test_verification.py",
+      "upstream_sha256": "50dd5bfd27061eb72cf531726a0f152ecb01318e2b528849036a9f4999cda434"
+    },
+    {
+      "source": "tests/test_effective_behavior.py",
+      "destination": "tests/programgen/test_effective_behavior.py",
+      "upstream_sha256": "9d04ae0c6f8f39b82a8146b63df7125ea54f71270ef74ee27c19801c1ff84d6c"
+    },
+    {
+      "source": "tests/test_review_source_bound.py",
+      "destination": "tests/programgen/test_review_source_bound.py",
+      "upstream_sha256": "e31f5ef3a65b15a80935efb7ba5722246ddf23e9ca539dade388e6fdd2f6bac2"
+    },
+    {
+      "source": "tests/legacy/modes/forward/test_artifact_contract.py",
+      "destination": "tests/programgen/test_artifact_contract.py",
+      "upstream_sha256": "e528bb2be4cf999ffb8775c6e4174f5a04ae807e8bd24bdec96dcf430a1a192e"
+    },
+    {
+      "source": "tests/legacy/modes/forward/test_closed_book_artifact_sweep.py",
+      "destination": "tests/programgen/test_closed_book_artifact_sweep.py",
+      "upstream_sha256": "5cb9375866fbd816c070f5d7c516d8b7d61f4f39a982271407c8d48acfe0aa45"
+    },
+    {
+      "source": "configs/forward.toml",
+      "destination": "presets/forward.toml",
+      "upstream_sha256": "5324815e957faabca9afe73743f999c0ffbe3718c38a96ca064301c36a2f19fc"
+    },
+    {
+      "source": "configs/reverse.toml",
+      "destination": "presets/reverse.toml",
+      "upstream_sha256": "5c4401ea68babf188774b94810cc62f1b4f6ac71a9c0b21c7aa08b38be3ea5a5"
+    },
+    {
+      "source": "tools/images/Dockerfile",
+      "destination": "images/Dockerfile",
+      "upstream_sha256": "3d0722cb762922dee1ef1140ff4ab1feb2465ef1f8d83f53e9dd3eb2dae44ad5"
+    }
+  ]
+}

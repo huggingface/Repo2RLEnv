@@ -26,6 +26,7 @@ class RecipeInfo(BaseModel):
 # Entries are added only with an owned implementation and tests. Optional cloud
 # or model libraries are imported when running, never while listing recipes.
 IMPLEMENTATIONS: dict[str, str] = {
+    "programgen": "repo2rlenv.pipelines.recipes.programgen.pipeline:ProgramGenPipeline",
     "frontiersmith": "repo2rlenv.pipelines.recipes.frontiersmith.pipeline:FrontierSmithPipeline",
     "codemidas": "repo2rlenv.pipelines.recipes.codemidas.pipeline:CodeMidasPipeline",
     "scaler": "repo2rlenv.pipelines.recipes.scaler.pipeline:ScalerPipeline",

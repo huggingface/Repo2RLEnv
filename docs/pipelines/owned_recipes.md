@@ -25,6 +25,7 @@ flowchart TD
   R --> SM["SWE-smith: introduce a source defect"]
   R --> SF["SWE-Flow / R2E: remove an implementation"]
   R --> CM["CodeMidas: design a feature and observed verifier"]
+  R --> PG["ProgramGen: reconstruct a library or native program"]
   R --> CG["CLI-Gym: damage the environment"]
   P --> SG["SWE-gen: reverse supplied PR changes"]
   P --> HG["SWE-Next / R2E-Gym: mine historical changes"]
@@ -42,6 +43,7 @@ flowchart TD
 | [SWE-gen](pr_to_env.md) | `pr_to_env / swe_gen` | Explicit merged PR URLs | PR-head implementation |
 | [SWE-Flow](repo_reconstruct.md) | `repo_reconstruct / swe_flow` | Healthy Python repo | Original scheduled functions |
 | [CodeMidas](codemidas.md) | `repo_reconstruct / codemidas` | Working repository or pinned Stack v3 row | Original selected implementation |
+| [ProgramGen](programgen.md) | `repo_reconstruct / programgen` | Pinned repository manifest | Original library or isolated native executable |
 | [R2E](r2e.md) | `equivalence_tests / r2e` | Documented repo functions | Original function in private verifier |
 | [SWE-Next](swe_next.md) | `pr_runtime / swe_next` | Repository PR history | Post-change source at merge revision |
 | [R2E-Gym](r2e_gym.md) | `commit_runtime / r2e_gym` | First-parent history | Post-change source |
@@ -57,7 +59,7 @@ flowchart TD
 
 `pipeline.name` names the generation family, and `recipe` picks the
 research-inspired implementation within it. Leave out the recipe and you get the
-existing native behavior. All 16 recipes are experimental. SEC-bench is deferred
+existing native behavior. These recipes are experimental. SEC-bench is deferred
 and not implemented.
 
 ```bash

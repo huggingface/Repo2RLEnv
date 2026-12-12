@@ -1105,5 +1105,23 @@
     "full_method_accepted": 0,
     "paper": "https://arxiv.org/abs/2609.22068",
     "pr": "https://github.com/huggingface/Repo2RLEnv/pull/165"
+  },
+  "programgen_release": {
+    "published_on": "2026-12-10",
+    "repo_id": "FineEnvs/repo2rlenv-programgen",
+    "artifact_commit": "37ee1b45a48ccee52c92d3377bd550e8491da400",
+    "published_tasks": 101,
+    "mode_counts": {
+      "forward": 100,
+      "reverse": 1
+    },
+    "quality_counts": {
+      "needs_repair": 100,
+      "unverified": 1
+    },
+    "remote_file_identities_checked": 12036,
+    "archive_sha256": "aa9cabd9fe5f359dae4c28e8b64669cd28ec45447af6d847c2284b1f95d4036d",
+    "original_construction_payloads_reconstructed": 101,
+    "license_notices_in_archive": 4
   }
 }

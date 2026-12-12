@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from repo2rlenv.spec.programgen_options import ProgramGenOptions
 from repo2rlenv.spec.recipe_options import (
     CodeMidasOptions,
     DataArcOptions,
@@ -344,6 +345,7 @@ OPTIONS_REGISTRY: dict[str, type[BaseModel]] = {
 
 
 RECIPE_OPTIONS_REGISTRY: dict[str, type[BaseModel]] = {
+    "programgen": ProgramGenOptions,
     "frontiersmith": FrontierSmithOptions,
     "codemidas": CodeMidasOptions,
     "scaler": ScalerOptions,

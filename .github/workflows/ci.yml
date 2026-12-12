@@ -204,7 +204,7 @@ jobs:
   separate-verifier:
     name: Separate verifier attacks and Harbor
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -224,6 +224,7 @@ jobs:
           tests/test_separate_verifier_harbor.py
           tests/test_multi_step_harbor.py
           tests/test_validate_fresh_stages_container.py
+          tests/test_programgen_harbor.py
   egress-controls:
     name: Go/Rust solve-time egress controls
     runs-on: ubuntu-latest

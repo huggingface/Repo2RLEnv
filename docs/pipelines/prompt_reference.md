@@ -83,6 +83,7 @@ The complete references below contain:
 | SWE-Flow | Function docstrings → test-based specification | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/swe_flow/) |
 | FrontierSmith | Formulation mutation → review → baseline and sampled programs → idea divergence → test generator → scorer → independent feasibility → infrastructure review → execution/repair | [Prompts and assembly](prompts/frontiersmith.md) |
 | CodeMidas | Source exploration → behavioral contract → observed tests → assertion review → rollout review and screening | [Prompts and assembly](prompts/codemidas.md) |
+| ProgramGen | Setup repair → capability outline → specification/critic/repair, or native behavior tests and clean usage docs | [Prompts and assembly](prompts/programgen.md) |
 | R2E | Differential tests → execution/coverage → refined specification | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/r2e/) |
 | TMax | Template → initial tests → final tests → environment/reference | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/tmax/) |
 | Endless Terminals | Template → initial tests → final tests → environment/reference | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/endless_terminals/) |

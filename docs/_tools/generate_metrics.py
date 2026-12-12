@@ -230,6 +230,30 @@ def frontiersmith_tables(row: dict) -> tuple[list[str], list[str]]:
     return releases, costs
 
 
+def programgen_release(row: dict | None) -> list[str]:
+    if row is None:
+        return []
+    count = row["published_tasks"]
+    labels = row["quality_counts"]
+    if (
+        sum(labels.values()) != count
+        or sum(row["mode_counts"].values()) != count
+        or labels.get("verified", 0) != 0
+    ):
+        raise ValueError("ProgramGen release counts disagree")
+    url = "https://huggingface.co/datasets/" + row["repo_id"]
+    return [
+        "## ProgramGen: December 2026",
+        "",
+        f"**{count} additional Harbor tasks: {row['mode_counts']['forward']} forward Python libraries and {row['mode_counts']['reverse']} reverse jq task.** Published {row['published_on']} as experimental construction artifacts: **{labels['needs_repair']} `needs_repair`, {labels['unverified']} `unverified`, and none independently accepted**.",
+        "",
+        f"[Download the dataset]({url}) or read its [pinned manifest]({url}/resolve/{row['artifact_commit']}/manifest.json). The release includes complete task folders, a mode-preserving archive, a pinned registry, portable evidence and license notices. All task identities and original construction payloads were checked after downloading the published archive.",
+        "",
+        "Publication changes only task metadata and retains each original configuration alongside its certificate. Forward tasks retain a shared-runtime reward-forging defect; jq needs broader independent review. The new private-verifier implementation does not retroactively repair these artifacts. See [results, limitations and costs](programgen_results.md).",
+        "",
+    ]
+
+
 def render(data: dict, frontiersmith: dict, audit: dict) -> dict[str, str]:
     rows = data["pipelines"]
     by_name = {row["recipe"]: row for row in rows}
@@ -254,14 +278,14 @@ def render(data: dict, frontiersmith: dict, audit: dict) -> dict[str, str]:
     releases = [
         "# Published Harbor datasets",
         "",
-        "Published results cover the six native pipelines, Tasksmith and 14 research recipes. Local collections are reported separately and are not included in published totals.",
+        "Published results cover native pipelines, Tasksmith and research recipes. Each cohort retains its own measurement date and validation scope. Local collections are reported separately and are not included in published totals.",
         "",
         f"Browse every dataset in the [Repo2RLEnv collection](https://huggingface.co/collections/{data['collection']}) on the Hugging Face Hub.",
         "",
         *native_releases,
         "## Tasksmith and research recipes",
         "",
-        f"**{sum(r['published_tasks'] for r in rows):,} tasks across {len(rows)} datasets.** Each dataset contains complete Harbor task directories, archives and a registry pinned to its artifact revision.",
+        f"**September 2026 cohort: {sum(r['published_tasks'] for r in rows):,} tasks across {len(rows)} datasets.** Each dataset contains complete Harbor task directories, archives and a registry pinned to its artifact revision.",
         "",
         "| Pipeline | Tasks | Evaluation labels | Dataset and pinned manifest |",
         "|---|---:|---|---|",
@@ -276,10 +300,11 @@ def render(data: dict, frontiersmith: dict, audit: dict) -> dict[str, str]:
         )
     releases += [
         "",
+        *programgen_release(data.get("programgen_release")),
         *local_releases,
         "## What the labels establish",
         "",
-        f"The Tasksmith and research-recipe release contains **{labels_total['verified']:,} verified, {labels_total['needs_repair']:,} needing repair and {labels_total['unverified']:,} unverified** tasks. These totals exclude the historical native inventories above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.",
+        f"The September Tasksmith and research-recipe cohort contains **{labels_total['verified']:,} verified, {labels_total['needs_repair']:,} needing repair and {labels_total['unverified']:,} unverified** tasks. These totals exclude the historical native inventories and the December ProgramGen release above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.",
         "",
         "Publication checks for those 15 datasets compared 214,097 file identities and parsed every selected task with Harbor. This establishes artifact integrity and format, not semantic quality of every task. See [evaluation labels](task_evaluation_labels.md), [yield and cost](economics.md), and [how to publish](dataset_release.md).",
         "",

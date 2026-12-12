@@ -3,7 +3,7 @@ title: "Published Harbor datasets"
 navTitle: "Published datasets"
 ---
 
-Published results cover the six native pipelines, Tasksmith and 14 research recipes. Local collections are reported separately and are not included in published totals.
+Published results cover native pipelines, Tasksmith and research recipes. Each cohort retains its own measurement date and validation scope. Local collections are reported separately and are not included in published totals.
 
 Browse every dataset in the [Repo2RLEnv collection](https://huggingface.co/collections/FineEnvs/repo2rlenv-verifiable-rl-environments-6aa82300d7494c050f50508d) on the Hugging Face Hub.
 
@@ -24,7 +24,7 @@ These tasks have **historical evidence scopes**, not retrospectively assigned `v
 
 ## Tasksmith and research recipes
 
-**1,330 tasks across 15 datasets.** Each dataset contains complete Harbor task directories, archives and a registry pinned to its artifact revision.
+**September 2026 cohort: 1,330 tasks across 15 datasets.** Each dataset contains complete Harbor task directories, archives and a registry pinned to its artifact revision.
 
 | Pipeline | Tasks | Evaluation labels | Dataset and pinned manifest |
 |---|---:|---|---|
@@ -44,6 +44,14 @@ These tasks have **historical evidence scopes**, not retrospectively assigned `v
 | [dataarc](dataarc.md) | 100 | 100 unverified | [Dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-dataarc) · [Manifest](https://huggingface.co/datasets/FineEnvs/repo2rlenv-dataarc/resolve/eec33b1d7cafd420a2ad05eacabc2023e85bdd6c/manifest.json) |
 | [tasksmith](tasksmith.md) | 50 | 50 verified | [Dataset](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith) · [Manifest](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/resolve/2961be38506e8990656a67a21b9d8d5dd6606ec5/manifest.json) |
 
+## ProgramGen: December 2026
+
+**101 additional Harbor tasks: 100 forward Python libraries and 1 reverse jq task.** Published 2026-12-10 as experimental construction artifacts: **100 `needs_repair`, 1 `unverified`, and none independently accepted**.
+
+[Download the dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen) or read its [pinned manifest](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen/resolve/37ee1b45a48ccee52c92d3377bd550e8491da400/manifest.json). The release includes complete task folders, a mode-preserving archive, a pinned registry, portable evidence and license notices. All task identities and original construction payloads were checked after downloading the published archive.
+
+Publication changes only task metadata and retains each original configuration alongside its certificate. Forward tasks retain a shared-runtime reward-forging defect; jq needs broader independent review. The new private-verifier implementation does not retroactively repair these artifacts. See [results, limitations and costs](programgen_results.md).
+
 ## Local collections awaiting publication
 
 [CodeMidas](codemidas.md) has **100 staged Harbor tasks**, separate from the published totals above. The 2026-09-25 campaign generated 128 exports; 101 passed ordinary solver review, 26 had demonstrated verifier/instruction defects and 1 remained unresolved.
@@ -54,7 +62,7 @@ The curated collection has **200 baseline failures and 400 oracle passes**, plus
 
 ## What the labels establish
 
-The Tasksmith and research-recipe release contains **50 verified, 5 needing repair and 1,275 unverified** tasks. These totals exclude the historical native inventories above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.
+The September Tasksmith and research-recipe cohort contains **50 verified, 5 needing repair and 1,275 unverified** tasks. These totals exclude the historical native inventories and the December ProgramGen release above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.
 
 Publication checks for those 15 datasets compared 214,097 file identities and parsed every selected task with Harbor. This establishes artifact integrity and format, not semantic quality of every task. See [evaluation labels](task_evaluation_labels.md), [yield and cost](economics.md), and [how to publish](dataset_release.md).
 

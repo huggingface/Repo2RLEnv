@@ -7,6 +7,8 @@ Evidence audited **2026-09-30**. Recipe/Tasksmith samples were measured Septembe
 
 Read the [stage costs, models, tokens and compute](experiment_accounting.md) for each recipe, or the [published inventory](releases.md) for dataset versions and quality labels.
 
+The separate [ProgramGen reproduction](programgen_results.md), measured December 10, 2026, reports construction exports, sampled quality findings and campaign costs. Those amounts are outside the historical September subtotal below.
+
 ```mermaid
 flowchart TD
     A[Candidate discovery and screening] --> B[Author task and verifier]

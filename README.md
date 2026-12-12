@@ -87,8 +87,11 @@ test-based rewards, choose `pr_runtime` or Tasksmith instead.
 
 The recipes include **SWE-smith, SWE-gen, SWE-Next, R2E, R2E-Gym, SWE-Flow,
 CodeMidas, SETA Seed2Synth, SETA Evol, TMax, Endless Terminals, TerminalWorld,
-CLI-Gym, DataArc, SCALER and FrontierSmith**. Their implementation lives in this
+CLI-Gym, DataArc, SCALER, FrontierSmith and ProgramGen**. Their implementation lives in this
 repository, with [upstream credits and retained licenses](THIRD_PARTY_NOTICES.md).
+The experimental [ProgramGen reproduction](docs/pipelines/programgen.md) rebuilds
+libraries or native programs. Its [101 published Harbor tasks](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen)
+retain explicit repair and review labels; the guide records the validation blockers.
 
 ```bash
 repo2rlenv pipelines list

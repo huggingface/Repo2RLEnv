@@ -361,5 +361,23 @@
     },
     "rfc": "0032-frontiersmith-recipe.md",
     "target": 10
+  },
+  {
+    "id": "programgen",
+    "title": "ProgramGen repository reconstruction",
+    "pipeline": "repo_reconstruct",
+    "source_kinds": [
+      "seeds"
+    ],
+    "summary": "Reconstruct a library from generated specifications or a native CLI from its reference behavior; certify the Harbor bundle in a cloud worker.",
+    "upstream": {
+      "paper": "https://arxiv.org/abs/2612.03336",
+      "repository": "https://github.com/LegoX/ProgramGen",
+      "commit": "4b766f9110b5439a882946492c8f2d72f7bb0451",
+      "license": "Apache-2.0",
+      "retained_material": true
+    },
+    "rfc": "0036-programgen-reconstruction.md",
+    "target": 100
   }
 ]

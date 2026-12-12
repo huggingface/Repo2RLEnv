@@ -65,6 +65,24 @@ class ReleasePlan(BaseModel):
     economics: dict = Field(default_factory=dict)
     citations: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    license_notices: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("license_notices")
+    @classmethod
+    def valid_license_notices(cls, value):
+        names = set()
+        for name, content in value.items():
+            if (
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,120}", name)
+                or ".." in name
+                or name.casefold() in names
+                or not content.strip()
+            ):
+                raise ValueError(
+                    "License notices need distinct portable basenames and nonempty text"
+                )
+            names.add(name.casefold())
+        return value
 
     @field_validator("repo_id")
     @classmethod
@@ -90,6 +108,35 @@ def _files(root: Path) -> dict:
             "bytes": path.stat().st_size,
         }
     return records
+
+
+def _storage_attributes(root: Path) -> str:
+    """Declare binary and large files before the Hub can amend the attributes."""
+    lines = ["# Generated for this release; binary artifacts use Hub object storage."]
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        # Large text patches also use object storage. Omitting them lets the
+        # Hub append rules during upload, invalidating our sealed file manifest.
+        needs_storage = path.stat().st_size >= 10_000_000
+        if not needs_storage:
+            content = path.read_bytes()
+            try:
+                content.decode("utf-8")
+                needs_storage = b"\0" in content
+            except UnicodeDecodeError:
+                needs_storage = True
+        if needs_storage:
+            name = path.relative_to(root).as_posix()
+            # The Hub's HTTP preupload parser does not recognize Git's C-quoted
+            # paths. Keep patterns unquoted; bracket-escape glob characters and
+            # use a single-character wildcard for whitespace. This may route a
+            # similarly named text fixture to object storage too, without
+            # changing its bytes or excluding it from the release.
+            escapes = {"*": "[*]", "?": "[?]", "[": "[[]", "]": "[]]"}
+            pattern = "".join("?" if char.isspace() else escapes.get(char, char) for char in name)
+            lines.append(pattern + " filter=lfs diff=lfs merge=lfs -text")
+    return "\n".join(lines) + "\n"
 
 
 def stage_release(plan: ReleasePlan, destination: Path) -> dict:
@@ -210,8 +257,14 @@ def stage_release(plan: ReleasePlan, destination: Path) -> dict:
                     )
                     + "\n"
                 )
+        if plan.license_notices:
+            (temporary / "licenses").mkdir()
+            for name, content in sorted(plan.license_notices.items()):
+                (temporary / "licenses" / name).write_text(content, encoding="utf-8", newline="")
         with tarfile.open(temporary / "tasks.tar.gz", "w:gz") as archive:
             archive.add(temporary / "tasks", arcname="tasks")
+            if plan.license_notices:
+                archive.add(temporary / "licenses", arcname="licenses")
         (temporary / "README.md").write_text(_card(plan, manifest))
         (temporary / "LICENSES.md").write_text(
             "# Source licenses and attribution\n\n"
@@ -223,7 +276,13 @@ def stage_release(plan: ReleasePlan, destination: Path) -> dict:
             "not represented as freely relicensed.\n\n"
             + "\n".join("- " + link for link in plan.citations)
             + "\n"
+            + "\n".join(
+                f"- [{name}](licenses/{name}) (also included in tasks.tar.gz)"
+                for name in sorted(plan.license_notices)
+            )
+            + "\n"
         )
+        (temporary / ".gitattributes").write_text(_storage_attributes(temporary))
         save_record(
             temporary / "release-files.json",
             {"version": 1, "repo_id": plan.repo_id, "files": _files(temporary)},
@@ -256,6 +315,20 @@ def _card(plan: ReleasePlan, manifest: dict) -> str:
     task_tree = f"https://huggingface.co/datasets/{plan.repo_id}/tree/main/tasks"
     example = manifest["tasks"][0]["path"]
     example_file = f"https://huggingface.co/datasets/{plan.repo_id}/blob/main/{example}"
+    example_has_oracle = (plan.tasks[0].path / "solution/solve.sh").is_file()
+    all_have_oracle = all((task.path / "solution/solve.sh").is_file() for task in plan.tasks)
+    oracle_link = f" · [oracle]({example_file}/solution/solve.sh)" if example_has_oracle else ""
+    run_path = "./dataset/tasks" if all_have_oracle else f"./dataset/{example}"
+    run_agent = "oracle" if example_has_oracle else "nop"
+    run_note = (
+        ""
+        if all_have_oracle
+        else "\nReference entry points vary across this collection. The command above runs "
+        "only the example task, not a collection-wide oracle evaluation. Tasks without "
+        "`solution/solve.sh` have no ordinary Harbor oracle solution; a `nop` run is an "
+        "empty-submission control, not a positive control. See the methodology for "
+        "mode-specific construction checks.\n"
+    )
     return f"""---
 {front}---
 
@@ -275,7 +348,7 @@ tasks/<task_id>/
 ├── task.toml                 # Harbor configuration and provenance
 ├── instruction.md            # Task shown to the coding agent
 ├── environment/Dockerfile    # Learner sandbox and its build context
-├── solution/solve.sh         # Reference solution entry point
+├── solution/                 # Reference assets; entry points vary by task
 └── tests/
     ├── test.sh               # Verifier entry point; writes the reward
     └── Dockerfile            # Separate verifier sandbox, when configured
@@ -283,8 +356,7 @@ tasks/<task_id>/
 
 Example: [task.toml]({example_file}/task.toml) ·
 [instruction]({example_file}/instruction.md) ·
-[verifier]({example_file}/tests/test.sh) ·
-[oracle]({example_file}/solution/solve.sh).
+[verifier]({example_file}/tests/test.sh){oracle_link}.
 
 `data/tasks.jsonl` is an auxiliary metadata index. Download the task folders or
 archive below to run the environments. `manifest.json` records source identity,
@@ -321,8 +393,9 @@ An LLM consistency review is separate from the deterministic task reward.
 ```bash
 hf download {plan.repo_id} tasks.tar.gz --repo-type dataset --local-dir ./dataset
 tar -xzf ./dataset/tasks.tar.gz -C ./dataset
-harbor run --path ./dataset/tasks --agent oracle --env daytona
+harbor run --path {run_path} --agent {run_agent} --env daytona
 ```
+{run_note}
 
 Configure Daytona credentials and Harbor's provider dependencies before execution.
 The archive includes references and private tests for the harness; the solver
@@ -396,6 +469,20 @@ def publish_release(
             files=files,
             batch_size=batch_size,
         )
+    if (directory / ".gitattributes").is_file():
+        # The preupload endpoint reads committed attributes, not attributes in
+        # the pending commit. Publish storage rules before the binary fixtures.
+        record["state"] = "storage_dispatched"
+        save_record(receipt, record)
+        api.upload_file(
+            repo_id=repo_id,
+            repo_type="dataset",
+            path_in_repo=".gitattributes",
+            path_or_fileobj=directory / ".gitattributes",
+            commit_message="Configure object storage for release artifacts",
+        )
+        record["state"] = "upload_dispatched"
+        save_record(receipt, record)
     commit = api.upload_folder(
         repo_id=repo_id,
         repo_type="dataset",
@@ -490,11 +577,13 @@ def _upload_empty_repository(
         )
     record.update(state="batch_upload", reconciled_empty_commit=parent, batches=[])
     save_record(receipt, record)
-    paths = sorted(set(files["files"]) - {"README.md"})
+    paths = sorted(set(files["files"]) - {"README.md", ".gitattributes"})
     # Publish the release identity after its artifact files, as the completion marker.
     paths.extend(["README.md", "release-files.json"])
-    for offset in range(0, len(paths), batch_size):
-        selected = paths[offset : offset + batch_size]
+    batches = [paths[offset : offset + batch_size] for offset in range(0, len(paths), batch_size)]
+    if ".gitattributes" in files["files"]:
+        batches.insert(0, [".gitattributes"])
+    for index, selected in enumerate(batches, start=1):
         batch = {"state": "dispatched", "parent_commit": parent, "paths": selected}
         record["batches"].append(batch)
         save_record(receipt, record)
@@ -506,7 +595,7 @@ def _upload_empty_repository(
                 CommitOperationAdd(path_in_repo=name, path_or_fileobj=directory / name)
                 for name in selected
             ],
-            commit_message=f"Stage Harbor release files {offset + 1}-{offset + len(selected)}",
+            commit_message=f"Stage Harbor release batch {index}/{len(batches)}",
         )
         parent = commit.oid
         batch.update(state="completed", commit_sha=parent)

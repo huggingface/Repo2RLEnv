@@ -11,6 +11,7 @@ license-files = [
     "src/repo2rlenv/pipelines/recipes/cli_gym/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/endless_terminals/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/r2e/UPSTREAM_LICENSE",
+    "src/repo2rlenv/pipelines/recipes/programgen/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/r2e_gym/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/scaler/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/scaler/UPSTREAM_NOTICE",
@@ -150,6 +151,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]   # assert False in tests is fine
+# Upstream's visitors/review callbacks are invoked synchronously within each
+# loop iteration. Preserve their closure semantics in the credited engine port.
+"src/repo2rlenv/pipelines/recipes/programgen/engine/verification/semantics.py" = ["B023"]
 
 [dependency-groups]
 dev = [

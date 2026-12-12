@@ -41,6 +41,133 @@ def test_roundtrip_and_verifier_tamper(bundle, tmp_path):
     assert not inspect_bundle(path)["integrity_passed"]
 
 
+@pytest.fixture
+def programgen_bundle(bundle, tmp_path):
+    if os.name == "nt":
+        pytest.skip("Retained ProgramGen certificates require POSIX file modes")
+    path = write_bundle(bundle, tmp_path)
+    config = tomllib.loads((path / "task.toml").read_text())
+    metadata = config["metadata"]["repo2env"]
+    for key in ("bundle_hash", "tracked_files", "executable_files"):
+        metadata.pop(key)
+    metadata.update(recipe="programgen", recipe_version="1")
+    config["metadata"].update(
+        programgen_mode="forward", harbor_runtime_contract="programgen.harbor-runtime.v2"
+    )
+    (path / "task.toml").write_text(tomli_w.dumps(config))
+    for relative in ("workspace/README.md", ".programgen-verification/certification/result.json"):
+        target = path / relative
+        target.parent.mkdir(parents=True)
+        target.write_text("retained upstream artifact")
+    if os.name != "nt":
+        (path / ".programgen-verification/certification/result.json").chmod(0o640)
+    return path
+
+
+@pytest.mark.parametrize(
+    "relative",
+    ["workspace/README.md", ".programgen-verification/certification/result.json", "tests/test.sh"],
+)
+def test_programgen_review_identity_binds_extra_payload(programgen_bundle, relative):
+    before = inspect_bundle(programgen_bundle)
+    assert before["claimed_hash"] is None
+    target = programgen_bundle / relative
+    target.write_text(target.read_text() + "modified")
+    assert inspect_bundle(programgen_bundle)["bundle_hash"] != before["bundle_hash"]
+
+
+def test_programgen_review_accepts_advisory_overlay_without_rewriting_evidence(programgen_bundle):
+    from repo2rlenv.quality.loop.artifacts import task_identity
+
+    before = task_identity(programgen_bundle)
+    evidence = programgen_bundle / ".programgen-verification/certification/result.json"
+    evidence_bytes = evidence.read_bytes()
+    config = tomllib.loads((programgen_bundle / "task.toml").read_text())
+    config["metadata"]["repo2env"]["evaluation"] = {"status": "unverified"}
+    (programgen_bundle / "task.toml").write_text(tomli_w.dumps(config))
+    assert task_identity(programgen_bundle) == before
+    assert evidence.read_bytes() == evidence_bytes
+
+
+def test_historical_programgen_without_recipe_labels_can_be_reviewed(programgen_bundle, tmp_path):
+    from repo2rlenv.emitter.evaluation import EvaluationLabel
+    from repo2rlenv.quality.labels import write_labeled_copy
+
+    path = programgen_bundle / "task.toml"
+    config = tomllib.loads(path.read_text())
+    config["metadata"].pop("repo2env")
+    config["metadata"]["artifact_contract_version"] = "programgen.forward-harbor.v7"
+    path.write_text(tomli_w.dumps(config))
+    original = path.read_bytes()
+    before = inspect_bundle(programgen_bundle)["bundle_hash"]
+    copied = write_labeled_copy(programgen_bundle, tmp_path / "reviewed", EvaluationLabel())
+    assert inspect_bundle(copied)["bundle_hash"] == before
+    assert path.read_bytes() == original
+    config["metadata"]["artifact_contract_version"] = "unknown"
+    path.write_text(tomli_w.dumps(config))
+    with pytest.raises(ValueError, match="asset path"):
+        inspect_bundle(programgen_bundle)
+
+
+@pytest.mark.parametrize(
+    "recipe,extra", [("other", "workspace/README.md"), ("programgen", "unrecognized.txt")]
+)
+def test_programgen_layout_is_explicit_and_bounded(programgen_bundle, recipe, extra):
+    config = tomllib.loads((programgen_bundle / "task.toml").read_text())
+    config["metadata"]["repo2env"]["recipe"] = recipe
+    (programgen_bundle / "task.toml").write_text(tomli_w.dumps(config))
+    (programgen_bundle / extra).write_text("unexpected")
+    with pytest.raises(ValueError, match="asset path"):
+        inspect_bundle(programgen_bundle)
+
+
+def test_programgen_layout_rejects_evidence_links(programgen_bundle, tmp_path):
+    target = programgen_bundle / ".programgen-verification/certification/result.json"
+    target.unlink()
+    target.symlink_to(tmp_path)
+    with pytest.raises(ValueError, match="symlink"):
+        inspect_bundle(programgen_bundle)
+
+
+def test_programgen_private_reference_permissions_remain_bound(programgen_bundle):
+    target = programgen_bundle / "environment/oracle/executable"
+    target.parent.mkdir()
+    target.write_bytes(b"reference fixture")
+    target.chmod(0o700)
+    before = inspect_bundle(programgen_bundle)["bundle_hash"]
+    target.chmod(0o755)
+    assert inspect_bundle(programgen_bundle)["bundle_hash"] != before
+    target.chmod(0o4700)
+    with pytest.raises(ValueError, match="mode"):
+        inspect_bundle(programgen_bundle)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_programgen_evidence_permissions_are_bound(programgen_bundle):
+    before = inspect_bundle(programgen_bundle)["bundle_hash"]
+    target = programgen_bundle / ".programgen-verification/certification/result.json"
+    target.chmod(0o644)
+    assert inspect_bundle(programgen_bundle)["bundle_hash"] != before
+    target.chmod(0o4644)
+    with pytest.raises(ValueError, match="mode"):
+        inspect_bundle(programgen_bundle)
+
+
+def test_programgen_ntfs_refuses_unverifiable_certificate_modes(bundle, tmp_path, monkeypatch):
+    path = write_bundle(bundle, tmp_path)
+    config = tomllib.loads((path / "task.toml").read_text())
+    metadata = config["metadata"]["repo2env"]
+    metadata.update(recipe="programgen", recipe_version="1")
+    metadata.pop("tracked_files")
+    config["metadata"].update(
+        programgen_mode="forward", harbor_runtime_contract="programgen.harbor-runtime.v2"
+    )
+    (path / "task.toml").write_text(tomli_w.dumps(config))
+    monkeypatch.setattr(bundle_module.sys, "platform", "win32")
+    with pytest.raises(ValueError, match="POSIX filesystem"):
+        inspect_bundle(path)
+
+
 @pytest.mark.parametrize("change", ["image", "mode", "reward", "timeout"])
 def test_execution_contract_changes_identity(bundle, change):
     revised = copy.deepcopy(bundle)

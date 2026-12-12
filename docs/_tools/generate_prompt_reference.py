@@ -17,6 +17,17 @@ SOURCE_URL = "https://github.com/huggingface/Repo2RLEnv/blob/main/"
 
 # Full call-site code includes dynamic additions, user-message construction and schemas.
 ASSEMBLY = {
+    "programgen": [
+        "programgen/engine/resources/rendering.py",
+        "programgen/engine/modes/forward/docs.py",
+        "programgen/engine/modes/forward/document_review.py",
+        "programgen/engine/modes/forward/env_agent.py",
+        "programgen/engine/modes/reverse/tests.py",
+        "programgen/engine/modes/reverse/behavior_tests.py",
+        "programgen/engine/modes/reverse/output.py",
+        "programgen/engine/agent/completion.py",
+        "programgen/job.py",
+    ],
     "frontiersmith": [
         "frontiersmith/prompts.py",
         "frontiersmith/models.py",
@@ -40,6 +51,7 @@ ASSEMBLY = {
     "scaler": ["scaler/families.py"],
 }
 GUIDES = {
+    "programgen": "programgen",
     "frontiersmith": "frontiersmith",
     "codemidas": "codemidas",
     "swe_smith": "repo_mutate",
@@ -85,6 +97,8 @@ def block(path: Path, text: str | None = None, *, label: str | None = None) -> s
 def prompt_files(recipe: str) -> list[Path]:
     directory = RECIPES / recipe
     paths = list(directory.glob("*prompt.md")) + list(directory.glob("strategies/*.md"))
+    if recipe == "programgen":
+        paths.extend(directory.glob("engine/resources/prompts/*.txt"))
     if recipe == "codemidas":
         paths.extend(
             directory / name for name in ("design.md", "tests.md", "review.md", "audit.md")
@@ -106,6 +120,19 @@ def render(recipe: str, title: str) -> str:
         "campaign, outside learner-visible bundles. See the "
         "[prompt and evidence guide](../prompt_reference.md).\n\n"
     )
+    if recipe == "programgen":
+        result = (
+            f"# {title}: complete prompt reference\n\n"
+            "Read the [pipeline walkthrough](../programgen.md) first. These retained "
+            "templates and call sites show variable substitution, tool constraints, "
+            "repair feedback and output contracts. The author model is selected by "
+            "`pipeline.options.rates.model`; it must match the explicit rate card. "
+            "Roles do not select different models. New worker receipts bind the complete "
+            "JSON request body under `requests/payloads/` by SHA-256, without HTTP "
+            "authentication headers. Earlier campaign runtimes retain request hashes "
+            "and tool traces but not every complete request body. This private evidence "
+            "stays outside learner-visible bundles.\n\n"
+        )
     if recipe == "scaler":
         result = (
             f"# {title}: instruction construction\n\n"
@@ -146,11 +173,19 @@ def render(recipe: str, title: str) -> str:
         result += "## Instruction assembly and instance contract\n\n"
     else:
         result += "## Request assembly and output contract\n\n"
-        result += (
-            "The source excerpts below are read-only documentation. Model calls return "
-            "structured JSON; code in the response executes only in the remote stages "
-            "shown in the walkthrough.\n\n"
-        )
+        if recipe == "programgen":
+            result += (
+                "The author uses bounded Read/Write/Bash tool sessions. Some stages return "
+                "JSON; others write files and a manifest, then execution checks decide "
+                "whether to retain or repair them. These source excerpts show the runtime "
+                "evidence, tool restrictions and repair feedback appended to each prompt.\n\n"
+            )
+        else:
+            result += (
+                "The source excerpts below are read-only documentation. Model calls return "
+                "structured JSON; code in the response executes only in the remote stages "
+                "shown in the walkthrough.\n\n"
+            )
     for relative in ASSEMBLY[recipe]:
         result += block(RECIPES / relative)
     if recipe == "codemidas":
