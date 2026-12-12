@@ -180,6 +180,31 @@ def _add_llm_args(parser: argparse.ArgumentParser, *, required: bool, fallback: 
     )
 
 
+def _with_resume(gen_input: Any, config_path: Path | None, overrides: dict[str, Any]) -> Any:
+    """Route `generate --resume` to the run that can resume.
+
+    Owned recipes resume their execution context. Native pipelines that keep a
+    per-candidate journal take it as their `resume` option.
+    """
+    from repo2rlenv.config import load_generation_input
+    from repo2rlenv.spec.options import OPTIONS_REGISTRY
+
+    if gen_input.pipeline.recipe != "native":
+        return load_generation_input(config_path, {**overrides, "execution": {"resume": True}})
+    name = gen_input.pipeline.name.value
+    model = OPTIONS_REGISTRY.get(name)
+    if model is None or "resume" not in model.model_fields:
+        resumable = sorted(n for n, m in OPTIONS_REGISTRY.items() if "resume" in m.model_fields)
+        raise ValueError(
+            f"--resume is not supported by the native {name} pipeline; native pipelines "
+            f"that resume: {resumable}. Owned recipes resume with --recipe. "
+            "No work was dispatched."
+        )
+    options = {**gen_input.pipeline.options, "resume": True}
+    pipeline = gen_input.pipeline.model_copy(update={"options": options})
+    return gen_input.model_copy(update={"pipeline": pipeline})
+
+
 def cmd_generate(args: argparse.Namespace) -> int:
     from repo2rlenv.config import load_generation_input
     from repo2rlenv.pipelines import PIPELINES
@@ -195,8 +220,6 @@ def cmd_generate(args: argparse.Namespace) -> int:
         overrides.setdefault("pipeline", {})["options"] = _parse_pipeline_opts(args.pipeline_opt)
     if getattr(args, "recipe", None):
         overrides.setdefault("pipeline", {})["recipe"] = args.recipe
-    if getattr(args, "resume", False):
-        overrides["execution"] = {"resume": True}
     llm_overrides = _llm_overrides(args)
     if llm_overrides:
         overrides["llm"] = llm_overrides
@@ -211,6 +234,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
     config_path = Path(args.config) if args.config else None
     # The shared CLI boundary renders validation errors for both human and JSON output.
     gen_input = load_generation_input(config_path, overrides)
+    if getattr(args, "resume", False):
+        gen_input = _with_resume(gen_input, config_path, overrides)
 
     if args.llm and config_path is not None:
         gen_input = _drop_config_llm_extras(gen_input, args, config_path)
@@ -1103,7 +1128,10 @@ def _dispatch(argv: list[str]) -> int:
     g.add_argument(
         "--resume",
         action="store_true",
-        help="resume an owned run without redispatching completed work",
+        help=(
+            "resume an interrupted run: owned recipes skip completed work; pr_runtime and "
+            "commit_runtime skip candidates recorded in <out>.journal.json"
+        ),
     )
     g.add_argument("--json", action="store_true", help="emit owned recipe progress as JSON Lines")
     g.add_argument(
