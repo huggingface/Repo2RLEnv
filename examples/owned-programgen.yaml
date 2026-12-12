@@ -25,7 +25,7 @@ execution:
   campaign_dir: workspace/programgen
   run_id: programgen-first
   worker_receipt: workspace/programgen/workers/programgen-worker.json
-  runtime_wheel: dist/repo2rlenv-0.9.7-py3-none-any.whl
+  runtime_wheel: dist/repo2rlenv-0.9.8-py3-none-any.whl
   timeout_sec: 7200
 output:
   destination: workspace/programgen/tasks

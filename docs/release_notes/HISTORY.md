@@ -9,6 +9,59 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 No unreleased changes.
 
+## v0.9.8: ProgramGen and runtime hardening
+
+Released December 12, 2026.
+
+- **ProgramGen repository reconstruction.** The experimental
+  [`repo_reconstruct / programgen`](../pipelines/programgen.md) recipe generates
+  specification-to-library and native-program reconstruction tasks. It includes
+  metered cloud generation, construction controls, a separate verifier for new
+  Python forward tasks, canonical prompts and upstream Apache-2.0 attribution.
+  The [published reproduction](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen)
+  contains **101 Harbor tasks: 100 `needs_repair`, 1 `unverified`, none independently
+  quality-accepted**. The release publisher preserves license notices, declares
+  binary and large-file storage, and handles tasks without oracle entry points.
+  Thanks to @adithya-s-k for the integration
+  ([#318](https://github.com/huggingface/Repo2RLEnv/pull/318)).
+- **Runtime mining and bootstrap controls.** Override test commands, configure
+  submission-size limits in both runtime pipelines and tune the image-commit
+  timeout. Go tests in nested modules, quoted Git paths, linked-issue detection
+  and Mocha failure parsing are handled more reliably. Thanks to @aminsamir45,
+  @Azusa111 and @Pybsama
+  ([#298](https://github.com/huggingface/Repo2RLEnv/pull/298), [#299](https://github.com/huggingface/Repo2RLEnv/pull/299), [#310](https://github.com/huggingface/Repo2RLEnv/pull/310), [#300](https://github.com/huggingface/Repo2RLEnv/pull/300), [#301](https://github.com/huggingface/Repo2RLEnv/pull/301), [#293](https://github.com/huggingface/Repo2RLEnv/pull/293), [#302](https://github.com/huggingface/Repo2RLEnv/pull/302), [#288](https://github.com/huggingface/Repo2RLEnv/pull/288)).
+- **Task construction and grading.** Emit Harbor multi-step tasks, reject invalid
+  metadata and auxiliary paths, optionally use a fresh container for each
+  validation stage, and preserve access to trusted bootstrap virtualenvs and
+  uv-managed interpreters. Configuration loading accepts uppercase extensions
+  and rejects non-mapping roots. Thanks to @aminsamir45, @Pybsama, @rycerzes and
+  @adithya-s-k
+  ([#295](https://github.com/huggingface/Repo2RLEnv/pull/295), [#312](https://github.com/huggingface/Repo2RLEnv/pull/312), [#308](https://github.com/huggingface/Repo2RLEnv/pull/308), [#279](https://github.com/huggingface/Repo2RLEnv/pull/279), [#313](https://github.com/huggingface/Repo2RLEnv/pull/313), [#314](https://github.com/huggingface/Repo2RLEnv/pull/314), [#309](https://github.com/huggingface/Repo2RLEnv/pull/309)).
+- **History, network and source handling.** Verify Git history cleanup before
+  building task images, block Go and Rust registries during solve time, clear
+  reused Hub scratch directories, decode invalid subprocess bytes safely and
+  identify GitLab sources by hostname. Thanks to @PredictiveManish, @Pybsama and
+  @adithya-s-k
+  ([#278](https://github.com/huggingface/Repo2RLEnv/pull/278), [#257](https://github.com/huggingface/Repo2RLEnv/pull/257), [#290](https://github.com/huggingface/Repo2RLEnv/pull/290), [#289](https://github.com/huggingface/Repo2RLEnv/pull/289), [#292](https://github.com/huggingface/Repo2RLEnv/pull/292)).
+- **Dependencies and documentation.** Test Harbor **0.27.0**, refresh Python and
+  coding-runtime security floors, preserve strict Pi tool arguments, and update
+  the documentation stack. Document boxd as a Harbor sandbox and the proposed
+  per-candidate runtime design. Thanks to @dependabot, @adithya-s-k,
+  @MichielMAnalytics and @rycerzes
+  ([#286](https://github.com/huggingface/Repo2RLEnv/pull/286), [#305](https://github.com/huggingface/Repo2RLEnv/pull/305), [#306](https://github.com/huggingface/Repo2RLEnv/pull/306), [#283](https://github.com/huggingface/Repo2RLEnv/pull/283), [#260](https://github.com/huggingface/Repo2RLEnv/pull/260), [#307](https://github.com/huggingface/Repo2RLEnv/pull/307), [#282](https://github.com/huggingface/Repo2RLEnv/pull/282), [#281](https://github.com/huggingface/Repo2RLEnv/pull/281), [#277](https://github.com/huggingface/Repo2RLEnv/pull/277), [#280](https://github.com/huggingface/Repo2RLEnv/pull/280)).
+
+Upgrade with `pip install --upgrade --upgrade-strategy eager repo2rlenv==0.9.8`,
+adding the extras you use. For checkouts, run `uv sync --frozen` with your extras,
+rebuild remote worker wheels and rerun `repo2rlenv tasksmith install-runtime`.
+Daytona remains pinned to **0.231.0**. The lock records the tested dependency
+combination; ordinary package installs resolve within the declared bounds.
+
+Package updates do not repair existing task bundles. The original ProgramGen
+exports remain labeled for repair or review; regenerate or migrate tasks and
+rerun their controls before treating them as accepted training environments.
+See [ProgramGen results](../pipelines/programgen_results.md) and
+[dataset maintenance](../pipelines/releases.md#using-older-datasets).
+
 ## v0.9.7: Runtime reliability and clearer documentation
 
 Released November 24, 2026.

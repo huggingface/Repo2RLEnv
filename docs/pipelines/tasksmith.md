@@ -87,7 +87,7 @@ You need Python 3.12 or later, Node.js 22.19 or later with npm (for the agent ru
 
    Pi validates tool arguments against the supplied schema before the SDK can convert their types. Invalid calls return an error to the author without executing a remote tool. After upgrading Repo2RLEnv, rerun this command to install the matching runtime.
 
-3. Build the runtime wheel that the worker installs. This writes `dist/repo2rlenv-0.9.7-py3-none-any.whl`. Rebuild it whenever the checkout changes; a stale wheel is refused.
+3. Build the runtime wheel that the worker installs. This writes `dist/repo2rlenv-0.9.8-py3-none-any.whl`. Rebuild it whenever the checkout changes; a stale wheel is refused.
 
    ```bash
    uv build --wheel
@@ -115,7 +115,7 @@ You need Python 3.12 or later, Node.js 22.19 or later with npm (for the agent ru
      --options examples/tasksmith-options.json \
      --campaign workspace/tasksmith \
      --output workspace/tasksmith/run \
-     --runtime-wheel dist/repo2rlenv-0.9.7-py3-none-any.whl
+     --runtime-wheel dist/repo2rlenv-0.9.8-py3-none-any.whl
    ```
 
    Progress prints stage by stage. The command exits `0` only when every PR in the panel produced a usable task. If the run is interrupted, run the same command again: completed stages are reused.
