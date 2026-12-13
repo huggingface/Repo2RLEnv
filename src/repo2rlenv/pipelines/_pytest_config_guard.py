@@ -401,7 +401,10 @@ def _go_mod_settings(data: bytes) -> dict[str, list[str]]:
                 out[block].append(line)
             continue
         head, sep, rest = line.partition("(")
-        keyword = head.strip().split(None, 1)[0]
+        parts = head.strip().split(None, 1)
+        if not parts:
+            continue
+        keyword = parts[0]
         if sep and head.strip() == keyword:
             rest = rest.strip()
             if rest.endswith(")"):
