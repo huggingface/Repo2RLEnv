@@ -383,22 +383,39 @@ def _cargo_settings(data: bytes) -> dict:
     }
 
 
-def _godebug(data: bytes) -> list[str]:
-    """go.mod `godebug` directives (single lines and blocks), in order."""
-    out, block = [], False
+def _go_mod_settings(data: bytes) -> dict[str, list[str]]:
+    """go.mod `godebug` and `replace` directives (single lines and blocks), in order."""
+    out: dict[str, list[str]] = {"godebug": [], "replace": []}
+    block: str | None = None
     for raw in data.decode("utf-8").splitlines():
         line = raw.split("//", 1)[0].strip()
-        if block:
-            if line == ")":
-                block = False
-            elif line:
-                out.append(line)
-        elif line.startswith("godebug"):
-            rest = line[len("godebug") :].strip()
-            if rest == "(":
-                block = True
-            elif rest:
-                out.append(rest)
+        if not line:
+            continue
+        if block is not None:
+            if line.endswith(")") and "(" not in line:
+                inner = line[:-1].strip()
+                if inner and block in out:
+                    out[block].append(inner)
+                block = None
+            elif block in out:
+                out[block].append(line)
+            continue
+        head, sep, rest = line.partition("(")
+        keyword = head.strip().split(None, 1)[0]
+        if sep and head.strip() == keyword:
+            rest = rest.strip()
+            if rest.endswith(")"):
+                inner = rest[:-1].strip()
+                if inner and keyword in out:
+                    out[keyword].append(inner)
+            else:
+                block = keyword
+                if rest and keyword in out:
+                    out[keyword].append(rest)
+        elif keyword in out:
+            value = line[len(keyword) :].strip()
+            if value:
+                out[keyword].append(value)
     return out
 
 
@@ -427,7 +444,7 @@ def _pytest_settings(name: str, data: bytes):
     if name == "Cargo.toml":
         return _cargo_settings(data)
     if name == "go.mod":
-        return _godebug(data) if data else []
+        return _go_mod_settings(data)
     if name == "pyproject.toml":
         tool = _toml(data).get("tool", {})
         if not isinstance(tool, dict):

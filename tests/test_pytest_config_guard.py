@@ -269,6 +269,34 @@ def test_godebug_lines_must_match_base_but_requires_may_change(repository):
         protect(root, sha)
 
 
+@pytest.mark.parametrize(
+    "addition",
+    [
+        "\nreplace example.com/a => ./stub\n",
+        "\nreplace (\n\texample.com/a v1.0.0 => ./stub\n)\n",
+        "\nreplace(example.com/a => ./stub)\n",
+    ],
+)
+def test_go_mod_replace_directives_must_match_base(repository, addition):
+    root, commit, _ = repository
+    base = (
+        "module calc\n\ngo 1.22\n\n"
+        "require (\n\texample.com/a v1.0.0\n)\n\n"
+        "replace example.com/local => ./local\n"
+    )
+    sha = commit({"go.mod": base})
+    # Updating a require line while keeping existing replace directives intact is allowed.
+    (root / "go.mod").write_text(base.replace("v1.0.0", "v1.1.0"))
+    protect(root, sha)
+    # Changing or adding any replace directive fails the guard.
+    (root / "go.mod").write_text(base.replace("./local", "./stub"))
+    with pytest.raises(AgentChange):
+        protect(root, sha)
+    (root / "go.mod").write_text(base + addition)
+    with pytest.raises(AgentChange):
+        protect(root, sha)
+
+
 def test_unreadable_shared_configuration_is_the_agents(repository):
     root, commit, _ = repository
     sha = commit({"Cargo.toml": CARGO})
