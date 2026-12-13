@@ -48,6 +48,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 NAME = "r2e-grader"
@@ -345,6 +346,26 @@ def _cap_log(descriptor: int, cap: int = LOG_CAP) -> None:
     os.write(descriptor, _LOG_MARKER % cap)
 
 
+def _copy_to_log(pipe, descriptor: int, cap: int = LOG_CAP) -> None:
+    """Drain the child's output pipe into `descriptor`, keeping at most `cap` bytes."""
+    written = 0
+    truncated = False
+    try:
+        fd = pipe.fileno()
+        while chunk := os.read(fd, 65536):
+            take = min(len(chunk), cap - written)
+            if take:
+                view = memoryview(chunk)[:take]
+                while view:
+                    view = view[os.write(descriptor, view) :]
+                written += take
+            if take < len(chunk) and not truncated:
+                os.write(descriptor, _LOG_MARKER % cap)
+                truncated = True
+    finally:
+        pipe.close()
+
+
 def _open_log(path: str) -> int:
     directory = os.path.dirname(os.path.abspath(path))
     info = os.lstat(directory)
@@ -590,16 +611,20 @@ def run(
     for spec in fresh:
         _fresh_copy(spec, home, env)
     descriptor = _open_log(log)
+    drainer: threading.Thread | None = None
     # Detached descendants are reparented here, not to the container's init,
     # which may never reap them.
     _prctl(36, 1)  # PR_SET_CHILD_SUBREAPER
     timed_out = False
     started = time.monotonic()
     try:
+        # Pipe child output instead of passing the seekable log fd directly, so
+        # code under test cannot ftruncate/lseek earlier output away or read the
+        # log path from /proc/self/fd/1.
         process = subprocess.Popen(
             ["/bin/bash", "-c", command],
             stdin=subprocess.DEVNULL,
-            stdout=descriptor,
+            stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             cwd=cwd,
             env=env,
@@ -610,6 +635,10 @@ def run(
             start_new_session=True,
             close_fds=True,
         )
+        drainer = threading.Thread(
+            target=_copy_to_log, args=(process.stdout, descriptor), daemon=True
+        )
+        drainer.start()
         try:
             code = process.wait(timeout=scaled_timeout(timeout))
         except subprocess.TimeoutExpired:
@@ -624,10 +653,14 @@ def run(
                 _cleanup(UID, writable, purge_deadline)
             except Exception as exc:
                 cleanup_error = exc
+            if drainer is not None:
+                drainer.join(timeout=5.0 if cleanup_error is not None else None)
             # Whatever happened, the kept log is bounded: Harbor downloads it.
-            _cap_log(descriptor)
+            if drainer is None or not drainer.is_alive():
+                _cap_log(descriptor)
         finally:
-            os.close(descriptor)
+            if drainer is None or not drainer.is_alive():
+                os.close(descriptor)
         if cleanup_error is not None:
             raise CleanupFailed(
                 f"{type(cleanup_error).__name__}: {cleanup_error}"
