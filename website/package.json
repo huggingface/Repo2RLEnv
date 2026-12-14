@@ -13,7 +13,7 @@
     "@remotion/player": "4.0.466",
     "cn": "0.5.2",
     "fumadocs-core": "16.19.8",
-    "fumadocs-mdx": "15.6.4",
+    "fumadocs-mdx": "16.0.0",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.8",
     "lucide-react": "1.84.0",
     "mermaid": "12.4.0",
