@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -1183,7 +1183,7 @@ wheels = [
 
 [[package]]
 name = "harbor"
-version = "0.27.0"
+version = "0.28.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1213,9 +1213,9 @@ dependencies = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b2/24/f1819360ac28b889ce9c3e0de3c3cd991271ea651f3f649dad0794491270/harbor-0.27.0.tar.gz", hash = "sha256:043f35a1fb8ef5f1dfac7e23c2b27c818d17b59f9782a3ef21e10844e2ab089e", size = 2558160, upload-time = "2026-11-21T04:35:22.065Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/20/6b/9b4e39e6766600e2c78a4b2111944b8de05b5c382e382fef3eefaa1c5318/harbor-0.28.0.tar.gz", hash = "sha256:b596ad18d4ee5cad66e75a7c59f9595ba313faeed3dd0b5581d6cbcf48fcddc5", size = 2629901, upload-time = "2026-12-03T22:09:07.104Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/91/47/2c2dffef319bfc42ba409689b1018eeda8ea6f664c3df37355443c4b7328/harbor-0.27.0-py3-none-any.whl", hash = "sha256:79c4eea06e02229e36d85a584b447c907f936b52c02368ded9d0a1bb27bd3a00", size = 2810520, upload-time = "2026-11-21T04:35:17.553Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/fe/ceb7f9df8b3a1594585f5dd0c8dd5ae783a58993c5df4947cc491b1aa5f4/harbor-0.28.0-py3-none-any.whl", hash = "sha256:5b31e27e83a6cb793b3c38bd30f5e159bc9abc3c547e96fe7d65b66fa2432512", size = 2885230, upload-time = "2026-12-03T22:09:05.417Z" },
 ]
 
 [[package]]
@@ -3170,7 +3170,7 @@ requires-dist = [
     { name = "daytona", marker = "extra == 'daytona'", specifier = "==0.231.0" },
     { name = "dockerfile-parse", marker = "extra == 'modal'", specifier = "==2.0.1" },
     { name = "filelock", specifier = ">=4.3.3,<5" },
-    { name = "harbor", marker = "extra == 'harbor'", specifier = "==0.27.0" },
+    { name = "harbor", marker = "extra == 'harbor'", specifier = "==0.28.0" },
     { name = "huggingface-hub", specifier = ">=2.4.0,<3" },
     { name = "langgraph", marker = "extra == 'tasksmith'", specifier = ">=1.0,<2" },
     { name = "langgraph-checkpoint-sqlite", marker = "extra == 'tasksmith'", specifier = ">=3,<4" },
@@ -3510,8 +3510,8 @@ resolution-markers = [
     "python_full_version < '3.13'",
 ]
 dependencies = [
-    { name = "regex", marker = "python_full_version < '3.15'" },
-    { name = "requests", marker = "python_full_version < '3.15'" },
+    { name = "regex" },
+    { name = "requests" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/7d/ab/4d017d0f76ec3171d469d80fc03dfbb4e48a4bcaddaa831b31d526f05edc/tiktoken-0.12.0.tar.gz", hash = "sha256:b18ba7ee2b093863978fcb14f74b3707cdc8d4d4d3836853ce7ec60772139931", size = 37806, upload-time = "2025-10-06T20:22:45.419Z" }
 wheels = [
@@ -3560,8 +3560,8 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "regex", marker = "python_full_version >= '3.15'" },
-    { name = "requests", marker = "python_full_version >= '3.15'" },
+    { name = "regex" },
+    { name = "requests" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/66/62/167a842aa0429d45f5e797354fd4343a96f6043d67d0513c675c7b8d36e6/tiktoken-0.14.0.tar.gz", hash = "sha256:231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874", size = 38898, upload-time = "2026-08-17T19:49:49.514Z" }
 wheels = [
