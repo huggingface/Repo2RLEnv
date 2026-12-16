@@ -128,6 +128,7 @@ def _build_chain(pipeline: PRRuntimePipeline, rounds: list[ChainRound], sandbox)
     task.repo2env.pop("reward_calibration")
     task.repo2env["pr_runtime"] = {
         "base_commit": base,
+        "harbor_min_version": records[0]["harbor_min_version"],
         "fail_to_pass": [test for record in records for test in record["fail_to_pass"]],
         "rounds": records,
         "chain_sha256": digest,
