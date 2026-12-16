@@ -143,6 +143,23 @@ and dependencies live in the container filesystem. Published tasks are unchanged
 
 Pass each option with `--pipeline-opt key=value`.
 
+To generate a single two-step task from a GitHub stack, supply an existing
+checkout containing both merges and their first parents, for example
+`--pipeline-opt 'chain={"checkout":"/path/to/repo","numbers":[12,13]}'`.
+The checkout supplies Git objects only. The second PR must originally have
+targeted the first branch and merged immediately after it. Use distinct
+test files per PR and a runner that reports stable, unique IDs and exits
+1 on test failure. Chain mode requires runtime validation.
+
+Each Harbor step applies its incremental solution in the shared workspace.
+Grading uses the initial base and cumulative hidden tests. Reference runs
+must pass, the previous solution must fail new tests while preserving all
+prior IDs, and applying only the second change must fail at least one of
+those new tests. A conflicting patch, collection error, missing result or
+flaky test rejects the pair. The final step determines reward. Inspect
+`metadata.repo2env.pr_runtime.rounds` for the per-step IDs and omission
+failures and `chain_sha256` for the shared grading assets digest.
+
 | Key | Default | What it does |
 |---|---|---|
 | `limit` | `50` | Maximum merged PRs to list. You get at most this many tasks |

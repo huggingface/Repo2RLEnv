@@ -31,6 +31,11 @@ class _BaseOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class PRChainOptions(_BaseOptions):
+    checkout: Path
+    numbers: list[int] = Field(min_length=2, max_length=2)
+
+
 class PRRuntimeOptions(_BaseOptions):
     """Sandbox-verified PR mining: clones, applies diff, runs tests in bootstrap image.
 
@@ -41,6 +46,8 @@ class PRRuntimeOptions(_BaseOptions):
     `FAIL_TO_PASS` oracle; tests that pass both times become `PASS_TO_PASS`
     regression guards. See docs/pipelines/pr_runtime.md.
     """
+
+    chain: PRChainOptions | None = None
 
     # --- Mining (mirrors PRDiffOptions where overlap exists) ---
     limit: int = 50
