@@ -17,14 +17,22 @@ def stack(tmp_path, monkeypatch):
         return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
 
     git("init", "-q")
-    git("commit", "--allow-empty", "-qm", "base")
+    for number in range(1, 7):
+        (tmp_path / f"part{number}.py").write_text("value = 0\n")
+    git("add", ".")
+    git("commit", "-qm", "base")
     (tmp_path / "tests").mkdir()
     records = {}
     for number in range(1, 7):
         parent = git("rev-parse", "HEAD")
-        (tmp_path / f"part{number}.py").write_text(f"value = {number}\n")
+        source = (
+            "value = 1\n"
+            if number == 1
+            else f"import part{number - 1}\nvalue = part{number - 1}.value + 1\n"
+        )
+        (tmp_path / f"part{number}.py").write_text(source)
         (tmp_path / "tests" / f"test_part{number}.py").write_text(
-            f"def test_part{number}():\n    assert True\n"
+            f"import part{number}\n\ndef test_part{number}():\n    assert part{number}.value == {number}\n"
         )
         git("add", ".")
         git("commit", "-qm", f"part {number}")
@@ -94,3 +102,116 @@ def test_conflict_only_without_predecessor(tmp_path, stack):
     }
     with pytest.raises(ChainRejected, match="conflict"):
         replay_chain(tmp_path, "example", "project", [6, 7])
+
+
+def _log(statuses):
+    output = "\n".join(
+        f"tests/test_part{i}.py::test_part{i} {status}" for i, status in enumerate(statuses, 1)
+    )
+    return (
+        f"R2E_REBUILD_STATUS=ok\nR2E_START_TEST_OUTPUT\n{output}\n"
+        f"R2E_END_TEST_OUTPUT\nR2E_TEST_EXIT_CODE={int('FAILED' in statuses)}\n"
+    )
+
+
+def _runtime(monkeypatch, tmp_path, scenario="dependent"):
+
+    from repo2rlenv.pipelines import pr_runtime_chain
+    from repo2rlenv.pipelines.pr_runtime_validate import ValidationOutcome
+    from repo2rlenv.spec.options import PRChainOptions
+    from tests.test_pipeline_pr_runtime import _make_pipeline
+
+    pipeline = _make_pipeline(False)
+    pipeline.options.chain = PRChainOptions(checkout=tmp_path, numbers=[1, 2])
+
+    class Sandbox:
+        def cleanup(self):
+            pass
+
+    monkeypatch.setattr(pipeline, "_start_validation_sandbox", Sandbox)
+
+    def validate(**kwargs):
+        count = kwargs["test_patch"].count("diff --git")
+        pre = ["PASSED"] * (count - 1) + ["FAILED"]
+        post = ["PASSED"] * count
+        if count > 1 and f"part{count}.py" in kwargs["pre_patch"]:
+            pre[-2] = "FAILED"
+            if scenario == "independent":
+                pre[-1] = "PASSED"
+            elif scenario == "missing":
+                pre.pop()
+            elif scenario == "fixture":
+                pre[-1] = "ERROR"
+        if count == 3 and scenario == "regression":
+            post[0] = "FAILED"
+        return ValidationOutcome(
+            status="verified", pre_log=_log(pre), post_log=_log(post), test_cmds=["pytest -v"]
+        )
+
+    monkeypatch.setattr(pr_runtime_chain, "validate_pr", validate)
+    return pipeline
+
+
+def test_pair_emits_per_step_assets(tmp_path, stack, monkeypatch):
+    import tomllib
+
+    pipeline = _runtime(monkeypatch, tmp_path)
+    out = tmp_path / "out"
+    result = pipeline.run(out)
+    assert result.emitted == 1
+    task = next(out.iterdir())
+    config = tomllib.loads((task / "task.toml").read_text())
+    assert config["multi_step_reward_strategy"] == "final"
+    assert len(config["steps"]) == 2
+    metadata = config["metadata"]["repo2env"]["pr_runtime"]
+    assert metadata["base_commit"] == stack["pr1"]["mergeCommit"]["parents"]["nodes"][0]["oid"]
+    assert metadata["rounds"][1]["omission_failures"] == ["tests/test_part2.py::test_part2"]
+    second = task / "steps/round-2"
+    assert json.loads((second / "tests/p2p.json").read_text()) == [
+        "tests/test_part1.py::test_part1"
+    ]
+    assert json.loads((second / "tests/f2p.json").read_text()) == [
+        "tests/test_part2.py::test_part2"
+    ]
+    assert "diff --git a/part1.py" not in (second / "solution/patch.diff").read_text()
+
+
+@pytest.mark.parametrize("scenario", ["independent", "missing", "fixture"])
+def test_reject_inconclusive_or_independent_pair(tmp_path, stack, monkeypatch, scenario):
+    pipeline = _runtime(monkeypatch, tmp_path, scenario)
+    result = pipeline.run(tmp_path / "out")
+    assert result.skipped == 1 and not result.emitted
+
+
+def test_late_regression(tmp_path, stack, monkeypatch):
+    from repo2rlenv.pipelines.pr_runtime_chain import _build_chain
+
+    pipeline = _runtime(monkeypatch, tmp_path, "regression")
+    rounds = replay_chain(tmp_path, "example", "project", [1, 2, 3])
+    with pytest.raises(ChainRejected, match="inconclusive"):
+        _build_chain(pipeline, rounds, None)
+
+
+def test_six_steps_apply_to_one_workspace(tmp_path, stack, monkeypatch):
+    from repo2rlenv.pipelines.pr_runtime_chain import _build_chain
+
+    pipeline = _runtime(monkeypatch, tmp_path)
+    rounds = replay_chain(tmp_path, "example", "project", list(range(1, 7)))
+    task = _build_chain(pipeline, rounds, None)
+    workspace = tmp_path / "work"
+    subprocess.run(
+        ["git", "worktree", "add", "--detach", str(workspace), rounds[0].pr.base_sha],
+        cwd=tmp_path,
+        check=True,
+    )
+    for i, step in enumerate(task.steps, 1):
+        subprocess.run(
+            ["git", "apply", "-"], input=step.oracle_diff, cwd=workspace, text=True, check=True
+        )
+        assert len(json.loads(step.aux_files["tests/p2p.json"])) == i - 1
+    assert (
+        subprocess.check_output(
+            ["python", "-c", "import part6;print(part6.value)"], cwd=workspace, text=True
+        ).strip()
+        == "6"
+    )
