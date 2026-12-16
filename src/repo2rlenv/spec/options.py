@@ -32,7 +32,7 @@ class _BaseOptions(BaseModel):
 
 class PRChainOptions(_BaseOptions):
     checkout: Path
-    numbers: list[int] = Field(min_length=2, max_length=2)
+    numbers: list[int] = Field(min_length=2, max_length=6)
 
 
 class PRRuntimeOptions(_BaseOptions):

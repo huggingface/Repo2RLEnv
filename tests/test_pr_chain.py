@@ -188,8 +188,10 @@ def test_late_regression(tmp_path, stack, monkeypatch):
 
     pipeline = _runtime(monkeypatch, tmp_path, "regression")
     rounds = replay_chain(tmp_path, "example", "project", [1, 2, 3])
-    with pytest.raises(ChainRejected, match="inconclusive"):
-        _build_chain(pipeline, rounds, None)
+    task = _build_chain(pipeline, rounds, None)
+    assert len(task.steps) == 2
+    assert task.name.endswith("pr1-2")
+    assert task.repo2env["pr_runtime"]["split_keys"] == ["huggingface/trl#1", "huggingface/trl#2"]
 
 
 def test_six_steps_apply_to_one_workspace(tmp_path, stack, monkeypatch):
@@ -215,3 +217,11 @@ def test_six_steps_apply_to_one_workspace(tmp_path, stack, monkeypatch):
         ).strip()
         == "6"
     )
+
+
+def test_gap_keeps_valid_prefix(tmp_path, stack, monkeypatch):
+    pipeline = _runtime(monkeypatch, tmp_path)
+    pipeline.options.chain.numbers = [1, 2, 4]
+    out = tmp_path / "out"
+    assert pipeline.run(out).emitted == 1
+    assert next(out.iterdir()).name.endswith("pr1-2")

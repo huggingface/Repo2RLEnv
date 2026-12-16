@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,6 +75,12 @@ def _lookup(owner: str, repo: str, numbers: list[int], token: str | None) -> lis
 def replay_chain(
     checkout: Path, owner: str, repo: str, numbers: list[int], *, token: str | None = None
 ) -> list[ChainRound]:
+    return list(iter_chain(checkout, owner, repo, numbers, token=token))
+
+
+def iter_chain(
+    checkout: Path, owner: str, repo: str, numbers: list[int], *, token: str | None = None
+) -> Iterator[ChainRound]:
     """Read the merge objects locally. Never check out or modify the user's files."""
     with tempfile.TemporaryDirectory() as directory:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
@@ -181,4 +188,4 @@ def replay_chain(
                 changed_files=sorted(_files_in_patch(patch) + _files_in_patch(tests)),
             )
             rounds.append(ChainRound(pr, merge, patch, tests, cumulative_tests, solution, omitted))
-        return rounds
+            yield rounds[-1]
