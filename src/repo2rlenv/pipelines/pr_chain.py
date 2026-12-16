@@ -83,16 +83,20 @@ def replay_chain(
                 ["git", "--no-replace-objects", *args],
                 cwd=checkout,
                 env=env,
-                input=patch,
+                input=patch.encode() if patch is not None else None,
                 capture_output=True,
-                encoding="utf-8",
                 timeout=120,
             )
             if result.returncode:
                 if patch is not None:
                     raise ChainRejected("patch conflict during replay")
-                raise ChainRejected(f"cannot {args[0]} in checkout: {result.stderr.strip()}")
-            return result.stdout
+                raise ChainRejected(
+                    f"cannot {args[0]} in checkout: {result.stderr.decode(errors='replace').strip()}"
+                )
+            try:
+                return result.stdout.decode()
+            except UnicodeDecodeError as exc:
+                raise ChainRejected("non-UTF-8 diff") from exc
 
         # Keep new trees and blobs for omission probes out of the source repository.
         objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects").strip()
@@ -148,7 +152,10 @@ def replay_chain(
             changes = data["timelineItems"]["nodes"]
             target = changes[0]["previousRefName"] if changes else data["baseRefName"]
             merge = data["mergeCommit"]["oid"]
-            parent = data["mergeCommit"]["parents"]["nodes"][0]["oid"]
+            parents = data["mergeCommit"]["parents"]["nodes"]
+            if not parents:
+                raise ChainRejected("missing merge parent")
+            parent = parents[0]["oid"]
             if not all(re.fullmatch("[0-9a-f]{40}", oid) for oid in (merge, parent)):
                 raise ChainRejected("invalid merge history")
             if rounds and (parent != rounds[-1].merge or target != previous_head):
