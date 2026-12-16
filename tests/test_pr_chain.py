@@ -159,7 +159,7 @@ def test_pair_emits_per_step_assets(tmp_path, stack, monkeypatch):
     out = tmp_path / "out"
     result = pipeline.run(out)
     assert result.emitted == 1
-    task = next(out.iterdir())
+    task = next(out.glob("*/task.toml")).parent
     config = tomllib.loads((task / "task.toml").read_text())
     assert config["multi_step_reward_strategy"] == "final"
     assert len(config["steps"]) == 2
@@ -224,4 +224,4 @@ def test_gap_keeps_valid_prefix(tmp_path, stack, monkeypatch):
     pipeline.options.chain.numbers = [1, 2, 4]
     out = tmp_path / "out"
     assert pipeline.run(out).emitted == 1
-    assert next(out.iterdir()).name.endswith("pr1-2")
+    assert next(out.glob("*/task.toml")).parent.name.endswith("pr1-2")
