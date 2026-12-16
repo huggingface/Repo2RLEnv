@@ -188,7 +188,7 @@ def test_pair_emits_per_step_assets(tmp_path, stack, monkeypatch):
     out = tmp_path / "out"
     result = pipeline.run(out)
     assert result.emitted == 1
-    task = next(out.iterdir())
+    task = next(out.glob("*/task.toml")).parent
     config = tomllib.loads((task / "task.toml").read_text())
     assert config["multi_step_reward_strategy"] == "final"
     assert len(config["steps"]) == 2
