@@ -147,8 +147,8 @@ To generate a single two-to-six-step task from a GitHub stack, supply an existin
 checkout containing both merges and their first parents, for example
 `--pipeline-opt 'chain={"checkout":"/path/to/repo","numbers":[12,13]}'`.
 The checkout supplies Git objects only. Each follow-up must originally have
-targeted the previous branch and merged immediately after it. Use distinct
-test files per PR and a runner that reports stable, unique IDs and exits
+targeted the previous branch and merged immediately after it. Later steps can add tests to an earlier file if they preserve its lines.
+Use a runner that reports stable, unique IDs and exits
 1 on test failure. Chain mode requires runtime validation.
 
 Each Harbor step applies its incremental solution in the shared workspace.

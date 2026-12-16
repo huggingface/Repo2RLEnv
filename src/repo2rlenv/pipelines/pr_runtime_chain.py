@@ -15,6 +15,7 @@ from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.pipelines.pr_chain import ChainRejected, ChainRound, iter_chain
 from repo2rlenv.pipelines.pr_runtime import (
     PRRuntimePipeline,
+    _diff_blocks,
     _files_in_patch,
     normalize_test_cmds_for_runtime,
     targeted_test_cmds_for_pr,
@@ -185,8 +186,11 @@ def run_chain(pipeline: PRRuntimePipeline, out_dir: Path) -> PipelineResult:
             previous_files = set()
             for item in candidates:
                 test_files = set(_files_in_patch(item.own_tests))
-                if previous_files.intersection(test_files):
-                    raise ChainRejected("overlapping hidden test files")
+                for block in _diff_blocks(item.own_tests):
+                    if previous_files.intersection(_files_in_patch(block)):
+                        hunks = block.partition("\n@@ ")[2]
+                        if not hunks or "\n-" in hunks:
+                            raise ChainRejected("prior hidden test edited")
                 previous_files.update(test_files)
                 reason = (
                     pipeline._pre_filter(item.pr)

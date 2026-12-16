@@ -233,3 +233,35 @@ def test_gap_keeps_valid_prefix(tmp_path, stack, monkeypatch):
     out = tmp_path / "out"
     assert pipeline.run(out).emitted == 1
     assert next(out.glob("*/task.toml")).parent.name.endswith("pr1-2")
+
+
+@pytest.mark.parametrize("replace_previous", [True, False])
+def test_reusing_a_hidden_file(tmp_path, stack, monkeypatch, replace_previous):
+    pipeline = _runtime(monkeypatch, tmp_path)
+    path = tmp_path / "tests/test_part6.py"
+    earlier = path.read_text()
+    path.write_text(("" if replace_previous else earlier) + "\n\ndef test_another(): pass\n")
+    (tmp_path / "extra.py").write_text("import part6\nvalue=part6.value\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "more tests"], cwd=tmp_path, check=True)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+    stack["pr7"] = {
+        **stack["pr6"],
+        "timelineItems": {"nodes": [{"previousRefName": "branch-6"}]},
+        "mergeCommit": {
+            "oid": head,
+            "parents": {"nodes": [{"oid": stack["pr6"]["mergeCommit"]["oid"]}]},
+        },
+    }
+    pipeline.options.chain.numbers = [6, 7]
+    from repo2rlenv.pipelines import pr_runtime_chain
+
+    def build(_pipeline, rounds, _sandbox):
+        assert "def test_part6" in rounds[1].cumulative_tests
+        assert "def test_another" in rounds[1].cumulative_tests
+        raise ChainRejected("reached validation")
+
+    monkeypatch.setattr(pr_runtime_chain, "_build_chain", build)
+    result = pipeline.run(tmp_path / "out")
+    expected = "prior hidden test edited" if replace_previous else "reached validation"
+    assert result.skip_reasons == {expected: 1}
