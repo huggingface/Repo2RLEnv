@@ -81,6 +81,27 @@ def test_refuse_invalid_order_or_size(tmp_path, stack, numbers):
         replay_chain(tmp_path, "example", "project", numbers)
 
 
+def test_replay_ignores_git_whitespace_settings(tmp_path, stack, monkeypatch):
+    expected = replay_chain(tmp_path, "example", "project", [1, 2])
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "3")
+    for index, (key, value) in enumerate(
+        [
+            ("apply.whitespace", "error-all"),
+            ("apply.ignoreWhitespace", "change"),
+            ("diff.noprefix", "true"),
+        ]
+    ):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+    assert replay_chain(tmp_path, "example", "project", [1, 2]) == expected
+
+
+def test_missing_parent(tmp_path, stack):
+    stack["pr2"]["mergeCommit"]["parents"]["nodes"] = []
+    with pytest.raises(ChainRejected, match="missing merge parent"):
+        replay_chain(tmp_path, "example", "project", [1, 2])
+
+
 def test_adjacent_merges_are_insufficient(tmp_path, stack):
     stack["pr2"]["timelineItems"]["nodes"] = []
     with pytest.raises(ChainRejected, match="consecutive"):
