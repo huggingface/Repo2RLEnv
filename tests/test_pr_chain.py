@@ -152,6 +152,14 @@ def _runtime(monkeypatch, tmp_path, scenario="dependent"):
     return pipeline
 
 
+def test_reject_duplicate_ids_even_when_results_agree():
+    from repo2rlenv.pipelines.pr_runtime_chain import _statuses
+
+    log = _log(["PASSED", "PASSED"]).replace("part2", "part1")
+    with pytest.raises(ChainRejected, match="duplicate pytest ID"):
+        _statuses(log, ["pytest -v"], "python", reference=True)
+
+
 def test_pair_emits_per_step_assets(tmp_path, stack, monkeypatch):
     import tomllib
 
