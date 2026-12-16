@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import asdict, replace
 from pathlib import Path
 
 from repo2rlenv.emitter.harbor import HarborStep, write_harbor_task
-from repo2rlenv.log_parsers import parse_logs
+from repo2rlenv.log_parsers import _detect_runner, parse_logs
+from repo2rlenv.log_parsers.pytest_parser import _verbose_match
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.pipelines.pr_chain import ChainRejected, ChainRound, iter_chain
 from repo2rlenv.pipelines.pr_runtime import (
@@ -26,7 +28,20 @@ from repo2rlenv.pipelines.pr_runtime_validate import (
 
 
 def _statuses(log, commands, language, *, reference):
-    statuses = parse_logs(commands, _slice_test_output(log), language=language)
+    output = _slice_test_output(log)
+    statuses = parse_logs(commands, output, language=language)
+    if _detect_runner(commands) == "pytest":
+        # A summary can repeat an ID, two verbose progress lines cannot.
+        seen = set()
+        for line in output.splitlines():
+            match = _verbose_match(line.strip())
+            if match and match[0] in statuses:
+                if match[0] in seen:
+                    raise ChainRejected("duplicate pytest ID")
+                seen.add(match[0])
+        counts = re.findall(r"collected (\d+) items?\b", output)
+        if counts and sum(map(int, counts)) != len(statuses):
+            raise ChainRejected("incomplete or ambiguous pytest manifest")
     if (
         _REBUILD_RE.findall(log) != ["ok"]
         or _EXIT_RE.findall(log) != (["0"] if reference else ["1"])
