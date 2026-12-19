@@ -139,12 +139,28 @@ def cmd_quality(args) -> int:
         return report_error(exc, json_output=args.json, verbose=getattr(args, "verbose", False))
 
 
+def cmd_controls(args: argparse.Namespace) -> int:
+    from repo2rlenv.quality.controls import control_report
+
+    report = control_report(args.dataset, args.oracle, args.nop)
+    console.json(report)
+    return 1 if report["failed"] else 0
+
+
 def add_quality_parser(subparsers):
     parser = subparsers.add_parser(
         "quality", help="Review and repair a Harbor task using rollout evidence"
     )
     actions = parser.add_subparsers(dest="quality_action", required=True)
     from repo2rlenv.quality.reviewer.cli import add_reviewer_parsers
+
+    controls = actions.add_parser(
+        "controls", help="Check binary tasks against Harbor jobs and emit JSON"
+    )
+    controls.add_argument("dataset", type=Path)
+    controls.add_argument("--oracle", required=True, type=Path, help="Harbor oracle job directory")
+    controls.add_argument("--nop", required=True, type=Path, help="Harbor nop job directory")
+    controls.set_defaults(func=cmd_controls)
 
     show = actions.add_parser("show", help="Read a completed quality report without paid calls")
     show.add_argument(
