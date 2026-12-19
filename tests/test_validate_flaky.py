@@ -43,7 +43,7 @@ class _Sandbox:
         if "x = 2" in self._uploaded():  # the gold patch is staged: a post-fix stage
             self.post_runs += 1
             return ExecResult(1, self.posts.pop(0), "", 0.0)
-        return ExecResult(1, self.pre, "", 0.0)
+        return ExecResult(0, self.pre, "", 0.0)
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +52,7 @@ def _no_container_setup(monkeypatch):
     monkeypatch.setattr(validate, "_ensure_python", lambda *a, **k: True)
 
 
-def _run(sandbox: _Sandbox) -> validate.ValidationOutcome:
+def _run(sandbox: _Sandbox, **kwargs) -> validate.ValidationOutcome:
     return validate.validate_pr(
         sandbox=sandbox,
         base_commit="a" * 40,
@@ -60,6 +60,7 @@ def _run(sandbox: _Sandbox) -> validate.ValidationOutcome:
         test_patch=_TEST_PATCH,
         test_cmds=["python -m pytest -rA tests/test_m.py"],
         language="python",
+        **kwargs,
     )
 
 
@@ -133,3 +134,36 @@ def test_an_image_root_cannot_trust_drops_the_task():
     outcome = _run(_Sandbox(pre, []))
     assert outcome.status == "failed"
     assert outcome.reason.startswith("unsafe image")
+
+
+_PASSING_BASE = _log(test_keep="PASSED").replace("EXIT_CODE=1", "EXIT_CODE=0")
+
+
+def test_skip_post_fix_when_a_required_failure_is_impossible():
+    sandbox = _Sandbox(_PASSING_BASE, [])
+    outcome = _run(sandbox, stop_without_base_failure=True)
+    assert outcome.reason == validate.NO_TEST_FAILS_AT_BASE_REASON
+    assert outcome.pre_log == _PASSING_BASE
+    assert sandbox.post_runs == 0
+
+
+def test_passing_base_still_collects_regressions_by_default():
+    sandbox = _Sandbox(_PASSING_BASE, [_PASSING_BASE] * validate.POST_FIX_RUNS)
+    assert _run(sandbox).pass_to_pass == ["tests/test_m.py::test_keep"]
+    assert sandbox.post_runs == validate.POST_FIX_RUNS
+
+
+@pytest.mark.parametrize(
+    "pre",
+    [
+        _PASSING_BASE.replace("R2E_END_TEST_OUTPUT", ""),
+        _PASSING_BASE.replace("EXIT_CODE=0", "EXIT_CODE=124"),
+        _PASSING_BASE.replace("PASSED", "ERROR"),
+        _PASSING_BASE.replace("PASSED", "FAILED"),
+        _log().replace("EXIT_CODE=1", "EXIT_CODE=0"),
+    ],
+)
+def test_inconclusive_or_failing_base_keeps_post_fix_runs(pre):
+    sandbox = _Sandbox(pre, [_PASSING_BASE] * validate.POST_FIX_RUNS)
+    _run(sandbox, stop_without_base_failure=True)
+    assert sandbox.post_runs == validate.POST_FIX_RUNS

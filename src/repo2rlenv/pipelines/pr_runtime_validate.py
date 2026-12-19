@@ -85,6 +85,7 @@ POST_FIX_RUNS = 3
 # Root-only directory for the launcher's log (it refuses one the test user can
 # read) and for the copy of the base tree the rebuild diffs against.
 _LOG_DIR = "/opt/r2e-validate"
+NO_TEST_FAILS_AT_BASE_REASON = "no fail-to-pass tests: no test fails at base_commit"
 _REBUILD_RE = re.compile(r"^R2E_REBUILD_STATUS=(\S*)$", re.MULTILINE)
 _SECONDS_RE = re.compile(r"^R2E_TEST_SECONDS=([0-9.]+)$", re.MULTILINE)
 _COPY_RE = re.compile(r"^R2E_COPY_SECONDS=([0-9.]+)$", re.MULTILINE)
@@ -510,9 +511,13 @@ def validate_pr(
     test_cmds: list[str],
     language: str | None = None,
     timeout: int = 600,
+    stop_without_base_failure: bool = False,
     fresh_stages: bool = False,
 ) -> ValidationOutcome:
     """Run the two-stage validation and return the resulting outcome.
+
+    Callers requiring a fail-to-pass test can set `stop_without_base_failure`
+    to skip post-fix runs after a complete, successful baseline.
 
     Re-uses a shared sandbox across PRs; the `git reset --hard` at the top of
     each stage script guarantees a clean working tree. With `fresh_stages`, each
@@ -595,6 +600,23 @@ def validate_pr(
                 test_cmds=test_cmds,
                 status="failed",
                 reason="test_patch failed to apply at base_commit",
+                pre_log=pre_log,
+            )
+
+        # A successful run with no failing tests cannot produce a fail-to-pass
+        # transition. Keep both stages for partial logs and collection errors.
+        if (
+            stop_without_base_failure
+            and pre_status
+            and pre.ok
+            and "R2E_START_TEST_OUTPUT" in pre_log
+            and "R2E_END_TEST_OUTPUT\nR2E_TEST_EXIT_CODE=0\n" in pre_log
+            and not {"FAILED", "ERROR"}.intersection(pre_status.values())
+        ):
+            return ValidationOutcome(
+                test_cmds=test_cmds,
+                status="failed",
+                reason=NO_TEST_FAILS_AT_BASE_REASON,
                 pre_log=pre_log,
             )
 
