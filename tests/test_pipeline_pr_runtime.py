@@ -478,6 +478,11 @@ def test_linked_issue_number():
     assert _linked_issue_number("fixes [#3458](https://github.com/x/y/issues/3458)") == 3458
 
 
+def test_linked_issue_number_ignores_pr_template_examples():
+    body = "<!--\nExample: fixes #123\n-->\n\nFixes [#3458](https://github.com/x/y/issues/3458)"
+    assert _linked_issue_number(body) == 3458
+
+
 def test_is_non_bug_pr():
     assert _is_non_bug_pr("Backport #3504 from main to stable")
     assert _is_non_bug_pr("Bump version to 8.4.2")
@@ -940,6 +945,12 @@ def _make_pipeline(require_linked_issue: bool | None) -> PRRuntimePipeline:
 def test_pre_filter_require_linked_issue_skips_without_linked_issue():
     pipeline = _make_pipeline(require_linked_issue=True)
     pr = _make_pr("Fix the parser crash.\n\nNo issue link here.")
+    assert pipeline._pre_filter(pr) == "no_linked_issue"
+
+
+def test_pre_filter_require_linked_issue_ignores_commented_reference():
+    pipeline = _make_pipeline(require_linked_issue=True)
+    pr = _make_pr("Fix the parser crash.\n\n<!-- Closes #123 -->")
     assert pipeline._pre_filter(pr) == "no_linked_issue"
 
 
