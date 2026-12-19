@@ -694,7 +694,7 @@ def test_targeted_jest_appends_test_files():
 
 
 def test_targeted_cargo_no_op():
-    """Rust's filter is name-substring not file path; we don't target."""
+    """Cargo targeting waits for the base manifests in validation."""
     out = targeted_test_cmds_for_pr(["cargo test"], ["src/lib.rs", "tests/integration_test.rs"])
     assert out == ["cargo test"]
 

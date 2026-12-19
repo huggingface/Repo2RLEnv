@@ -72,6 +72,7 @@ DEPENDENCY_DIRS = {
     ".pytest_cache",
     ".mypy_cache",
     "site-packages",
+    "target",
 }
 # One test-path rule for generation and grading. Generation splits a PR's diff
 # with it (test files become the hidden test patch); grading drops the
@@ -82,7 +83,7 @@ DEPENDENCY_DIRS = {
 _TEST_DIR_NAMES = {"test", "tests", "testing", "e2e", "__tests__", "__snapshots__", "testdata"}
 _DOC_ROOTS = {"docs", "doc", "documentation", "examples", "example"}
 _TEST_FILE = re.compile(
-    r"(^test_.*\.(py|[cm]?[jt]sx?)$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$|\.snap$)"
+    r"(^test_.*\.(py|[cm]?[jt]sx?)$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$|\.snap$|^tests?\.rs$|^tests?_.*\.rs$|_tests?\.rs$)"
 )
 # Attributes for every git step on a rebuilt tree: a `.gitattributes` the agent
 # wrote (working-tree-encoding, filters) must not change or break what is read.

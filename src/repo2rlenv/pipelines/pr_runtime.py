@@ -1228,7 +1228,7 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
       go test: replace `./...` (or trailing nothing) with the package
                directories containing changed `*_test.go` files
       cargo:   no targeting — Rust's filter is name-substring, not file
-               (we'd need to introspect test names; whole-suite is fine)
+               (validation resolves workspace packages against the base commit)
 
     Skips if the cmd already has a positional path arg.
     """
