@@ -133,3 +133,25 @@ def test_an_image_root_cannot_trust_drops_the_task():
     outcome = _run(_Sandbox(pre, []))
     assert outcome.status == "failed"
     assert outcome.reason.startswith("unsafe image")
+
+
+def _long_log(rebuild: str, status: str) -> str:
+    output = _log(test_fix=status).replace("R2E_REBUILD_STATUS=ok", f"R2E_REBUILD_STATUS={rebuild}")
+    return output.replace("R2E_START_TEST_OUTPUT", "R2E_START_TEST_OUTPUT\n" + "x" * 5_100_000)
+
+
+def test_a_stage_log_over_the_cap_keeps_its_rebuild_status():
+    outcome = _run(
+        _Sandbox(_long_log("ok", "FAILED"), [_long_log("ok", "PASSED")] * validate.POST_FIX_RUNS)
+    )
+    assert (outcome.status, outcome.fail_to_pass) == ("verified", ["tests/test_m.py::test_fix"])
+
+
+def test_a_gold_patch_the_rebuild_refuses_is_dropped_past_the_cap():
+    outcome = _run(
+        _Sandbox(
+            _long_log("ok", "FAILED"),
+            [_long_log("grader_error", "PASSED")] * validate.POST_FIX_RUNS,
+        )
+    )
+    assert outcome.reason == "gold patch does not survive the submission rebuild (grader_error)"
