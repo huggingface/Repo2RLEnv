@@ -64,6 +64,39 @@ def _run(sandbox: _Sandbox, **kwargs) -> validate.ValidationOutcome:
     )
 
 
+_PASSING_BASE = _log(test_keep="PASSED").replace("EXIT_CODE=1", "EXIT_CODE=0")
+
+
+def test_skip_post_fix_when_a_required_failure_is_impossible():
+    sandbox = _Sandbox(_PASSING_BASE, [])
+    outcome = _run(sandbox, stop_without_base_failure=True)
+    assert outcome.reason == validate.NO_TEST_FAILS_AT_BASE_REASON
+    assert outcome.pre_log == _PASSING_BASE
+    assert sandbox.post_runs == 0
+
+
+def test_passing_base_still_collects_regressions_by_default():
+    sandbox = _Sandbox(_PASSING_BASE, [_PASSING_BASE] * validate.POST_FIX_RUNS)
+    assert _run(sandbox).pass_to_pass == ["tests/test_m.py::test_keep"]
+    assert sandbox.post_runs == validate.POST_FIX_RUNS
+
+
+@pytest.mark.parametrize(
+    "pre",
+    [
+        _PASSING_BASE.replace("R2E_END_TEST_OUTPUT", ""),
+        _PASSING_BASE.replace("EXIT_CODE=0", "EXIT_CODE=124"),
+        _PASSING_BASE.replace("PASSED", "ERROR"),
+        _PASSING_BASE.replace("PASSED", "FAILED"),
+        _log().replace("EXIT_CODE=1", "EXIT_CODE=0"),
+    ],
+)
+def test_inconclusive_or_failing_base_keeps_post_fix_runs(pre):
+    sandbox = _Sandbox(pre, [_PASSING_BASE] * validate.POST_FIX_RUNS)
+    _run(sandbox, stop_without_base_failure=True)
+    assert sandbox.post_runs == validate.POST_FIX_RUNS
+
+
 def test_flaky_tests_helper():
     runs = [{"a": "PASSED", "b": "PASSED"}, {"a": "PASSED", "b": "FAILED"}, {"a": "PASSED"}]
     assert validate.flaky_tests(runs) == {"b"}
@@ -134,36 +167,3 @@ def test_an_image_root_cannot_trust_drops_the_task():
     outcome = _run(_Sandbox(pre, []))
     assert outcome.status == "failed"
     assert outcome.reason.startswith("unsafe image")
-
-
-_PASSING_BASE = _log(test_keep="PASSED").replace("EXIT_CODE=1", "EXIT_CODE=0")
-
-
-def test_skip_post_fix_when_a_required_failure_is_impossible():
-    sandbox = _Sandbox(_PASSING_BASE, [])
-    outcome = _run(sandbox, stop_without_base_failure=True)
-    assert outcome.reason == validate.NO_TEST_FAILS_AT_BASE_REASON
-    assert outcome.pre_log == _PASSING_BASE
-    assert sandbox.post_runs == 0
-
-
-def test_passing_base_still_collects_regressions_by_default():
-    sandbox = _Sandbox(_PASSING_BASE, [_PASSING_BASE] * validate.POST_FIX_RUNS)
-    assert _run(sandbox).pass_to_pass == ["tests/test_m.py::test_keep"]
-    assert sandbox.post_runs == validate.POST_FIX_RUNS
-
-
-@pytest.mark.parametrize(
-    "pre",
-    [
-        _PASSING_BASE.replace("R2E_END_TEST_OUTPUT", ""),
-        _PASSING_BASE.replace("EXIT_CODE=0", "EXIT_CODE=124"),
-        _PASSING_BASE.replace("PASSED", "ERROR"),
-        _PASSING_BASE.replace("PASSED", "FAILED"),
-        _log().replace("EXIT_CODE=1", "EXIT_CODE=0"),
-    ],
-)
-def test_inconclusive_or_failing_base_keeps_post_fix_runs(pre):
-    sandbox = _Sandbox(pre, [_PASSING_BASE] * validate.POST_FIX_RUNS)
-    _run(sandbox, stop_without_base_failure=True)
-    assert sandbox.post_runs == validate.POST_FIX_RUNS
