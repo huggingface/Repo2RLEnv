@@ -151,7 +151,9 @@ _LEAK_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 def _linked_issue_number(pr_body: str) -> int | None:
     """Return the issue number this PR closes, if any (`Closes #123`)."""
-    m = _LINKED_ISSUE_RE.search(pr_body or "")
+    # PR templates often include an example like "Fixes #123" in an HTML comment.
+    visible_body = _HTML_COMMENT_RE.sub(" ", pr_body or "")
+    m = _LINKED_ISSUE_RE.search(visible_body)
     return int(m.group(1)) if m else None
 
 
