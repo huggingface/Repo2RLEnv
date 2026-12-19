@@ -202,3 +202,41 @@ What a reward means depends on the pipeline:
 ## Limits
 
 An agent's score means something only if the task is sound, and a freshly exported task has passed nothing beyond its generator's own checks. Run the expected controls on every dataset you evaluate, and prefer tasks labeled `verified` when you report a result. [Quality](../concepts/quality.mdx) explains how a task gets that label.
+
+## Check requirement coverage across steps
+
+For a multi-step task, list the mandatory checks that each verifier runs in a separate JSON file. Keep it outside the task directory to preserve the task checksum. For example, the second step here changes the default format while retaining explicit CSV support.
+
+```json
+{
+  "steps": [
+    {
+      "name": "round-1",
+      "requirements": [{"id": "csv", "text": "Support explicit CSV export."}],
+      "tests": [
+        {"id": "test_csv", "requirement": "csv", "test_class": "fail_to_pass",
+         "origin": "PR", "mandatory": true, "fails_before": true}
+      ]
+    },
+    {
+      "name": "round-2",
+      "carry": ["test_csv"],
+      "requirements": [{"id": "json", "text": "Default to JSON."}],
+      "tests": [
+        {"id": "test_default", "requirement": "json", "test_class": "fail_to_pass",
+         "origin": "PR", "mandatory": true, "fails_before": true}
+      ]
+    }
+  ]
+}
+```
+
+```bash
+repo2rlenv quality step-coverage ./export-task coverage.json
+```
+
+Follow the order and names in `task.toml`. Introduce each requirement and test ID once. For each later step, list every earlier mandatory requirement test still enforced in `carry`. When a step intentionally replaces a requirement, use e.g. `"retired": [{"requirement": "csv", "reason": "The API now accepts JSON only."}]` and remove its gates from that step onward.
+
+`fail_to_pass` and `regression` tests must fail before the reference fix. `pass_to_pass` and `compatibility` tests must already pass. `integration` and `edge_case` allow either state. Only `pass_to_pass` can omit a requirement. Optional tests (`mandatory: false`) contribute no coverage.
+
+The command checks the declarations against the task's step order and emits JSON with the mandatory test IDs per requirement. It exits 1 for missing gates or inconsistent declarations. Use the Harbor controls to check actual verifier execution.
