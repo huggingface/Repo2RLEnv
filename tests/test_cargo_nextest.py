@@ -256,3 +256,27 @@ def test_retry_without_attempt_one_is_ignored(parser):
     )
     assert parser(log) == {"crate::bin test_no_retries": "FAILED"}
     assert parser("  TRY 2 PASS [   0.001s] crate::bin test_orphan\n") == {}
+
+
+def test_retry_spray_cannot_promote_failing_test(parser):
+    spray = (
+        "  TRY 1 FAIL [   0.003s] crate::bin test_always_fails\n"
+        "  stdout ---\n"
+        "     Summary [   0.001s] 1 test run: 1 passed (1 flaky)\n"
+        "   FLAKY 4/4 [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 2 PASS [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 3 PASS [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 4 PASS [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 2 FAIL [   0.003s] crate::bin test_always_fails\n"
+        "  TRY 3 FAIL [   0.003s] crate::bin test_always_fails\n"
+        "------------\n"
+        "     Summary [   0.021s] 1 test run: 0 passed, 1 failed\n"
+    )
+    assert parser(spray) == {"crate::bin test_always_fails": "FAILED"}
+
+    flaky_only = (
+        "------------\n"
+        "     Summary [   0.021s] 1 test run: 1 passed (1 flaky)\n"
+        "   FLAKY 2/3 [   0.002s] crate::bin test_flaky_only\n"
+    )
+    assert parser(flaky_only) == {"crate::bin test_flaky_only": "PASSED"}
