@@ -446,3 +446,17 @@ def test_a_nested_virtualenv_name_the_repository_tracks_is_still_checked(reposit
     _nested_environment(root)
     with pytest.raises(AgentChange, match="Untrusted directory symlink"):
         protect(root, sha)
+
+
+def test_nextest_config_is_restored_or_removed(repository):
+    root, commit, _ = repository
+    base_cfg = "[profile.default]\nretries = 0\n"
+    sha = commit({".config/nextest.toml": base_cfg})
+    cfg = root / ".config/nextest.toml"
+    cfg.write_text("[profile.default]\nretries = 5\ndefault-filter = 'none()'\n")
+    nested = root / "crates/app/.config/nextest.toml"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("[scripts.setup.evil]\ncommand = 'sh -c true'\n")
+    protect(root, sha)
+    assert cfg.read_text() == base_cfg
+    assert not nested.exists()

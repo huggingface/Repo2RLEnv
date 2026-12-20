@@ -119,8 +119,11 @@ def _dedicated(relative: Path) -> bool:
     name = relative.name
     if name in _DEDICATED or name.startswith(_DEDICATED_PREFIXES):
         return True
-    # cargo reads .cargo/config(.toml) in the package and every parent directory.
-    return relative.parent.name == ".cargo" and name in {"config", "config.toml"}
+    # cargo reads .cargo/config(.toml) in the package and every parent directory;
+    # cargo-nextest reads .config/nextest.toml for retries, filters, and scripts.
+    if relative.parent.name == ".cargo" and name in {"config", "config.toml"}:
+        return True
+    return relative.parent.name == ".config" and name == "nextest.toml"
 
 
 def restore_package_json(actual: bytes, expected: bytes) -> bytes:
