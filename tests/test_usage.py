@@ -204,6 +204,30 @@ def test_no_new_requests_when_queue_is_full(monkeypatch):
     assert not attempted
 
 
+def test_only_cli_waits_for_delivery_and_wait_is_bounded(monkeypatch):
+    import threading
+
+    waits = []
+
+    class PendingRequest:
+        def __init__(self, *, target, args, daemon):
+            assert target is client._post and daemon
+
+        def start(self):
+            pass
+
+        def join(self, timeout):
+            waits.append(timeout)
+
+    monkeypatch.setattr(client, "enabled", lambda: True)
+    monkeypatch.setattr(client, "_in_flight", threading.BoundedSemaphore(2))
+    monkeypatch.setattr(client, "threading", Box(Thread=PendingRequest))
+    generate(pipeline())
+    assert not waits
+    client.dispatch(Box(command="validate", func=lambda _: 0))
+    assert waits == [1.0]
+
+
 def test_transport_sends_no_credentials_and_does_not_follow_redirect(monkeypatch):
     requests = []
 

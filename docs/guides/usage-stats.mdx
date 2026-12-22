@@ -63,6 +63,10 @@ Unknown names fall into a fixed category or the report is discarded. Explicitly 
 
 The reporter never includes repository or dataset names, paths, URLs, commands, prompts, code, model names, task IDs, tokens, error text, exact times, costs or persistent identifiers. It sends no login credentials or cookies. As with any HTTPS request, the network provider and hosting infrastructure can observe connection metadata such as IP address and time. The application does not log requests or save IP addresses.
 
+An interactive CLI shows a notice on stderr when reporting starts. The CLI waits
+up to one second for delivery. Python calls return without waiting for the network.
+Delivery is best effort. A missed report never changes the result of your task.
+
 ## How to read the counts
 
 The collector immediately increments daily UTC totals per field and outcome per operation. It stores no individual reports. Only FineEnvs admins have access to the private bucket and dashboard. The dashboard shows 7, 30 or 90 days. The collector removes days outside the 90-day window at its next successful flush. Dormant Spaces can delay cleanup.

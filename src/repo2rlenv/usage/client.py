@@ -81,9 +81,10 @@ def _send(event: dict[str, str]) -> None:
     except Exception:
         _in_flight.release()
         return
-    # CLI processes normally exit immediately. Never wait on DNS or a cold Space.
+    # A short CLI command may exit before the TLS handshake completes. Bound
+    # the total wait even when DNS hangs or the collector is waking up.
     if _cli.get():
-        thread.join(timeout=0.35)
+        thread.join(timeout=1.0)
 
 
 def worker_backend(provider: str) -> None:
@@ -122,7 +123,7 @@ def _measure(operation: str):
         with contextlib.suppress(Exception):
             if sys.stderr.isatty():
                 print(
-                    "Repo2RLEnv reports aggregate usage. Set REPO2RLENV_USAGE=0 to opt out. "
+                    "Repo2RLEnv sends a usage report. Set REPO2RLENV_USAGE=0 to opt out. "
                     "Run 'repo2rlenv usage' for details.",
                     file=sys.stderr,
                 )
