@@ -99,10 +99,12 @@ _GIT_CLEAN_EXCLUDES = (
 
 # Which issue does this PR close? Used to source the problem statement from
 # the issue (bug report) instead of the PR body (fix description).
-# Matches `Fixes #123`, `Closes #123`, AND the markdown-link form
-# `fixes [#123](url)` that PR authors commonly use.
+# A closing keyword can precede a link directly or introduce a bullet list.
 _LINKED_ISSUE_RE = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+\[?#(\d+)", re.IGNORECASE
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:[-*+]\s+)?"
+    r"(?:\[(?P<label>[^\]\r\n]*)\]\((?P<link>https?://[^\s)]+)\)"
+    r"|(?P<url>https?://[^\s)]+)|\[?#(?P<number>[0-9]{1,18})\b)",
+    re.IGNORECASE,
 )
 
 # Boilerplate sections that bloat a PR body without describing the problem,
@@ -150,12 +152,30 @@ _LEAK_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
-def _linked_issue_number(pr_body: str) -> int | None:
-    """Return the issue number this PR closes, if any (`Closes #123`)."""
+def _linked_issue_number(pr_body: str, *, pr_url: str = "") -> int | None:
+    """Resolve closing references without fetching URLs supplied by a PR author."""
     # PR templates often include an example like "Fixes #123" in an HTML comment.
     visible_body = _HTML_COMMENT_RE.sub(" ", pr_body or "")
-    m = _LINKED_ISSUE_RE.search(visible_body)
-    return int(m.group(1)) if m else None
+    for ref in _LINKED_ISSUE_RE.finditer(visible_body):
+        if ref["number"]:
+            return int(ref["number"])
+        if not pr_url:
+            # Commit messages have no PR URL. Preserve their shorthand link support.
+            if re.fullmatch(r"#[0-9]{1,18}", ref["label"] or ""):
+                return int(ref["label"][1:])
+            continue
+        # GitHub uses /pull/N and GitLab uses /-/merge_requests/N. Retain the
+        # project path (including GitLab subgroups and /-/) for an exact match.
+        project = re.fullmatch(r"(https?://[^?#\s]+)/(?:pull|merge_requests)/[0-9]+/?", pr_url)
+        if not project:
+            continue
+        target = (ref["link"] or ref["url"]).rstrip(".,;")
+        issue = re.fullmatch(
+            re.escape(project[1]) + r"/issues/([0-9]{1,18})/?(?:[?#].*)?", target, re.IGNORECASE
+        )
+        if issue:
+            return int(issue[1])
+    return None
 
 
 def _strip_info_leak(text: str) -> str:
@@ -312,7 +332,7 @@ def _build_instruction(
     title = pr.title
     body = pr.body or ""
 
-    issue_num = _linked_issue_number(pr.body or "")
+    issue_num = _linked_issue_number(pr.body or "", pr_url=pr.url)
     if issue_num is not None and owner and name:
         fetched = provider.fetch_issue(owner, name, issue_num, token=token)
         if fetched:
@@ -1615,7 +1635,16 @@ class PRRuntimePipeline:
             # bumps aren't real fix tasks, and their bodies leak commit SHAs
             # and fix-PR links. Drop them up front.
             return "non_bug_pr"
-        if self.options.require_linked_issue and _linked_issue_number(pr.body or "") is None:
+        # Branch syncs can have just the source branch for a title and an
+        # untouched HTML template. Do not discard a real report with that title.
+        if pr.title.strip().casefold() in {"stable", "main", "master", "develop"} and not (
+            _HTML_COMMENT_RE.sub("", pr.body or "").strip()
+        ):
+            return "non_bug_pr"
+        if (
+            self.options.require_linked_issue
+            and _linked_issue_number(pr.body or "", pr_url=pr.url) is None
+        ):
             return "no_linked_issue"
         if (
             self.options.min_problem_statement_words > 0

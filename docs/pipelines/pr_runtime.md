@@ -89,9 +89,13 @@ flowchart TD
    tests, and rerun. Keep stable fail-to-pass and pass-to-pass evidence. Repeated
    runs remove flaky results; compilation/collection failures are attributed only
    to the affected module, package or target (see below).
-7. **Write the instruction** from the linked issue (`Fixes #123`, including the
-   `[#123](url)` form) when there is one, otherwise from the PR title and
-   description. Solution pointers and template sections are stripped.
+7. **Write the instruction** from a linked issue when available. The filter and
+   instruction builder recognize `Fixes #123`, Markdown links and full issue URLs
+   for the same project, including a first bullet after `PR to fix:`. They ignore
+   examples in HTML comments. If the issue is unavailable, the PR title and
+   description supply the fallback. The generator removes solution pointers
+   and template sections. A bare branch title such as `Stable` with only an
+   empty template is skipped as a branch sync.
 8. **Emit the task** with the fix as the oracle and the test patch hidden inside
    `tests/test.sh`.
 
