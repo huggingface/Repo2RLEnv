@@ -6,6 +6,12 @@ Every variable Repo2RLEnv reads, in one place. You don't need to set any of them
 
 Variables are grouped by what they affect.
 
+## Optional usage reports
+
+`REPO2RLENV_USAGE=1` opts in at process start on configured builds. Reporting is off by default.
+Any nonempty `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY`, `DISABLE_TELEMETRY`, `HF_HUB_OFFLINE` or
+`TRANSFORMERS_OFFLINE` overrides opt-in. See [usage reports](../guides/usage-stats.mdx) for the exact scope.
+
 ## Storage paths
 
 | Variable | What it controls | Default |

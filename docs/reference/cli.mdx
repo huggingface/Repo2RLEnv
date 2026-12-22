@@ -3,7 +3,7 @@ title: "CLI reference"
 description: "Every repo2rlenv command, subcommand and flag with its default, read from the argparse definitions."
 ---
 
-`repo2rlenv` is one executable with thirteen commands. This page lists every flag and its default as defined in the v0.9.5 argparse code. Run `repo2rlenv COMMAND --help` (or `repo2rlenv COMMAND SUBCOMMAND --help`) for the same information in your terminal.
+Run `repo2rlenv COMMAND --help` or `repo2rlenv COMMAND SUBCOMMAND --help` to see the flags supported by your installed version.
 
 ## Global flags
 
@@ -26,6 +26,10 @@ Global flags go **before** the command: `repo2rlenv --no-ui generate …`. Place
 - **Exit codes.** `0` means success. `1` means the command finished but produced nothing usable (for example `generate` emitted no tasks or `validate` found a failing task). `2` means invalid arguments or a setup error.
 - **Errors.** Printed to stderr as `ErrorType: message`. Commands that accept `--json` print `{"error": "ErrorType", "message": "…"}` to stdout instead.
 - **Live displays.** They turn off automatically when stdout isn't a terminal, when `NO_COLOR` or `CI` is set, or when `TERM=dumb`.
+
+## `usage`
+
+`repo2rlenv usage` prints the status, endpoint and allowed values for [optional usage reports](../guides/usage-stats.mdx) offline. Pass `--json` for machine-readable output.
 
 ## generate
 

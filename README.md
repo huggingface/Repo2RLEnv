@@ -154,6 +154,7 @@ repo2rlenv tasks list ./hf-ml-tasksmith/tasks
 - [Pipeline catalog](https://huggingface.github.io/Repo2RLEnv/pipelines/) and [exact prompts](https://huggingface.github.io/Repo2RLEnv/pipelines/prompt_reference/).
 - [Run with Harbor](https://huggingface.github.io/Repo2RLEnv/guides/run-with-harbor/), [remote workers](https://huggingface.github.io/Repo2RLEnv/guides/remote-execution/) and [publishing](https://huggingface.github.io/Repo2RLEnv/guides/publishing/).
 - [CLI reference](https://huggingface.github.io/Repo2RLEnv/reference/cli/), [design RFCs](https://huggingface.github.io/Repo2RLEnv/rfcs/) and [release history](https://huggingface.github.io/Repo2RLEnv/release_notes/HISTORY/).
+- [Optional usage reports](docs/guides/usage-stats.mdx) are off by default. Inspect the settings offline with `repo2rlenv usage`.
 
 Docs describe current `main`; PyPI installs the latest published release. Use the
 [checkout installation](https://huggingface.github.io/Repo2RLEnv/installation/#from-a-checkout)
