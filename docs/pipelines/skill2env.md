@@ -11,6 +11,7 @@ One debugging skill became a payment ledger that drops valid events. The agent
 gets a JSONL snapshot, a Python importer and a report with the wrong total.
 Hidden tests replay events and check whether two providers can use the same ID
 without losing a payment. A private rubric guides review of the agent's work.
+See the [100-task results](skill2env_results.md) for more examples, yield and costs.
 
 ## From skill to task
 

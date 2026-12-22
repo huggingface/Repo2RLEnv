@@ -9,6 +9,10 @@ Read the [stage costs, models, tokens and compute](experiment_accounting.md) for
 
 The separate [ProgramGen reproduction](programgen_results.md), measured December 10, 2026, reports construction exports, sampled quality findings and campaign costs. Those amounts are outside the historical September subtotal below.
 
+The [Skill2Env reproduction](skill2env_results.md) records model and compute
+costs for 100 terminal tasks from agent skills. Its December 22 campaign also
+falls outside the September subtotal.
+
 ```mermaid
 flowchart TD
     A[Candidate discovery and screening] --> B[Author task and verifier]

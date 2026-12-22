@@ -59,5 +59,6 @@ workers, verify independent no-op and reference trials against the same emitted
 content. Existing exports stay runnable without the generator. Removing the recipe
 from the implementation registry disables new generation without changing them.
 
-See the [walkthrough](../pipelines/skill2env.md), [prompt reference](../pipelines/prompts/skill2env.md)
+See the [walkthrough](../pipelines/skill2env.md), [100-task results](../pipelines/skill2env_results.md),
+[prompt reference](../pipelines/prompts/skill2env.md)
 and [upstream provenance](https://github.com/huggingface/Repo2RLEnv/blob/main/src/repo2rlenv/pipelines/recipes/skill2env/provenance.md).
