@@ -48,6 +48,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 NAME = "r2e-grader"
@@ -336,13 +337,24 @@ LOG_CAP = 16 * 1024 * 1024
 _LOG_MARKER = b"\n[R2E: test output truncated at %d bytes]\n"
 
 
-def _cap_log(descriptor: int, cap: int = LOG_CAP) -> None:
-    """Cut the log behind `descriptor` (opened by root before the fork) to `cap`."""
-    if os.fstat(descriptor).st_size <= cap:
-        return
-    os.ftruncate(descriptor, cap)
-    os.lseek(descriptor, 0, os.SEEK_END)
-    os.write(descriptor, _LOG_MARKER % cap)
+def _copy_to_log(pipe, descriptor: int, cap: int = LOG_CAP) -> None:
+    """Drain the child's output pipe into `descriptor`, keeping at most `cap` bytes."""
+    written = 0
+    truncated = False
+    try:
+        fd = pipe.fileno()
+        while chunk := os.read(fd, 65536):
+            take = min(len(chunk), cap - written)
+            if take:
+                view = memoryview(chunk)[:take]
+                while view:
+                    view = view[os.write(descriptor, view) :]
+                written += take
+            if take < len(chunk) and not truncated:
+                os.write(descriptor, _LOG_MARKER % cap)
+                truncated = True
+    finally:
+        pipe.close()
 
 
 def _open_log(path: str) -> int:
@@ -590,16 +602,32 @@ def run(
     for spec in fresh:
         _fresh_copy(spec, home, env)
     descriptor = _open_log(log)
+    drainer: threading.Thread | None = None
+    log_errors: list[Exception] = []
+
+    def drain(pipe) -> None:
+        # Once the thread starts it owns the descriptor, even if cleanup times out.
+        try:
+            try:
+                _copy_to_log(pipe, descriptor)
+            finally:
+                os.close(descriptor)
+        except Exception as exc:
+            log_errors.append(exc)
+
     # Detached descendants are reparented here, not to the container's init,
     # which may never reap them.
     _prctl(36, 1)  # PR_SET_CHILD_SUBREAPER
     timed_out = False
     started = time.monotonic()
     try:
+        # Pipe child output instead of passing the seekable log fd directly, so
+        # code under test cannot ftruncate/lseek earlier output away or read the
+        # log path from /proc/self/fd/1.
         process = subprocess.Popen(
             ["/bin/bash", "-c", command],
             stdin=subprocess.DEVNULL,
-            stdout=descriptor,
+            stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             cwd=cwd,
             env=env,
@@ -610,6 +638,9 @@ def run(
             start_new_session=True,
             close_fds=True,
         )
+        thread = threading.Thread(target=drain, args=(process.stdout,), daemon=True)
+        thread.start()
+        drainer = thread
         try:
             code = process.wait(timeout=scaled_timeout(timeout))
         except subprocess.TimeoutExpired:
@@ -618,20 +649,24 @@ def run(
             code = process.wait()
     finally:
         seconds = time.monotonic() - started
+        cleanup_error = None
         try:
-            cleanup_error = None
-            try:
-                _cleanup(UID, writable, purge_deadline)
-            except Exception as exc:
-                cleanup_error = exc
-            # Whatever happened, the kept log is bounded: Harbor downloads it.
-            _cap_log(descriptor)
-        finally:
+            _cleanup(UID, writable, purge_deadline)
+        except Exception as exc:
+            cleanup_error = exc
+        if drainer is None:
             os.close(descriptor)
+        else:
+            drainer.join(timeout=5.0)
         if cleanup_error is not None:
             raise CleanupFailed(
                 f"{type(cleanup_error).__name__}: {cleanup_error}"
             ) from cleanup_error
+        # A partial log cannot be used as evidence of a successful test run.
+        if drainer is not None and drainer.is_alive():
+            raise CleanupFailed("timed out draining test output")
+        if log_errors:
+            raise CleanupFailed(f"failed to record test output: {log_errors[0]}") from log_errors[0]
     return (code if code >= 0 else 128 - code), timed_out, seconds
 
 
