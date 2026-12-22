@@ -143,6 +143,32 @@ historical base revision, change validation networking, or isolate an existing
 mounted volume (Docker snapshots exclude volume contents). Use images whose source
 and dependencies live in the container filesystem. Published tasks are unchanged.
 
+### Resuming an interrupted run
+
+Each run keeps a journal beside the output directory: `--out ./ds` writes
+`./ds.journal.json`. It holds the run's fingerprint (repository URL and revision,
+bootstrap image digest, test commands, and the options that change how a candidate
+is judged) and each candidate's outcome: an emitted task with its bundle hash, a
+skip with its reason, or an error. It's rewritten atomically after every candidate.
+The revision and image digest are stored as they are. Every other input is stored
+as a digest, so a token in the repository URL, an LLM endpoint or a test command
+isn't written to the journal.
+
+Run the same command again with `--resume` to continue. A skipped PR is kept, and so
+is an emitted one whose task directory, directly inside the output directory, still
+has the recorded bundle hash. Errors, the PR that was running when the run stopped,
+and missing or edited tasks are processed again. Before regenerating a task,
+the controller moves its previous directory to a unique sibling backup such as
+`./.ds.previous-abc123/<task>`. Review or remove old backups separately.
+`push` rewrites tasks in place, so finish resuming before you push. Add
+`--pipeline-opt retry_skipped=true` to also retry skips, such as `no_fail_to_pass`
+on a flaky repository. The final summary counts both runs.
+
+`limit`, `since` and `until` aren't part of the fingerprint, so a resumed run can
+also extend a dataset. Any other change is refused, naming the changed fields. If
+the branch has moved, pass the revision from the error as `--ref`.
+Without `--resume`, a run starts a new journal.
+
 ## Options
 
 Pass each option with `--pipeline-opt key=value`.
@@ -153,7 +179,7 @@ checkout containing both merges and their first parents, for example
 The checkout supplies Git objects only. Each follow-up must originally have
 targeted the previous branch and merged immediately after it. Later steps can add tests to an earlier file if they preserve its lines.
 Use a runner that reports stable, unique IDs and exits
-1 on test failure. Chain mode requires runtime validation.
+1 on test failure. Chain mode requires runtime validation and doesn't resume.
 
 Each Harbor step applies its incremental solution in the shared workspace.
 Grading uses the initial base and cumulative hidden tests. Reference runs
@@ -178,6 +204,8 @@ failures and `chain_sha256` for the shared grading assets digest.
 | `max_submission_bytes` | none (16 MiB) | Largest source diff the grader rebuilds from the agent's tree, in validation and in the task's verifier. Raise it for repositories that commit large generated files |
 | `skip_validation` | `false` | Emit candidates without running tests. Tasks then have no F2P/P2P lists, a pass/fail exit-code reward and, with nothing measured, a 300 s per-run limit. For debugging |
 | `test_cmds` | `[]` | Test commands to validate and grade with, replacing the ones the bootstrap agent recorded, as JSON: `'test_cmds=["go test -tags unit ./..."]'`. Use it when the suite needs flags the agent would not find |
+| `resume` | `false` | Skip PRs the journal already settled; same as `generate --resume`. See [resuming](#resuming-an-interrupted-run) |
+| `retry_skipped` | `false` | With `resume`, also retry PRs the journal records as skipped |
 | `require_new_test_funcs` | `true` | Require the test patch to add at least one test function or class |
 | `skip_ci_only` | `true` | Skip PRs whose source changes are all under `.github/` |
 | `max_source_files_per_pr` | `50` | Skip PRs that touch more source files than this |

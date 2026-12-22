@@ -129,13 +129,19 @@ def _check_steps(task: HarborTask) -> None:
         seen.add(step_name_key(step.name))
 
 
+def _write_asset(path: Path, text: str) -> None:
+    # Bundle validation expects a stable file mode even with a private umask.
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o644)
+
+
 def _write_solution(sol_dir: Path, oracle_diff: str) -> None:
     sol_dir.mkdir(parents=True, exist_ok=True)
     # patch.diff is the canonical SWE-bench-style oracle (what trainers
     # consume). solve.sh is the shim Harbor's oracle agent runs inside the
     # container: Harbor uploads the solution dir to /solution, so the patch
     # sits next to the script.
-    (sol_dir / "patch.diff").write_text(oracle_diff, encoding="utf-8")
+    _write_asset(sol_dir / "patch.diff", oracle_diff)
     (sol_dir / "solve.sh").write_text(
         "#!/bin/bash\n"
         "set -euxo pipefail\n"
@@ -176,7 +182,7 @@ def _write_aux_files(root: Path, aux_files: dict[str, str]) -> None:
     for rel_path, content in aux_files.items():
         target = _resolve_aux_target(root, rel_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        _write_asset(target, content)
 
 
 def _step_entry(step: HarborStep) -> dict[str, Any]:
@@ -266,19 +272,21 @@ def write_harbor_task(task: HarborTask, dest_dir: Path) -> Path:
         if task.multi_step_reward_strategy is not None:
             payload["multi_step_reward_strategy"] = task.multi_step_reward_strategy
         payload["steps"] = [_step_entry(step) for step in task.steps]
-    (task_path / "task.toml").write_bytes(tomli_w.dumps(payload).encode("utf-8"))
+    manifest = task_path / "task.toml"
+    manifest.write_bytes(tomli_w.dumps(payload).encode("utf-8"))
+    manifest.chmod(0o644)
 
     if task.steps:
         for step in task.steps:
             step_dir = task_path / "steps" / step.name
             step_dir.mkdir(parents=True, exist_ok=True)
-            (step_dir / "instruction.md").write_text(step.instruction, encoding="utf-8")
+            _write_asset(step_dir / "instruction.md", step.instruction)
             _write_solution(step_dir / "solution", step.oracle_diff)
             if step.test_script is not None:
                 _write_test_script(step_dir / "tests", step.test_script)
             _write_aux_files(step_dir, step.aux_files)
     else:
-        (task_path / "instruction.md").write_text(task.instruction, encoding="utf-8")
+        _write_asset(task_path / "instruction.md", task.instruction)
         _write_solution(task_path / "solution", task.oracle_diff)
 
     # Optional environment/Dockerfile + tests/test.sh — written only for
@@ -286,7 +294,7 @@ def write_harbor_task(task: HarborTask, dest_dir: Path) -> Path:
     if task.environment_dockerfile is not None:
         env_dir = task_path / "environment"
         env_dir.mkdir(exist_ok=True)
-        (env_dir / "Dockerfile").write_text(task.environment_dockerfile, encoding="utf-8")
+        _write_asset(env_dir / "Dockerfile", task.environment_dockerfile)
     if task.test_script is not None:
         _write_test_script(task_path / "tests", task.test_script)
 

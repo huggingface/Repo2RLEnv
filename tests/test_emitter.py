@@ -373,3 +373,39 @@ def test_multi_step_rejects_bad_step_names(tmp_path: Path, names):
     with pytest.raises(ValueError):
         write_harbor_task(task, tmp_path)
     assert not (tmp_path / task.name).exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+@pytest.mark.parametrize("umask", [0o002, 0o077])
+def test_an_emitted_task_can_be_inspected_under_any_umask(tmp_path, umask):
+    from repo2rlenv.emitter.bundle import inspect_bundle
+
+    task = HarborTask(
+        name="t",
+        org="o",
+        description="d",
+        instruction="Fix it.\n",
+        oracle_diff="",
+        repo2env={"pipeline": "pr_runtime"},
+        environment_dockerfile="FROM x\n",
+        test_script="exit 0\n",
+    )
+    previous = os.umask(umask)
+    try:
+        path = write_harbor_task(task, tmp_path)
+    finally:
+        os.umask(previous)
+
+    assert inspect_bundle(path)["bundle_hash"].startswith("sha256:")
+    assert os.access(path / "tests" / "test.sh", os.X_OK)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")
+def test_reemitting_preserves_unrelated_file_modes(tmp_path: Path):
+    task = _make_task()
+    out = write_harbor_task(task, tmp_path)
+    notes = out / "notes"
+    notes.write_text("private", encoding="utf-8")
+    notes.chmod(0o600)
+    write_harbor_task(task, tmp_path)
+    assert notes.stat().st_mode & 0o777 == 0o600
