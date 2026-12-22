@@ -176,6 +176,24 @@ def test_pathspec_magic_file_names_are_literal(repos, tmp_path: Path, name: str)
     assert (agent / "pkg" / "core.py").exists()
 
 
+def test_only_skip_cargo_output_beside_a_base_manifest(repos, tmp_path: Path):
+    pristine, agent = repos
+    for tree in (pristine, agent):
+        (tree / "rust").mkdir()
+        (tree / "rust/Cargo.toml").write_text("[workspace]\n")
+        _git(tree, "add", "rust/Cargo.toml")
+        _git(tree, "commit", "-qm", "workspace")
+
+    (agent / "rust/target").mkdir()
+    (agent / "rust/target/build-output").write_text("generated")
+    (agent / "pkg/target").mkdir()
+    (agent / "pkg/target/source.py").write_text("SOURCE = True\n")
+    status, _, patch = _rebuild(pristine, agent, tmp_path)
+    assert status == "ok"
+    assert "pkg/target/source.py" in patch
+    assert "rust/target/build-output" not in patch
+
+
 def test_ignored_and_image_directories_are_never_read(repos, tmp_path: Path):
     # Unreadable files there would fail the rebuild if it opened them.
     pristine, agent = repos

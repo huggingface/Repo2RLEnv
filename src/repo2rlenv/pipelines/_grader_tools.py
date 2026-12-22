@@ -72,7 +72,6 @@ DEPENDENCY_DIRS = {
     ".pytest_cache",
     ".mypy_cache",
     "site-packages",
-    "target",
 }
 # One test-path rule for generation and grading. Generation splits a PR's diff
 # with it (test files become the hidden test patch); grading drops the
@@ -415,6 +414,11 @@ def _walk(
                             subdirs.append(path)
                         elif (
                             item.name in DEPENDENCY_DIRS
+                            # Outside a Cargo project, target/ can be new source.
+                            or (
+                                item.name == "target"
+                                and posixpath.join(directory, "Cargo.toml") in base.entries
+                            )
                             # A directory the image ships untracked (a venv with
                             # no .gitignore entry) belongs to the environment.
                             or os.path.isdir(os.path.join(pristine, path))
