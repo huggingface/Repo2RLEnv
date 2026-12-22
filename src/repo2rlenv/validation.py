@@ -28,9 +28,10 @@ the verifier assets Repo2RLEnv itself emits are checked in detail.
 
 Multi-step (`[[steps]]`) tasks are checked per step: each step needs
 steps/<name>/instruction.md, and a test script either in steps/<name>/tests/
-or at the top-level tests/ Harbor falls back to. Pipeline-specific verifier
-assets and separate-verifier contracts are not checked per step; these gaps
-produce warnings instead of silently reporting a complete validation.
+or at the top-level tests/ Harbor falls back to. Harbor uploads tests/ and
+then steps/<name>/tests/ to the same /tests, so each step's pipeline-specific
+verifier assets and, when that step grades in a separate verifier, its
+grading helpers are checked in that merged view.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -47,6 +49,8 @@ from repo2rlenv.spec.input import PipelineName
 from repo2rlenv.spec.step_names import is_portable_step_name, step_name_key
 
 Severity = Literal["error", "warning"]
+# Maps a file name under /tests to the task-relative path it is read from.
+TestsPath = Callable[[str], str]
 
 PIPELINES = frozenset(p.value for p in PipelineName)
 REPRO_MODES = frozenset(get_args(ReproMode))
@@ -87,10 +91,15 @@ class _Report:
         self.findings: list[Finding] = []
 
     def error(self, path: str, message: str) -> None:
-        self.findings.append(Finding("error", path, message))
+        self._add(Finding("error", path, message))
 
     def warn(self, path: str, message: str) -> None:
-        self.findings.append(Finding("warning", path, message))
+        self._add(Finding("warning", path, message))
+
+    def _add(self, finding: Finding) -> None:
+        # Steps can share task-level files, so the same finding may recur.
+        if finding not in self.findings:
+            self.findings.append(finding)
 
 
 def validate_task(task_dir: Path, data: dict[str, Any], *, oracle: bool = False) -> list[Finding]:
@@ -131,38 +140,22 @@ def validate_task(task_dir: Path, data: dict[str, Any], *, oracle: bool = False)
     steps = data.get("steps")
     has_steps = steps is not None
     if has_steps:
-        step_names = _check_steps_layout(task_dir, steps, env_cfg, r2e, script_ext, report)
+        usable_steps = _check_steps_layout(task_dir, steps, env_cfg, r2e, script_ext, report)
         if r2e is not None:
-            _reward_kinds(r2e, report)
-            pipeline = r2e.get("pipeline")
-            if pipeline is not None:
-                report.warn(
-                    "task.toml",
-                    f"multi-step task: pipeline-specific verifier assets for {pipeline!r} "
-                    "are not checked; validate every step with Harbor controls",
-                )
-        verifier = data.get("verifier", {})
-        configs = [verifier]
-        if isinstance(steps, list):
-            configs.extend(step.get("verifier", {}) for step in steps if isinstance(step, dict))
-        if any(
-            isinstance(cfg, dict) and cfg.get("environment_mode") == "separate" for cfg in configs
-        ):
-            report.warn(
-                "task.toml",
-                "multi-step separate-verifier contracts are not checked; validate artifact "
-                "transfer and verifier isolation in Harbor for every step",
-            )
+            _check_step_verifiers(task_dir, data, usable_steps, env_cfg, r2e, report)
     else:
-        step_names = []
+        usable_steps = []
         _check_layout(task_dir, env_cfg, r2e, script_ext, report)
-        _check_separate_verifier(task_dir, data, r2e, report)
+        if r2e is not None and _verifier_mode(data.get("verifier")) == "separate":
+            _check_separate_verifier(
+                task_dir, r2e, bool(data.get("artifacts")), _task_tests, report
+            )
 
     if r2e is not None:
         _check_repro(task_dir, r2e, report)
         if oracle and has_steps:
-            for name in step_names:
-                _check_oracle(task_dir, r2e, script_ext, report, prefix=f"steps/{name}/")
+            for step in usable_steps:
+                _check_oracle(task_dir, r2e, script_ext, report, prefix=f"steps/{step['name']}/")
         elif oracle:
             _check_oracle(task_dir, r2e, script_ext, report)
 
@@ -193,12 +186,7 @@ def _check_layout(
         return
 
     reward_kinds = _reward_kinds(r2e, report)
-    pipeline = r2e.get("pipeline")
-    if pipeline is not None and not _one_of(pipeline, PIPELINES):
-        report.warn(
-            "task.toml",
-            f"unknown pipeline {pipeline!r}; pipeline-specific asset checks skipped",
-        )
+    _warn_unknown_pipeline(r2e, report)
 
     runnable = (
         "test_execution" in reward_kinds or has_env_definition or env_dir.is_dir() or has_tests_dir
@@ -212,15 +200,91 @@ def _check_layout(
         # the whole reward oracle, so it's required even without --oracle.
         _check_nonempty_file(task_dir, "solution/patch.diff", report)
 
+    _check_pipeline_assets(task_dir, r2e, has_env_definition, _task_tests, report)
+
+
+def _warn_unknown_pipeline(r2e: dict[str, Any], report: _Report) -> None:
+    pipeline = r2e.get("pipeline")
+    if pipeline is not None and not _one_of(pipeline, PIPELINES):
+        report.warn(
+            "task.toml",
+            f"unknown pipeline {pipeline!r}; pipeline-specific asset checks skipped",
+        )
+
+
+def _check_pipeline_assets(
+    task_dir: Path,
+    r2e: dict[str, Any],
+    has_env_definition: bool,
+    tests: TestsPath,
+    report: _Report,
+    *,
+    per_step: bool = False,
+) -> None:
+    """Check the verifier assets a pipeline's test script reads from /tests.
+
+    `fail_to_pass` in task.toml describes the whole task, so a step's
+    tests/f2p.json is not compared with it.
+    """
+    pipeline = r2e.get("pipeline")
     sub = r2e.get(pipeline) if isinstance(pipeline, str) else None
     if not isinstance(sub, dict):
         return
     if pipeline in GRADED_VERIFIER_PIPELINES and sub.get("fail_to_pass"):
-        _check_graded_verifier(task_dir, sub["fail_to_pass"], report)
+        meta_f2p = None if per_step else sub["fail_to_pass"]
+        _check_graded_verifier(task_dir, meta_f2p, tests, report)
     if pipeline in TEST_FILE_PIPELINES and "test_filename" in sub:
-        _check_test_file(task_dir, sub["test_filename"], report)
+        _check_test_file(task_dir, sub["test_filename"], tests, report)
     if pipeline in DIFF_VERIFIER_PIPELINES and has_env_definition:
-        _check_diff_verifier(task_dir, report)
+        _check_diff_verifier(task_dir, tests, report)
+
+
+def _task_tests(name: str) -> str:
+    return f"tests/{name}"
+
+
+def _step_tests(task_dir: Path, step_name: str) -> TestsPath:
+    """A step's /tests: its own steps/<name>/tests/ over the task-level tests/."""
+
+    def path(name: str) -> str:
+        own = f"steps/{step_name}/tests/{name}"
+        if (task_dir / own).exists() or not (task_dir / "tests" / name).exists():
+            return own
+        return f"tests/{name}"
+
+    return path
+
+
+def _verifier_mode(verifier_cfg: Any) -> Any:
+    return verifier_cfg.get("environment_mode") if isinstance(verifier_cfg, dict) else None
+
+
+def _check_step_verifiers(
+    task_dir: Path,
+    data: dict[str, Any],
+    steps: list[dict[str, Any]],
+    env_cfg: dict[str, Any],
+    r2e: dict[str, Any],
+    report: _Report,
+) -> None:
+    """Check every step's verifier assets the way a single-step task's are.
+
+    A step without its own `environment_mode` inherits the task-level one,
+    and its separate verifier receives the task-level and step artifacts.
+    """
+    _reward_kinds(r2e, report)
+    _warn_unknown_pipeline(r2e, report)
+    has_env_definition = _has_env_definition(task_dir, env_cfg)
+    task_mode = _verifier_mode(data.get("verifier"))
+    for step in steps:
+        tests = _step_tests(task_dir, step["name"])
+        _check_pipeline_assets(task_dir, r2e, has_env_definition, tests, report, per_step=True)
+        if (_verifier_mode(step.get("verifier")) or task_mode) != "separate":
+            continue
+        has_artifacts = bool(data.get("artifacts")) or bool(step.get("artifacts"))
+        _check_separate_verifier(
+            task_dir, r2e, has_artifacts, tests, report, step_name=step["name"]
+        )
 
 
 def _has_env_definition(task_dir: Path, env_cfg: dict[str, Any]) -> bool:
@@ -237,10 +301,10 @@ def _check_steps_layout(
     r2e: dict[str, Any] | None,
     script_ext: str,
     report: _Report,
-) -> list[str]:
+) -> list[dict[str, Any]]:
     """Check a multi-step task's shared environment and per-step assets.
 
-    Returns the usable step names, in order. Harbor runs a step's verifier
+    Returns the usable steps, in order. Harbor runs a step's verifier
     with steps/<name>/tests/ when it ships a test script and falls back to
     the task-level tests/ otherwise, so either location satisfies a step.
     """
@@ -261,7 +325,7 @@ def _check_steps_layout(
         _check_nonempty_file(task_dir, test_script, report)
     has_fallback_tests = (task_dir / test_script).is_file()
 
-    names: list[str] = []
+    usable: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, step in enumerate(steps):
         name = step.get("name")
@@ -273,14 +337,14 @@ def _check_steps_layout(
             report.error("task.toml", f"duplicate step name {name!r}")
             continue
         seen.add(key)
-        names.append(name)
+        usable.append(step)
 
         prefix = f"steps/{name}/"
         _check_nonempty_file(task_dir, f"{prefix}instruction.md", report)
         step_tests = task_dir / prefix / "tests"
         if step_tests.is_dir() or (r2e is not None and not has_fallback_tests):
             _check_nonempty_file(task_dir, f"{prefix}{test_script}", report)
-    return names
+    return usable
 
 
 def _reward_kinds(r2e: dict[str, Any], report: _Report) -> list[str]:
@@ -298,21 +362,19 @@ def _reward_kinds(r2e: dict[str, Any], report: _Report) -> list[str]:
     return kinds
 
 
-def _check_graded_verifier(task_dir: Path, meta_f2p: Any, report: _Report) -> None:
-    verifier = _check_nonempty_file(task_dir, "tests/verifier.py", report)
-    if verifier is not None:
-        try:
-            ast.parse(verifier, filename="tests/verifier.py")
-        except SyntaxError as exc:
-            report.error("tests/verifier.py", f"not valid Python: {exc.msg} (line {exc.lineno})")
+def _check_graded_verifier(
+    task_dir: Path, meta_f2p: Any, tests: TestsPath, report: _Report
+) -> None:
+    _check_python(task_dir, tests("verifier.py"), report)
 
-    f2p = _load_test_id_list(task_dir, "tests/f2p.json", report)
+    f2p_rel = tests("f2p.json")
+    f2p = _load_test_id_list(task_dir, f2p_rel, report)
     if f2p is not None:
         if not f2p:
-            report.error("tests/f2p.json", "empty FAIL_TO_PASS list on a graded task")
+            report.error(f2p_rel, "empty FAIL_TO_PASS list on a graded task")
         elif _is_str_list(meta_f2p) and set(f2p) != set(meta_f2p):
-            report.warn("tests/f2p.json", "does not match fail_to_pass in task.toml")
-    _load_test_id_list(task_dir, "tests/p2p.json", report)
+            report.warn(f2p_rel, "does not match fail_to_pass in task.toml")
+    _load_test_id_list(task_dir, tests("p2p.json"), report)
 
 
 def _check_python(task_dir: Path, rel: str, report: _Report) -> None:
@@ -325,7 +387,13 @@ def _check_python(task_dir: Path, rel: str, report: _Report) -> None:
 
 
 def _check_separate_verifier(
-    task_dir: Path, data: dict[str, Any], r2e: dict[str, Any] | None, report: _Report
+    task_dir: Path,
+    r2e: dict[str, Any],
+    has_artifacts: bool,
+    tests: TestsPath,
+    report: _Report,
+    *,
+    step_name: str | None = None,
 ) -> None:
     """A native task graded in Harbor's separate verifier ships its grading helpers.
 
@@ -333,16 +401,14 @@ def _check_separate_verifier(
     family also needs the image to keep a pristine copy of the repository, and
     single-file tasks grade against `tests/expected.json`.
     """
-    verifier_cfg = data.get("verifier", {})
-    if not isinstance(verifier_cfg, dict) or verifier_cfg.get("environment_mode") != "separate":
-        return
-    pipeline = r2e.get("pipeline") if r2e else None
+    pipeline = r2e.get("pipeline")
     if pipeline not in GRADED_VERIFIER_PIPELINES | TEST_FILE_PIPELINES:
         return
-    for rel in ("tests/launcher.py", "tests/grader_tools.py"):
-        _check_python(task_dir, rel, report)
-    if not data.get("artifacts"):
-        report.error("task.toml", "separate verifier without artifacts: nothing reaches grading")
+    for name in ("launcher.py", "grader_tools.py"):
+        _check_python(task_dir, tests(name), report)
+    if not has_artifacts:
+        owner = "separate verifier" if step_name is None else f"step {step_name!r}"
+        report.error("task.toml", f"{owner} without artifacts: nothing reaches grading")
     sub = r2e.get(pipeline) if isinstance(r2e.get(pipeline), dict) else {}
     if "harbor_min_version" not in r2e and "harbor_min_version" not in sub:
         report.warn("task.toml", "separate-verifier task does not state harbor_min_version")
@@ -356,37 +422,33 @@ def _check_separate_verifier(
                 "does not keep the pristine copy (/opt/r2e/pristine) the rebuild needs",
             )
         return
-    _check_python(task_dir, "tests/verifier.py", report)
-    _check_python(task_dir, "tests/test_results.py", report)
-    expected = _load_test_id_list(task_dir, "tests/expected.json", report)
+    _check_python(task_dir, tests("verifier.py"), report)
+    _check_python(task_dir, tests("test_results.py"), report)
+    expected_rel = tests("expected.json")
+    expected = _load_test_id_list(task_dir, expected_rel, report)
     if expected is not None and not expected:
+        report.warn(expected_rel, "no expected test IDs: the JUnit report is trusted as is")
+    reference_rel = tests("r2e_reference.py")
+    if pipeline == "equivalence_tests" and (task_dir / reference_rel).exists():
         report.warn(
-            "tests/expected.json", "no expected test IDs: the JUnit report is trusted as is"
-        )
-    if pipeline == "equivalence_tests" and (task_dir / "tests" / "r2e_reference.py").exists():
-        report.warn(
-            "tests/r2e_reference.py",
+            reference_rel,
             "ships reference code; the graded test should replay recorded results instead",
         )
 
 
-def _check_diff_verifier(task_dir: Path, report: _Report) -> None:
+def _check_diff_verifier(task_dir: Path, tests: TestsPath, report: _Report) -> None:
     """A runnable pr_diff task must ship its verifier + oracle under tests/.
 
     The oracle is deliberately NOT in the environment image (an agent could
     read and apply it), so it rides in tests/, which Harbor delivers only at
     verify time. If these are missing the task builds but scores nothing.
     """
-    verifier = _check_nonempty_file(task_dir, "tests/verifier.py", report)
-    if verifier is not None:
-        try:
-            ast.parse(verifier, filename="tests/verifier.py")
-        except SyntaxError as exc:
-            report.error("tests/verifier.py", f"not valid Python: {exc.msg} (line {exc.lineno})")
-    oracle = _check_nonempty_file(task_dir, "tests/oracle.patch", report)
+    _check_python(task_dir, tests("verifier.py"), report)
+    oracle_rel = tests("oracle.patch")
+    oracle = _check_nonempty_file(task_dir, oracle_rel, report)
     if oracle is not None and not _DIFF_FILE_HEADER_RE.search(oracle):
-        report.error("tests/oracle.patch", "does not look like a unified diff")
-    _check_nonempty_file(task_dir, "tests/instruction.md", report)
+        report.error(oracle_rel, "does not look like a unified diff")
+    _check_nonempty_file(task_dir, tests("instruction.md"), report)
 
 
 def _load_test_id_list(task_dir: Path, rel: str, report: _Report) -> list[str] | None:
@@ -405,12 +467,12 @@ def _load_test_id_list(task_dir: Path, rel: str, report: _Report) -> list[str] |
     return value
 
 
-def _check_test_file(task_dir: Path, test_filename: Any, report: _Report) -> None:
+def _check_test_file(task_dir: Path, test_filename: Any, tests: TestsPath, report: _Report) -> None:
     bare = isinstance(test_filename, str) and re.fullmatch(r"[^/\\]+", test_filename)
     if not bare or test_filename in (".", ".."):
         report.error("task.toml", f"test_filename must be a bare filename, got {test_filename!r}")
         return
-    _check_nonempty_file(task_dir, f"tests/{test_filename}", report)
+    _check_nonempty_file(task_dir, tests(test_filename), report)
 
 
 def _check_repro(task_dir: Path, r2e: dict[str, Any], report: _Report) -> None:
