@@ -386,6 +386,10 @@ class CommitRuntimePipeline:
                             _files_in_patch(test_patch),
                         )
                         outcome = validate_pr(
+                            stop_without_base_failure=(
+                                self.options.require_fail_to_pass
+                                and self.options.min_fail_to_pass > 0
+                            ),
                             sandbox=sandbox,
                             base_commit=commit.parent_sha,
                             patch=patch,
