@@ -241,3 +241,22 @@ def add_quality_parser(subparsers):
     run.add_argument("--json", action="store_true")
     run.set_defaults(func=cmd_quality)
     add_reviewer_parsers(actions)
+
+    coverage = actions.add_parser(
+        "step-coverage", help="Audit declared multi-step test coverage as JSON"
+    )
+    coverage.add_argument("task", type=Path)
+    coverage.add_argument("mapping", type=Path, help="JSON requirement and test mapping")
+    coverage.set_defaults(func=cmd_step_coverage)
+
+
+def cmd_step_coverage(args: argparse.Namespace) -> int:
+    from repo2rlenv.quality.step_coverage import step_coverage
+
+    try:
+        report = step_coverage(args.task, args.mapping)
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        console.json({"problems": [str(exc)]})
+        return 1
+    console.json(report)
+    return 1 if report["problems"] else 0
