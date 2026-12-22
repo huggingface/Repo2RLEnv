@@ -64,6 +64,9 @@ class RemoteWorker(Protocol):
 
 
 def connect_worker(provider: str, worker_id: str) -> RemoteWorker:
+    from repo2rlenv.usage.client import worker_backend
+
+    worker_backend(provider)
     if provider == "modal":
         from repo2rlenv.execution.modal import ModalWorker
 

@@ -82,6 +82,7 @@ from repo2rlenv.pipelines.pr_runtime import (
 from repo2rlenv.sources import blob_reference_url
 from repo2rlenv.spec.input import GenerationInput, PipelineName
 from repo2rlenv.spec.options import EquivalenceTestsOptions
+from repo2rlenv.usage.client import generation
 
 logger = logging.getLogger(__name__)
 
@@ -459,6 +460,7 @@ class EquivalenceTestsPipeline:
 
     # ----- run loop -----------------------------------------------------------
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
         token = resolve_repo_token(self.input.repo, self.input.auth)

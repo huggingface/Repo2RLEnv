@@ -5,6 +5,10 @@ navTitle: "API"
 
 The CLI is a thin layer over the Python API. Anything the CLI does, you can do in code.
 
+Generation and Tasksmith runs send [usage reports](../guides/usage-stats.mdx) by
+default. To disable reports, set `os.environ["REPO2RLENV_USAGE"] = "0"` before
+calling a pipeline. Importing the package sends nothing.
+
 ## Modules at a glance
 
 | Module | Purpose |

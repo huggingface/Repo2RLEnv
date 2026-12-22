@@ -25,6 +25,7 @@ from repo2rlenv.pipelines.recipes.swe_gen.instruction import write_instruction
 from repo2rlenv.pipelines.recipes.swe_gen.source import fetch_source
 from repo2rlenv.spec.input import GenerationInput, PipelineName, PRSource
 from repo2rlenv.spec.recipe_options import PRRecipeOptions
+from repo2rlenv.usage.client import generation
 
 
 class PRToEnvPipeline:
@@ -45,6 +46,7 @@ class PRToEnvPipeline:
     def set_event_callback(self, callback) -> None:
         self.on_event = callback
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         execution = self.input.execution
         run = execution.campaign_dir / "runs" / execution.run_id

@@ -26,6 +26,7 @@
     "pipelines/dataset_release",
     "reference/AUTH",
     "reference/REGISTRY_AUTH",
+    "guides/usage-stats",
     "guides/troubleshooting",
     "---Reference---",
     "reference/cli",

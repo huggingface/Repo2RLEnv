@@ -33,6 +33,7 @@ from repo2rlenv.pipelines.trajectory.task import make_tasks
 from repo2rlenv.pipelines.trajectory.trajectory import Trajectory
 from repo2rlenv.spec.input import PipelineName, TrajectorySource
 from repo2rlenv.ui import console
+from repo2rlenv.usage.client import generation
 
 
 def find_trajectories(root: Path) -> list[Path]:
@@ -104,6 +105,7 @@ class TrajectoryPipeline:
         )
         docker.PLATFORM, docker.CONTAINER_MEMORY = options.platform, options.container_memory
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         source, options = self.input.source, self.options
         root = source.path.expanduser()

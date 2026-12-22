@@ -10,6 +10,7 @@ from repo2rlenv.pipelines.recipes.endless_terminals.sampler import sample_inputs
 from repo2rlenv.pipelines.recipes.terminal.preflight import initial_state
 from repo2rlenv.pipelines.recipes.terminal.runner import run_synthesis
 from repo2rlenv.spec.input import PipelineName, SeedSource
+from repo2rlenv.usage.client import generation
 
 
 class EndlessTerminalsPipeline:
@@ -30,6 +31,7 @@ class EndlessTerminalsPipeline:
     def set_event_callback(self, callback) -> None:
         self.on_event = callback
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         return run_synthesis(
             self.input,

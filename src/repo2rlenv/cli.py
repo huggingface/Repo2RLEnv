@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from repo2rlenv import __version__
 from repo2rlenv.ui import console, ensure_utf8_output, install_logging
+from repo2rlenv.usage.client import dispatch, show_usage
 
 if TYPE_CHECKING:
     from repo2rlenv.spec.input import BootstrapSpec
@@ -1069,6 +1070,11 @@ def _dispatch(argv: list[str]) -> int:
         description="Turn any repository into an RL environment for training and evaluation.",
     )
     parser.add_argument("--version", action="version", version=f"repo2rlenv {__version__}")
+    parser.add_argument(
+        "--no-telemetry",
+        action="store_true",
+        help="skip Repo2RLEnv usage reporting for this command (default on, set REPO2RLENV_USAGE=0 to disable)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument(
         "--no-ui", action="store_true", help="disable Rich live displays globally (plain logs)"
@@ -1091,6 +1097,12 @@ def _dispatch(argv: list[str]) -> int:
     from repo2rlenv.tasksmith.cli import add_parser as add_tasksmith_parser
 
     add_tasksmith_parser(sub)
+
+    usage = sub.add_parser("usage", help="Inspect optional usage reporting offline")
+    usage.add_argument(
+        "--json", action="store_true", help="print status and allowed values as JSON"
+    )
+    usage.set_defaults(func=show_usage)
 
     # generate
     g = sub.add_parser("generate", help="Run a synthesis pipeline against a repo")
@@ -1332,7 +1344,7 @@ def _dispatch(argv: list[str]) -> int:
     bs.set_defaults(func=cmd_bootstrap)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    return dispatch(args)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -43,6 +43,11 @@ flowchart LR
 
 ## Quickstart
 
+> **Usage reporting is on by default in 0.9.9.** Eligible operations send a small
+> report to FineEnvs. Set `REPO2RLENV_USAGE=0` before running the CLI or Python API
+> to opt out, or use `repo2rlenv --no-telemetry COMMAND` once.
+> [See exactly what is sent](https://huggingface.github.io/Repo2RLEnv/guides/usage-stats/).
+
 **Python 3.12+ and the [GitHub CLI](https://cli.github.com) are required.** This
 example generates patch-similarity tasks without Docker or model calls:
 

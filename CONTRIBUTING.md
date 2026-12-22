@@ -187,13 +187,35 @@ credentials and incur sandbox charges; they make no model calls. Each trial uses
 one CPU, 1 GiB of RAM and fresh agent/verifier environments, deleted after use.
 Images are built remotely. Use `docker` to run locally when appropriate.
 
+## Usage reporting and privacy
+
+Repo2RLEnv reports aggregate usage by default from 0.9.9. Set `REPO2RLENV_USAGE=0`
+for development runs. CI and pytest suppress reports. Use `repo2rlenv usage --json`
+to inspect the settings without sending data. See [usage and privacy](docs/guides/usage-stats.mdx).
+
+When changing reporting, keep these boundaries in place.
+
+- Measure once at the controller. Workers, candidate loops, graders, imports and help
+  must stay silent. A network failure must never change outputs, rewards or exit codes.
+- Allow only fixed categories in [the shared schema](src/repo2rlenv/usage/schema.py).
+  Never send user IDs, project names, paths, prompts, raw errors, credentials or exact counts.
+  Keep counters aggregated and avoid tracking people across runs.
+- Document new fields and exclusions in the same PR. Test the disabled path, payload,
+  malformed requests and storage with synthetic data. Run
+  `uv run --all-extras pytest tests/test_usage.py tests/test_usage_service.py`.
+- Review the [Space deployment guide](packages/usage/README.md) before a schema change.
+  Keep old clients compatible and update both Spaces before shipping new values.
+  Only FineEnvs admins should have access to the dashboard and bucket.
+
 ## Adding a new pipeline
 
 That's a structured task with its own walkthrough — see [**`docs/contributing/ADDING_A_PIPELINE.md`**](./docs/contributing/ADDING_A_PIPELINE.md). It covers the enum + Options + Pipeline class + tests + doc page, with template snippets and conventions taken from `pr_diff` / `pr_runtime`.
 
 ## Releases
 
-Releases are tag-driven and handled by `.github/workflows/release.yml`. The flow:
+Releases are tag-driven and handled by `.github/workflows/release.yml`.
+Check the package release against the usage schema before tagging. Unknown versions
+are grouped under `other`. Verify the opt-out from the installed wheel.
 
 1. Bump `version` in `pyproject.toml` (default: a patch increment, e.g. `0.9.2` → `0.9.3`; use a minor or major bump only when explicitly requested), run `uv lock` to update the lock's project version, and update the release notes. The `__version__` and `repo2rlenv --version` output read from package metadata, so no separate version constant needs editing.
 2. Commit + push to `main`. CI confirms tests still pass.

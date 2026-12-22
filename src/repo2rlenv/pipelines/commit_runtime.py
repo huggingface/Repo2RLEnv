@@ -74,6 +74,7 @@ from repo2rlenv.provider import provider_for
 from repo2rlenv.sources import Capability, SourceKind, capabilities_for
 from repo2rlenv.spec.input import GenerationInput, PipelineName
 from repo2rlenv.spec.options import CommitRuntimeOptions
+from repo2rlenv.usage.client import generation
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +263,7 @@ class CommitRuntimePipeline:
 
     # ----- run loop -----------------------------------------------------------
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
         token = resolve_repo_token(self.input.repo, self.input.auth)

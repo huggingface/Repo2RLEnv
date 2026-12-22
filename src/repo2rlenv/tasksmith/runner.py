@@ -37,6 +37,7 @@ from repo2rlenv.tasksmith.author.budget import AuthorBudget
 from repo2rlenv.tasksmith.models import Design, Options, Panel, Profile
 from repo2rlenv.tasksmith.reuse import generation_task, load_generation, prepared_probe_definitions
 from repo2rlenv.tasksmith.source import resolve_pr, validate_source_records
+from repo2rlenv.usage.client import tasksmith
 
 
 def _validate_profile_source_coverage(profile: Profile, source_files: list[str]) -> None:
@@ -715,6 +716,7 @@ class Tasksmith:
         save_record(result_path, report)
         return report
 
+    @tasksmith
     def run(
         self,
         panel: Panel,

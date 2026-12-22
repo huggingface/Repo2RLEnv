@@ -28,6 +28,7 @@ from repo2rlenv.quality.loop.client import RunBudget
 from repo2rlenv.quality.loop.models import LoopResult, ProbeManifest
 from repo2rlenv.tasksmith.models import Options, Panel, Record
 from repo2rlenv.tasksmith.reuse import prepared_probe_definitions
+from repo2rlenv.usage.client import tasksmith_batch
 
 
 def _url(value: str) -> str:
@@ -217,6 +218,7 @@ def _supervise_candidate(configuration: dict, item: dict) -> dict:
                 configuration["controller_root"],
                 str(request),
             ],
+            env={**os.environ, "REPO2RLENV_USAGE": "0"},
             stdout=handles[0],
             stderr=handles[1],
             check=False,
@@ -356,6 +358,7 @@ def _report(configuration: dict, entries: dict, budget: RunBudget) -> dict:
     return result
 
 
+@tasksmith_batch
 def run_batch(
     plan: BatchPlan,
     directory: Path,

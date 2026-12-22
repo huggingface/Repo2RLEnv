@@ -24,6 +24,7 @@ from repo2rlenv.execution.jobs import launch_job, observe_job
 from repo2rlenv.execution.lifecycle import prepare_docker, save_record
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.spec.input import GenerationInput, RepositorySource
+from repo2rlenv.usage.client import generation
 
 
 class RemoteGenerationPipeline:
@@ -61,6 +62,7 @@ class RemoteGenerationPipeline:
     def source_identity(self) -> dict:
         return {}
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         execution = self.input.execution
         run = execution.campaign_dir / "runs" / execution.run_id

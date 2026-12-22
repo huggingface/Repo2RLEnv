@@ -1,0 +1,2 @@
+starlette==1.6.0
+uvicorn==0.52.4

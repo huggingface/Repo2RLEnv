@@ -58,6 +58,7 @@ from repo2rlenv.provider import provider_for
 from repo2rlenv.sources import Capability
 from repo2rlenv.spec.input import GenerationInput, PipelineName
 from repo2rlenv.spec.options import PRDiffOptions
+from repo2rlenv.usage.client import generation
 
 logger = logging.getLogger(__name__)
 
@@ -809,6 +810,7 @@ class PRDiffPipeline:
             except Exception as exc:
                 logger.debug("progress callback failed: %s", exc)
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
 

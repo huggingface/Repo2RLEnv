@@ -8,6 +8,7 @@ from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.pipelines.recipes.dataarc import recipe
 from repo2rlenv.pipelines.recipes.terminal.runner import run_synthesis
 from repo2rlenv.spec.input import PipelineName, SeedSource
+from repo2rlenv.usage.client import generation
 
 
 class DataArcPipeline:
@@ -28,6 +29,7 @@ class DataArcPipeline:
     def set_event_callback(self, callback) -> None:
         self.on_event = callback
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         return run_synthesis(
             self.input,

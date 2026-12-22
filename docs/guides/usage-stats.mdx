@@ -1,0 +1,76 @@
+---
+title: "Usage and privacy"
+description: "Turn off Repo2RLEnv usage reporting, inspect the allowed fields and understand how long FineEnvs keeps counts."
+---
+
+**Usage reporting is on by default starting in 0.9.9.** FineEnvs uses these counts
+to understand which pipelines get used, where runs fail and which backends to support.
+You can disable reports without affecting generation, verification or rewards.
+
+## Turn off reporting
+
+```bash tab="Shell"
+export REPO2RLENV_USAGE=0
+repo2rlenv usage
+```
+
+```powershell tab="PowerShell"
+$env:REPO2RLENV_USAGE = "0"
+repo2rlenv usage
+```
+
+```python tab="Python"
+import os
+
+os.environ["REPO2RLENV_USAGE"] = "0"
+```
+
+For a single command, put the flag first.
+
+```bash
+repo2rlenv --no-telemetry validate ./tasks
+```
+
+For a checkout, add `REPO2RLENV_USAGE=0` to the CLI's `.env`. An existing shell value wins.
+Python callers should set the process variable directly. Remove the override to restore
+the default. Only an unset value or the literal `1` allows reporting.
+
+## Check the effective settings offline
+
+`repo2rlenv usage` lists the status, destination and allowed values. Use
+`repo2rlenv usage --json` for scripts. Neither command sends a report.
+Imports, help, credential checks and individual reward calls do not report usage.
+
+The reporter honors nonempty `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY`,
+`DISABLE_TELEMETRY`, `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` even when
+`REPO2RLENV_USAGE=1`. It skips detected CI, pytest, remote workers and nonzero distributed ranks.
+The switch covers Repo2RLEnv usage reports only. A pipeline can still contact its
+configured code host, sandbox, model or package registry.
+
+## What a report contains
+
+The destination is `https://fineenvs-repo2rlenv-usage.hf.space/v1/count`.
+Each eligible controller operation can send one HTTPS POST of at most 512 bytes
+when it finishes or raises an exception. A run that considers 10 candidates and emits 3 tasks reports `6-20` inputs, `2-5` outputs and a `25_to_49` percent yield band.
+
+| Question | Allowed information |
+| --- | --- |
+| Which features get used? | Built-in pipeline or recipe, Tasksmith run or batch, or CLI tool (`validate`, `quality`, `bootstrap`, `push`). CLI or Python entry point and input category. |
+| What runs where? | Package release, Python minor version, OS family, selected sandbox backend, CPU or GPU when requested, Pi or OpenCode for Tasksmith. |
+| Where does generation stall? | Duration band, result category, input and output bands, yield band and the most frequent skip reason from a short fixed list. |
+
+Unknown names fall into a fixed category or the report is discarded. Explicitly private repository and output settings suppress reports, including `--access private`, `--visibility private` and `push --private`. Automatic access detection, local inputs and Tasksmith runs do not guarantee suppression. Set `REPO2RLENV_USAGE=0` for sensitive workloads.
+
+The reporter never includes repository or dataset names, paths, URLs, commands, prompts, code, model names, task IDs, tokens, error text, exact times, costs or persistent identifiers. It sends no login credentials or cookies. As with any HTTPS request, the network provider and hosting infrastructure can observe connection metadata such as IP address and time. The application does not log requests or save IP addresses.
+
+An interactive CLI shows a notice on stderr when reporting starts. The CLI waits
+up to one second for delivery. Python calls return without waiting for the network.
+Delivery is best effort. A missed report never changes the result of your task.
+
+## How to read the counts
+
+The collector immediately increments daily UTC totals per field and outcome per operation. It stores no individual reports. Only FineEnvs admins have access to the private bucket and dashboard. The dashboard shows 7, 30 or 90 days. The collector removes days outside the 90-day window at its next successful flush. Dormant Spaces can delay cleanup.
+
+Counts describe reported operations. A low-volume day can reveal that someone used a particular pipeline. They cannot measure unique people, installations, exact production volume or task quality. Resuming work can count it again. Offline, interrupted or slow requests can be missed, and unauthenticated counts can be inflated. No retry queue is written to disk.
+
+[Review the reporting code](https://github.com/huggingface/Repo2RLEnv/tree/main/src/repo2rlenv/usage) or read the [deployment guide](https://github.com/huggingface/Repo2RLEnv/tree/main/packages/usage).
