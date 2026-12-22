@@ -183,6 +183,25 @@ Check `rejections` even on success. For example, a chain can emit rounds 1 and 2
 after PR 3 fails validation. Each rejection gives the PR number, stage, reason
 code and diagnostic detail. If the chain raises an unexpected error, the report records the exception type and generation still raises the error.
 
+### Private repositories
+
+With `--access private`, authentication happens only while tasks are generated:
+
+- The base commit is fetched on the host. The token never enters a container.
+- Each task gets its own image, `local/r2e-private/<task>:<base commit>`, holding
+  the dependencies, the base tree and a Git store with that one commit. It is
+  exported as a single layer, so the bootstrap clone is in no layer.
+- Building, solving and grading the task need no token, remote or network access.
+
+Task images stay on the machine that built them, even when `image_registry` is set,
+and `repo2rlenv push` refuses these tasks. The bootstrap image is pushed only if
+`image_registry` names a private HF Container Repo. `chain` is not supported. A task is also
+refused if its bootstrap image declares volumes, has settings that an export
+cannot keep (such as a health check), or holds a second copy of the clone.
+
+The check for copies looks for Git data. It does not find source that bootstrap
+installed or built outside Git, for example a non-editable `pip install .`.
+
 ## Options
 
 Pass each option with `--pipeline-opt key=value`.

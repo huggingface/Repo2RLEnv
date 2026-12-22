@@ -274,6 +274,7 @@ class CommitRuntimePipeline:
             instruction_llm=self.input.llm if self.options.synthesize_with_llm else None,
         )
         token = resolve_repo_token(self.input.repo, self.input.auth)
+        self._token = token  # reused by _build_task for a private repository
         if self.input.repo.access == "private" and not token:
             raise RuntimeError(
                 "private repo specified but no GitHub token resolved. "
@@ -399,6 +400,23 @@ class CommitRuntimePipeline:
                             normalize_test_cmds_for_runtime(self._test_cmds()),
                             _files_in_patch(test_patch),
                         )
+                        if self.input.repo.access == "private":
+                            from repo2rlenv.pipelines._private_base import install_private_base
+
+                            try:
+                                install_private_base(
+                                    sandbox,
+                                    repo_url=self.input.repo.url,
+                                    base_commit=commit.parent_sha,
+                                    token=token,
+                                    timeout=self.options.validation_timeout_sec,
+                                )
+                            except RuntimeError as exc:
+                                logger.warning("commit %s: %s", commit.sha[:12], exc)
+                                reason = "infra_error"  # retried by --resume
+                                skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                                self._emit_progress(label, "skip", reason)
+                                continue
                         outcome = validate_pr(
                             stop_without_base_failure=(
                                 self.options.require_fail_to_pass
@@ -622,10 +640,23 @@ class CommitRuntimePipeline:
             max_submission_bytes=self.options.max_submission_bytes,
         )
         image_ref = runtime_image(self.bootstrap)
-        dockerfile = build_environment_dockerfile(
-            bootstrap_image=image_ref,
-            base_commit=commit.parent_sha,
-        )
+        if self.input.repo.access == "private":
+            from repo2rlenv.pipelines._private_base import build_private_task_image
+
+            dockerfile = build_private_task_image(
+                image_ref,
+                repo_url=self.input.repo.url,
+                base_commit=commit.parent_sha,
+                task_id=task_id,
+                platform=self.input.bootstrap.platform,
+                token=self._token,
+                timeout=self.options.validation_timeout_sec,
+            )
+        else:
+            dockerfile = build_environment_dockerfile(
+                bootstrap_image=image_ref,
+                base_commit=commit.parent_sha,
+            )
 
         loc_changed = _diff_loc_changed(patch)
         difficulty = _difficulty_bucket(len(fail_to_pass), loc_changed)

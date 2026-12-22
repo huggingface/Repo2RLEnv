@@ -67,6 +67,9 @@ class PrepareResult:
 # Inspecting the local dataset
 # --------------------------------------------------------------------------
 
+# Task images that hold a private repository's source. They stay on this machine.
+PRIVATE_IMAGE_PREFIX = "local/r2e-private/"
+
 # Match the first `^FROM ...` line (Docker is case-insensitive for FROM)
 _FROM_LINE_RE = re.compile(r"^(\s*FROM\s+)(\S+)", re.IGNORECASE | re.MULTILINE)
 
@@ -481,6 +484,12 @@ def prepare_dataset_for_push(
         # for consistency. For pr_diff we just don't write the reproducibility
         # subtable at all — there's no image to be reproducible about.
         return PrepareResult(mode="local_only", tasks_rewritten=0)
+
+    if any(ref.startswith(PRIVATE_IMAGE_PREFIX) for ref, _ in refs):
+        raise RuntimeError(
+            "this dataset has tasks built from a private repository. Their images contain "
+            "its source and are local only; pushing them is not supported yet."
+        )
 
     # Multi-image datasets (e.g. pr_runtime across many repos) are supported in
     # BOTH modes: inline bakes each task's own recipe; registry pushes each

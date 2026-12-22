@@ -38,6 +38,11 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   requested scope and match digests to the right repository
   ([#324](https://github.com/huggingface/Repo2RLEnv/pull/324),
   [#357](https://github.com/huggingface/Repo2RLEnv/pull/357)).
+- **Private repositories.** `pr_runtime` and `commit_runtime` build offline tasks
+  from private repositories. Their images hold no token, remote or bootstrap clone
+  and stay local. With `--access private`, bootstrap pushes its own image only to a
+  private HF Container Repo, never to another registry.
+  See [private repositories](../pipelines/pr_runtime.md#private-repositories).
 
 ## v0.9.9: Multi-step tasks and usage reporting
 

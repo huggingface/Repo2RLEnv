@@ -88,6 +88,12 @@ flowchart TD
    the stripped commit or issue text.
 8. **Emit the task**, with the commit's source changes as the oracle.
 
+### Private repositories
+
+`--access private` works as it does for
+[`pr_runtime`](pr_runtime.md#private-repositories): offline, single-layer task
+images that stay on the machine that built them.
+
 ## Options
 
 Pass each option with `--pipeline-opt key=value`.
