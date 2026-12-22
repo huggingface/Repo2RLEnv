@@ -33,6 +33,7 @@ from repo2rlenv.pipelines.recipes.frontiersmith.models import (
 )
 from repo2rlenv.pipelines.recipes.frontiersmith.retention import retain
 from repo2rlenv.spec.input import PipelineName, SeedSource
+from repo2rlenv.usage.client import generation
 
 
 def score_report(trial):
@@ -81,6 +82,7 @@ class FrontierSmithPipeline:
             ProgressEvent(recipe="frontiersmith", stage=stage, state=state, message=message)
         )
 
+    @generation
     def run(self, out_dir):
         spec, options = self.input, self.options
         execution = spec.execution

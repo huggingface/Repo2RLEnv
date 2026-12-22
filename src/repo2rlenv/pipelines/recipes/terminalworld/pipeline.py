@@ -11,6 +11,7 @@ from repo2rlenv.pipelines.recipes.terminalworld.materialize import materialize
 from repo2rlenv.pipelines.recipes.terminalworld.recipe import design
 from repo2rlenv.pipelines.recipes.terminalworld.source import load_recordings
 from repo2rlenv.spec.input import PipelineName, RecordingSource
+from repo2rlenv.usage.client import generation
 
 
 class TerminalWorldPipeline:
@@ -33,6 +34,7 @@ class TerminalWorldPipeline:
     def set_event_callback(self, callback) -> None:
         self.on_event = callback
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         return run_synthesis(
             self.input,

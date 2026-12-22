@@ -7,6 +7,7 @@ from pathlib import Path
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.spec.input import GenerationInput, PipelineName, TaskSource
 from repo2rlenv.spec.recipe_options import TaskEvolutionOptions
+from repo2rlenv.usage.client import generation
 
 
 class TaskEvolutionPipeline:
@@ -27,6 +28,7 @@ class TaskEvolutionPipeline:
     def set_event_callback(self, callback) -> None:
         self.on_event = callback
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         from repo2rlenv.pipelines.recipes.seta_evol import recipe
         from repo2rlenv.pipelines.recipes.terminal.runner import run_synthesis

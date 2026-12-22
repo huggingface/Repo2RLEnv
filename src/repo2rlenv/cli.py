@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from repo2rlenv import __version__
 from repo2rlenv.ui import console, ensure_utf8_output, install_logging
+from repo2rlenv.usage.client import dispatch, show_usage
 
 if TYPE_CHECKING:
     from repo2rlenv.spec.input import BootstrapSpec
@@ -1092,6 +1093,12 @@ def _dispatch(argv: list[str]) -> int:
 
     add_tasksmith_parser(sub)
 
+    usage = sub.add_parser("usage", help="Inspect optional usage reporting offline")
+    usage.add_argument(
+        "--json", action="store_true", help="print status and allowed values as JSON"
+    )
+    usage.set_defaults(func=show_usage)
+
     # generate
     g = sub.add_parser("generate", help="Run a synthesis pipeline against a repo")
     g.add_argument("--config", help="path to YAML/TOML config file")
@@ -1332,7 +1339,7 @@ def _dispatch(argv: list[str]) -> int:
     bs.set_defaults(func=cmd_bootstrap)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    return dispatch(args)
 
 
 def main(argv: list[str] | None = None) -> int:

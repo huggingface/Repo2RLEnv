@@ -29,6 +29,7 @@ from repo2rlenv.pipelines.recipes.programgen.export import certified_export, tas
 from repo2rlenv.pipelines.recipes.repository.runner import RemoteGenerationPipeline
 from repo2rlenv.spec.input import PipelineName, SeedSource
 from repo2rlenv.spec.programgen_options import CandidateJob, CandidateSource
+from repo2rlenv.usage.client import generation
 
 
 def load_candidates(path: Path) -> tuple[list[CandidateSource], str]:
@@ -59,6 +60,7 @@ class ProgramGenPipeline(RemoteGenerationPipeline):
             raise ValueError("ProgramGen takes its model and prices from options.rates")
         self.candidates, self.source_hash = load_candidates(input.source.path)
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         if sys.platform == "win32":
             raise ValueError(
