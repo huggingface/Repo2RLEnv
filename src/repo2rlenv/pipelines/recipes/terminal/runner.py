@@ -125,6 +125,8 @@ def run_synthesis(
     preflight=None,
     agent_user: str | None = None,
     materializer=None,
+    draft_type: type[TerminalDraft] = TerminalDraft,
+    design_metadata=None,
 ) -> PipelineResult:
     recipe = get_recipe(input.pipeline.recipe)
     execution = input.execution
@@ -265,6 +267,8 @@ def run_synthesis(
         ):
             if seed.get(field) is not None:
                 lineage[field] = seed[field]
+        if design_metadata is not None:
+            lineage.update(design_metadata(design))
         for attempt in range(options.max_repairs + 1):
             if (deadline - datetime.now(UTC)).total_seconds() < 900:
                 raise TimeoutError("Insufficient worker window for another materialization attempt")
@@ -303,10 +307,10 @@ def run_synthesis(
                             else ""
                         ),
                         user=json.dumps({"design": design.model_dump(), "feedback": feedback}),
-                        response_schema=TerminalDraft.model_json_schema(),
+                        response_schema=draft_type.model_json_schema(),
                     )
                     content = response.content
-                draft = TerminalDraft.model_validate_json(content)
+                draft = draft_type.model_validate_json(content)
                 if options.review_drafts:
                     from repo2rlenv.quality.draft_review import review_draft
 
@@ -376,6 +380,13 @@ def run_synthesis(
                 and all(item.completed for item in trials)
                 and [item.reward for item in trials] == [0.0, 1.0]
             ):
+                try:
+                    draft.validate_controls(trials[0].result, trials[1].result)
+                except ValueError as exc:
+                    feedback.append(
+                        {"invalid_controls": str(exc), "previous_draft": draft.model_dump()}
+                    )
+                    continue
                 task = emit_draft(
                     draft,
                     out_dir,

@@ -24,6 +24,7 @@
     "repo_reconstruct",
     "codemidas",
     "terminal_synth",
+    "skill2env",
     "task_evolve",
     "tmax",
     "endless_terminals",

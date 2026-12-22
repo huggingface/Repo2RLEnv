@@ -133,6 +133,15 @@ class PRSource(BaseModel):
         return values
 
 
+class SkillSource(BaseModel):
+    """A reviewed skill folder or skill collection. Select paths relative to its root."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["skills"] = "skills"
+    path: Path
+    include: list[str] | None = Field(default=None, min_length=1, max_length=2000)
+
+
 class SeedSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["seeds"] = "seeds"
@@ -169,6 +178,7 @@ class FamilySource(BaseModel):
 SourceSpec = Annotated[
     RepositorySource
     | PRSource
+    | SkillSource
     | SeedSource
     | TaskSource
     | RecordingSource

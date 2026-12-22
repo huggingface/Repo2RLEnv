@@ -58,6 +58,13 @@ class TerminalDraft(EnvironmentDefinition):
     weights: list[TestWeight] = Field(min_length=5, max_length=10)
     self_review: str = Field(min_length=20, max_length=8000)
 
+    def verifier_assets(self) -> dict[str, str]:
+        """Additional private UTF-8 files owned by the recipe, never model-chosen paths."""
+        return {}
+
+    def validate_controls(self, baseline: Path, oracle: Path) -> None:
+        """Recipes may reject incomplete verifier evidence after the Harbor reward checks."""
+
     @model_validator(mode="after")
     def complete_contract(self):
         tree = ast.parse(self.tests_python)
@@ -144,6 +151,12 @@ def emit_draft(
             ),
         }
     )
+    for filename, text in draft.verifier_assets().items():
+        key = f"tests/{filename}"
+        relative_asset_path(key)
+        if key in assets:
+            raise ValueError(f"Cannot replace shared verifier asset {filename}")
+        assets[key] = TaskFile.text(text)
     return write_bundle(
         TaskBundle(
             name=name,

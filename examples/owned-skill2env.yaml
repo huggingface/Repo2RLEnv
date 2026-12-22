@@ -1,0 +1,28 @@
+source:
+  kind: skills
+  path: workspace/skills
+pipeline:
+  name: terminal_synth
+  recipe: skill2env
+  options:
+    target: 1
+    max_candidates: 3
+    max_repairs: 2
+    max_tokens: 13500
+    test_timeout_sec: 90
+    seed: 24
+llm:
+  provider: openai
+  model: gpt-6-sol
+  timeout_sec: 220
+execution:
+  campaign_dir: workspace/campaign
+  run_id: skill2env-first
+  worker_receipt: workspace/campaign/workers/skill2env-worker.json
+  runtime_wheel: dist/repo2rlenv-0.10.0-py3-none-any.whl
+  timeout_sec: 3600
+output:
+  destination: workspace/generated/skill2env
+  org: your-org
+  dataset_name: skill2env-first
+  visibility: private
