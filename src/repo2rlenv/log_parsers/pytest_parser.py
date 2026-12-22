@@ -41,6 +41,7 @@ _PROGRESS = (
 )
 _PROGRESS_RE = re.compile(_PROGRESS)
 _WHITESPACE_RE = re.compile(r"\s")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def _verbose_match(line: str) -> tuple[str, TestStatus] | None:
@@ -167,6 +168,8 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
     if not log:
         return out
     for raw in log.split("\n"):
+        if "\x1b" in raw:
+            raw = _ANSI_RE.sub("", raw)
         line = raw.strip()
         if not line:
             continue

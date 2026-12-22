@@ -121,3 +121,23 @@ FAILED tests/test_a.py::test_two - AssertionError
     status = parse_pytest(log)
     assert status["tests/test_a.py::test_one"] == "PASSED"
     assert status["tests/test_a.py::test_two"] == "FAILED"
+
+
+def test_ansi_colored_pytest_verbose_and_summary_lines():
+    from repo2rlenv.pipelines import _pr_runtime_verifier as verifier
+
+    log = (
+        "tests/test_a.py::test_one \x1b[32mPASSED\x1b[0m \x1b[36m[ 33%]\x1b[0m\n"
+        "tests/test_a.py::test_two \x1b[31mFAILED\x1b[0m \x1b[36m[ 66%]\x1b[0m\n"
+        "tests/test_b.py::test_three \x1b[33mSKIPPED\x1b[0m (reason) \x1b[36m[100%]\x1b[0m\n"
+        "\x1b[31mFAILED\x1b[0m tests/test_a.py::test_two - AssertionError: boom\n"
+        "\x1b[32mPASSED\x1b[0m tests/test_c.py::test_four\n"
+    )
+    expected = {
+        "tests/test_a.py::test_one": "PASSED",
+        "tests/test_a.py::test_two": "FAILED",
+        "tests/test_b.py::test_three": "SKIPPED",
+        "tests/test_c.py::test_four": "PASSED",
+    }
+    assert parse_pytest(log) == expected
+    assert verifier.parse_pytest(log) == expected

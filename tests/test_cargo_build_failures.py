@@ -137,6 +137,45 @@ def test_doctests_are_keyed_under_their_library():
     assert _parse(log) == {"my-crate/doc/my_crate::src/lib.rs - add": "PASSED"}
 
 
+def test_doctests_match_hyphenated_library_target_name():
+    # Real `cargo test --message-format=json` emits `target.name` with hyphens
+    # (`my-crate`) while printing `Doc-tests my_crate` with underscores.
+    log = (
+        _artifact("my-crate", "lib", package="path+file:///w#my-crate@0.1.0")
+        + _finished(True)
+        + "   Doc-tests my_crate\n"
+        + "test src/lib.rs - add (line 7) ... ok\n"
+    )
+    assert _parse(log) == {"my-crate/doc/my_crate::src/lib.rs - add": "PASSED"}
+
+
+def test_ansi_colored_cargo_output_is_parsed():
+    structured = (
+        _artifact("my-crate", "lib", package="path+file:///w#my-crate@0.1.0")
+        + _finished(True)
+        + "\x1b[1;32m     Running\x1b[0m unittests src/lib.rs (target/debug/deps/my-crate-0123abcd)\n"
+        + "test tests::add ... \x1b[32mok\x1b[0m\n"
+        + "test tests::sub ... \x1b[31mFAILED\x1b[0m\n"
+        + "\x1b[1;32m   Doc-tests\x1b[0m my_crate\n"
+        + "test src/lib.rs - add (line 7) ... \x1b[32mok\x1b[0m\n"
+    )
+    assert _parse(structured) == {
+        "my-crate/lib/my-crate::tests::add": "PASSED",
+        "my-crate/lib/my-crate::tests::sub": "FAILED",
+        "my-crate/doc/my_crate::src/lib.rs - add": "PASSED",
+    }
+
+    legacy = "test tests::add ... \x1b[32mok\x1b[0m\ntest tests::skip ... \x1b[33mignored\x1b[0m\n"
+    assert parse_logs(["cargo test"], legacy) == {
+        "tests::add": "PASSED",
+        "tests::skip": "SKIPPED",
+    }
+    assert verifier.parse_logs("cargo", legacy) == {
+        "tests::add": "PASSED",
+        "tests::skip": "SKIPPED",
+    }
+
+
 @pytest.mark.parametrize(
     "line", ['{"reason":', "[]", '{"reason":"compiler-artifact","target":[]}', '{"reason":7}']
 )

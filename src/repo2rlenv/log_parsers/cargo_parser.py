@@ -79,6 +79,7 @@ _RUNNING_RE = re.compile(r"^\s*Running\s+\S.*\((?P<executable>[^()]+)\)\s*$")
 # `   Doc-tests mycrate`
 _DOCTESTS_RE = re.compile(r"^\s*Doc-tests\s+(?P<lib>\S+)\s*$")
 _LIB_KINDS = frozenset({"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"})
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def _file_name(path: str) -> str:
@@ -150,7 +151,11 @@ def parse_cargo_test(log: str) -> dict[str, TestStatus]:
                     if isinstance(executable, str) and executable:
                         executables.setdefault(_file_name(executable), found)
                     if found.split("/")[1] == "lib":
-                        libraries.setdefault(message["target"]["name"], found.split("/")[0])
+                        pkg = found.split("/")[0]
+                        target_name = message["target"]["name"]
+                        libraries.setdefault(target_name, pkg)
+                        # Cargo prints `Doc-tests <crate_name>` with hyphens normalized to `_`.
+                        libraries.setdefault(target_name.replace("-", "_"), pkg)
                 elif reason == "compiler-message" and found:
                     detail = message.get("message")
                     if isinstance(detail, dict) and detail.get("level") == "error":
@@ -158,6 +163,8 @@ def parse_cargo_test(log: str) -> dict[str, TestStatus]:
                 elif reason == "build-finished" and message.get("success") is False:
                     build_failed = True
                 continue
+        if "\x1b" in raw:
+            raw = _ANSI_RE.sub("", raw)
         m = _RUNNING_RE.match(raw)
         if m:
             unit = executables.get(_file_name(m.group("executable").strip()))
@@ -219,7 +226,6 @@ _NEXTEST_FAILED_RE = re.compile(
     r"FAIL|FAIL \+ LEAK|LEAK-FAIL|TIMEOUT|XFAIL|ABORT|ABORT SIG \d+|SIG[A-Z0-9]+|FLKY-FL \d+/\d+"
     r"|TRY \d+ (?!START$|SLOW$|TRMNTG$)(?:[A-Z0-9+]+|SIG \d+)"
 )
-_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def parse_cargo_nextest(log: str) -> dict[str, TestStatus]:
