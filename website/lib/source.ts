@@ -1,4 +1,4 @@
-import { docs } from 'collections/server';
+import { docs } from './collections';
 import { llms, loader, type LoaderPlugin } from 'fumadocs-core/source';
 import { docsRoute } from './shared';
 
