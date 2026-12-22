@@ -12,12 +12,12 @@
   "dependencies": {
     "@remotion/player": "4.0.466",
     "cn": "0.5.2",
-    "fumadocs-core": "16.19.8",
+    "fumadocs-core": "16.20.5",
     "fumadocs-mdx": "15.6.4",
-    "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.8",
-    "lucide-react": "1.84.0",
-    "mermaid": "12.4.0",
-    "next": "16.4.6",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.5",
+    "lucide-react": "1.91.0",
+    "mermaid": "12.4.1",
+    "next": "16.5.1",
     "next-themes": "0.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -27,15 +27,16 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
     "@types/mdx": "2.0.14",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "postcss": "8.5.34",
+    "postcss": "8.5.35",
     "sirv-cli": "3.0.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2"
   },
   "overrides": {
+    "parse5": "8.1.1",
     "zod": "4.6.7"
   }
 }

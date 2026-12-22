@@ -118,7 +118,14 @@ for Pi's glob matching. The docs preview uses `sirv-cli` to avoid the affected
 `serve-handler` dependency chain. Zod is also overridden in the website and
 OpenCode plugin to address [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5);
 updating the runtime's direct Zod dependency alone leaves the plugin's nested
-copy vulnerable. Pi pins an affected Undici release; its scoped override selects 8.12.2.
+copy vulnerable. Pi's scoped overrides select Undici 8.12.2 and
+[node-semver 7.8.6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+The website overrides [parse5](https://github.com/advisories/GHSA-wp8c-jm64-5g84)
+until its Markdown dependencies support the patched major version.
+Keep the Fumadocs core and base UI alias on matching versions.
+The Tasksmith extra requires LangGraph SDK 0.4.17 and LangSmith 0.18.2 or
+later within their declared ranges. Both use MeteorJSON, removing the
+[affected orjson dependency](https://github.com/advisories/GHSA-x24x-6cph-g679).
 LiteLLM 1.108.3 supports filelock 4.x. The direct `filelock>=4.3.3,<5`
 dependency keeps the patched locking library in both the repository lock and
 published wheel metadata; the earlier uv-only override is no longer needed.
@@ -134,8 +141,8 @@ Run the site build/link checks and real Pi/OpenCode mock-server
 tests after updating these locks. Pi 1.4 replaces the old runtime's nested
 shrinkwrap, allowing the repository lock to select patched dependencies.
 
-The tested stable combination is LiteLLM 1.110.2, OpenAI 3.51.0 and Hugging Face
-Hub 2.4.0. LiteLLM 1.110.2 is the minimum; its
+The tested lock selects LiteLLM 1.113.4, OpenAI 3.68.0 and Hugging Face
+Hub 2.7.0. LiteLLM 1.110.2 is the minimum. Its
 [released dependency metadata](https://pypi.org/pypi/litellm/1.110.2/json)
 supports both OpenAI <4 and Hub <3. Upgrade the clients together after checking
 provider calls, tool arguments, usage accounting and Hub transfers. Do not
