@@ -5,7 +5,7 @@ The application never needs a Hub token. An authorized FineEnvs admin needs a Hu
 with permission to manage resource groups, buckets and Spaces during setup.
 
 ```text
-Opted-in client ── HTTPS POST ──► Collector ── daily increments ──► Private bucket
+Controller      ── HTTPS POST ──► Collector ── daily increments ──► Private bucket
                                                                         │
 FineEnvs admins ── Hub login ──► Private dashboard ◄── read-only mount ──┘
 ```
@@ -42,12 +42,12 @@ FineEnvs admins ── Hub login ──► Private dashboard ◄── read-only
    returns 405 and `GET /dashboard` returns 404. Post one synthetic report from
    [the service tests](../../tests/test_usage_service.py) and check the private
    dashboard after a flush. Recheck all three resources and their access boundaries.
-5. In a reviewed client change, set `_HOST` in
-   [client.py](../../src/repo2rlenv/usage/client.py) to the collector's verified
-   HF Space hostname only. Update the [user guide](../../docs/guides/usage-stats.mdx)
-   and check the release allowlist in [schema.py](../../src/repo2rlenv/usage/schema.py).
-   Deploy schema changes to both Spaces before shipping a new client. Keep opt-in
-   off by default. Never embed a key in the package.
+5. Verify the host in [client.py](../../src/repo2rlenv/usage/client.py) matches the
+   collector and that the opt-out works before every release. Reporting is on by
+   default from 0.9.9. Set `REPO2RLENV_USAGE=0` for local testing and CI. Keep
+   [the privacy guide](../../docs/guides/usage-stats.mdx) and the release allowlist
+   in [schema.py](../../src/repo2rlenv/usage/schema.py) current. Deploy compatible
+   schema changes to both Spaces before shipping a new client. Never embed a key.
 
 ## Operations
 

@@ -19,7 +19,8 @@ def stage(output: Path) -> None:
         shutil.copyfile(SCHEMA, dest / "schema.py")
         (dest / "README.md").write_text(
             f"---\ntitle: Repo2RLEnv usage {role}\nsdk: docker\napp_port: 7860\n---\n\n"
-            "Aggregate opt-in usage counters for Repo2RLEnv.\n",
+            "Aggregate usage counters for Repo2RLEnv. "
+            "Set `REPO2RLENV_USAGE=0` before running Repo2RLEnv to disable reports.\n",
             encoding="utf-8",
         )
 

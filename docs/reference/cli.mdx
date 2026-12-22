@@ -8,13 +8,14 @@ Run `repo2rlenv COMMAND --help` or `repo2rlenv COMMAND SUBCOMMAND --help` to see
 ## Global flags
 
 ```bash
-repo2rlenv [--version] [-v] [--no-ui] COMMAND ...
+repo2rlenv [--version] [-v] [--no-ui] [--no-telemetry] COMMAND ...
 ```
 
 | Flag | Default | Description |
 |---|---|---|
 | `--version` | n/a | Print `repo2rlenv <version>` and exit. |
 | `-v`, `--verbose` | off | Debug logging. On an error, also print the traceback to stderr. |
+| `--no-telemetry` | off | Disable Repo2RLEnv usage reporting for this invocation. Reporting is on by default. |
 | `--no-ui` | off | Disable Rich live displays and print plain log lines. |
 | `-h`, `--help` | n/a | Show help for the command it follows. |
 
@@ -27,9 +28,15 @@ Global flags go **before** the command: `repo2rlenv --no-ui generate …`. Place
 - **Errors.** Printed to stderr as `ErrorType: message`. Commands that accept `--json` print `{"error": "ErrorType", "message": "…"}` to stdout instead.
 - **Live displays.** They turn off automatically when stdout isn't a terminal, when `NO_COLOR` or `CI` is set, or when `TERM=dumb`.
 
-## `usage`
+## usage
 
-`repo2rlenv usage` prints the status, endpoint and allowed values for [optional usage reports](../guides/usage-stats.mdx) offline. Pass `--json` for machine-readable output.
+`repo2rlenv usage` prints the status, endpoint and allowed values for [usage reports](../guides/usage-stats.mdx) offline. Pass `--json` for machine-readable output.
+
+```bash
+repo2rlenv --no-telemetry validate ./tasks  # one command
+export REPO2RLENV_USAGE=0                  # this shell, including Python
+repo2rlenv usage --json                    # check the effective setting
+```
 
 ## generate
 
@@ -297,7 +304,7 @@ repo2rlenv tasksmith run examples/tasksmith-pr.json \
   --options examples/tasksmith-options.json \
   --campaign workspace/tasksmith \
   --output workspace/tasksmith/run \
-  --runtime-wheel dist/repo2rlenv-0.9.8-py3-none-any.whl
+  --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl
 ```
 
 ### tasksmith batch
@@ -321,7 +328,7 @@ Exits `0` when the plan's verified target was reached.
 
 ```bash
 repo2rlenv tasksmith batch plan.json --campaign workspace/campaign \
-  --output workspace/tasksmith-batch --runtime-wheel dist/repo2rlenv-0.9.8-py3-none-any.whl
+  --output workspace/tasksmith-batch --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl
 ```
 
 ### tasksmith bootstrap
@@ -345,7 +352,7 @@ repo2rlenv tasksmith bootstrap MATRIX --campaign DIR --output DIR --runtime-whee
 
 ```bash
 repo2rlenv tasksmith bootstrap matrix.json --resource cpu --campaign workspace/campaign \
-  --output workspace/bootstrap-matrix --runtime-wheel dist/repo2rlenv-0.9.8-py3-none-any.whl
+  --output workspace/bootstrap-matrix --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl
 ```
 
 ### tasksmith install-runtime
@@ -615,7 +622,7 @@ repo2rlenv quality run ./tasks/example \
   --campaign workspace/my-campaign \
   --out workspace/reviews/example \
   --run-rollout --provider modal \
-  --runtime-wheel dist/repo2rlenv-0.9.8-py3-none-any.whl
+  --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl
 ```
 
 ### quality show
@@ -763,6 +770,6 @@ repo2rlenv codemidas audit workspace/codemidas/tasks/TASK \
   --controls workspace/codemidas/runs/RUN/tasks/CANDIDATE \
   --campaign workspace/codemidas \
   --worker-receipt workspace/codemidas/workers/worker.json \
-  --runtime-wheel dist/repo2rlenv-0.9.8-py3-none-any.whl \
+  --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl \
   --out workspace/codemidas/audits/TASK
 ```

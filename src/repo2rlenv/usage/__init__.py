@@ -1,1 +1,1 @@
-"""Opt-in controller usage counters. Independent of task rewards and campaign logs."""
+"""Aggregate controller usage counters. Set REPO2RLENV_USAGE=0 to disable."""

@@ -9,6 +9,26 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 No unreleased changes.
 
+## v0.9.9: Multi-step tasks and usage reporting
+
+Released December 22, 2026.
+
+- **Usage reports are on by default.** Eligible CLI and Python operations send
+  categorical reports to FineEnvs. Set `REPO2RLENV_USAGE=0` to opt out or use
+  `repo2rlenv --no-telemetry COMMAND` once. Inspect the fields offline with
+  `repo2rlenv usage`. See [usage and privacy](../guides/usage-stats.mdx).
+- **Multi-step PR tasks.** Ordered tasks support two to six verified steps.
+  Validation checks each step's assets and verifier isolation. Quality commands
+  check completed Harbor controls and report mandatory test coverage across steps.
+- **Grading and execution.** Harbor 0.28.0 retains offline execution boundaries.
+  Graders protect logs and test configuration, including Nextest settings and
+  Go module replacements. Rust workspace tests target the correct Cargo package.
+- **Mining and compatibility.** PR templates no longer create false issue links.
+  Passing baselines skip unnecessary work. GitLab filtering, test log parsing and
+  UTF-8 handling for trajectory files improve.
+- **Dependencies and docs.** The checkout pins Modal 1.7.0 and Daytona 0.231.0.
+  Updated Tasksmith dependencies remove orjson from the lock. The site uses Fumadocs MDX 16.
+
 ## v0.9.8: ProgramGen and runtime hardening
 
 Released December 12, 2026.

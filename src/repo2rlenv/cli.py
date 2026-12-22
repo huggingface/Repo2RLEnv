@@ -1070,6 +1070,11 @@ def _dispatch(argv: list[str]) -> int:
         description="Turn any repository into an RL environment for training and evaluation.",
     )
     parser.add_argument("--version", action="version", version=f"repo2rlenv {__version__}")
+    parser.add_argument(
+        "--no-telemetry",
+        action="store_true",
+        help="skip Repo2RLEnv usage reporting for this command (default on, set REPO2RLENV_USAGE=0 to disable)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument(
         "--no-ui", action="store_true", help="disable Rich live displays globally (plain logs)"

@@ -6,11 +6,15 @@ Every variable Repo2RLEnv reads, in one place. You don't need to set any of them
 
 Variables are grouped by what they affect.
 
-## Optional usage reports
+## Usage reporting
 
-`REPO2RLENV_USAGE=1` opts in at process start on configured builds. Reporting is off by default.
-Any nonempty `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY`, `DISABLE_TELEMETRY`, `HF_HUB_OFFLINE` or
-`TRANSFORMERS_OFFLINE` overrides opt-in. See [usage reports](../guides/usage-stats.mdx) for the exact scope.
+`REPO2RLENV_USAGE` defaults to `1` in 0.9.9. Set it to `0` to disable reports in the CLI
+and Python API. Any explicit value other than `1` disables reporting. The CLI also
+reads this setting from `.env`. Shell values take precedence.
+
+A nonempty `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY`, `DISABLE_TELEMETRY`, `HF_HUB_OFFLINE` or
+`TRANSFORMERS_OFFLINE` always disables reports. Inspect the effective setting offline
+with `repo2rlenv usage`. See [usage and privacy](../guides/usage-stats.mdx).
 
 ## Storage paths
 

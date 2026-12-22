@@ -16,11 +16,8 @@ from http.client import HTTPSConnection
 from repo2rlenv import __version__
 from repo2rlenv.usage.schema import COUNTS, DURATIONS, FIELDS, MAX_BYTES, PIPELINES, TOOLS, valid
 
-# Set the one trusted hostname only after verifying the deployed Space and its ACLs.
 # Never accept a destination from the environment or project config.
-_HOST: str | None = None
-# The CLI reads project .env files. A checkout must never opt a visitor in.
-_OPT_IN = os.environ.get("REPO2RLENV_USAGE") == "1"
+_HOST = "fineenvs-repo2rlenv-usage.hf.space"
 _BLOCKERS = (
     "CI",
     "PYTEST_CURRENT_TEST",
@@ -32,31 +29,30 @@ _BLOCKERS = (
     "DISABLE_TELEMETRY",
 )
 _cli = ContextVar("usage_cli", default=False)
+_disabled = ContextVar("usage_disabled", default=False)
 _current = ContextVar[dict[str, str] | None]("usage_run", default=None)
 _in_flight = threading.BoundedSemaphore(2)
 
 
 def enabled() -> bool:
     return (
-        _HOST is not None
-        and _OPT_IN
-        and os.environ.get("REPO2RLENV_USAGE") == "1"
+        not _disabled.get()
+        and os.environ.get("REPO2RLENV_USAGE", "1") == "1"
         and not any(os.environ.get(key) for key in _BLOCKERS)
         and all(os.environ.get(key, "0") == "0" for key in ("RANK", "LOCAL_RANK", "SLURM_PROCID"))
     )
 
 
 def show_usage(args) -> int:
-    """Inspect the entire vocabulary offline, even in an unconfigured build."""
-    status = "unconfigured" if _HOST is None else "enabled" if enabled() else "disabled"
-    endpoint = f"https://{_HOST}/v1/count" if _HOST else None
+    """Inspect the effective setting and entire vocabulary without sending anything."""
+    status = "enabled" if enabled() else "disabled"
+    endpoint = f"https://{_HOST}/v1/count"
     if args.json:
         print(json.dumps({"status": status, "endpoint": endpoint, "fields": FIELDS}))
     else:
         print(f"Usage reporting: {status}")
-        if endpoint:
-            print(f"Endpoint: {endpoint}")
-        print("Optional. Set DO_NOT_TRACK=1 to disable. No request was sent.")
+        print(f"Endpoint: {endpoint}")
+        print("On by default. Set REPO2RLENV_USAGE=0 to disable. No request was sent.")
         for key, values in FIELDS.items():
             print(f"  {key}: {', '.join(values)}")
     return 0
@@ -122,6 +118,14 @@ def _measure(operation: str):
     if not enabled() or _current.get() is not None:
         yield None
         return
+    if _cli.get():
+        with contextlib.suppress(Exception):
+            if sys.stderr.isatty():
+                print(
+                    "Repo2RLEnv reports aggregate usage. Set REPO2RLENV_USAGE=0 to opt out. "
+                    "Run 'repo2rlenv usage' for details.",
+                    file=sys.stderr,
+                )
     python = f"{sys.version_info.major}.{sys.version_info.minor}"
     event = {
         "operation": operation,
@@ -168,7 +172,10 @@ def generation(run):
             spec = self.input
             recipe = spec.pipeline.recipe
             operation = spec.pipeline.name.value if recipe == "native" else recipe
-            private = getattr(spec.repo, "access", None) == "private"
+            private = (
+                getattr(spec.repo, "access", None) == "private"
+                or getattr(getattr(spec, "output", None), "visibility", None) == "private"
+            )
         except Exception:
             return run(self, *args, **kwargs)
         if operation not in PIPELINES or private:
@@ -215,13 +222,19 @@ def tasksmith(run):
 def dispatch(args) -> int:
     """Never report discovery, credentials, help, metadata or individual grading calls."""
     token = _cli.set(True)
+    disabled = _disabled.set(
+        _disabled.get()
+        or getattr(args, "no_telemetry", False)
+        or getattr(args, "private", False)
+        or getattr(args, "access", None) == "private"
+        or getattr(args, "visibility", None) == "private"
+        or getattr(args, "image_visibility", None) == "private"
+    )
     try:
         if (
             args.command not in TOOLS
             or getattr(args, "quality_action", None) == "show"
             or getattr(args, "check_auth", False)
-            or getattr(args, "private", False)
-            or getattr(args, "access", None) == "private"
         ):
             return args.func(args)
         with _measure(args.command) as event:
@@ -230,6 +243,7 @@ def dispatch(args) -> int:
                 event["outcome"] = "nonzero"
             return code
     finally:
+        _disabled.reset(disabled)
         _cli.reset(token)
 
 

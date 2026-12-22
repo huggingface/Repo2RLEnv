@@ -16,8 +16,7 @@ from repo2rlenv.usage import client, schema
 @pytest.fixture
 def reports(monkeypatch):
     captured = []
-    monkeypatch.setattr(client, "os", Box(environ={"REPO2RLENV_USAGE": "1"}))
-    monkeypatch.setattr(client, "_OPT_IN", True)
+    monkeypatch.setattr(client, "os", Box(environ={}))
     monkeypatch.setattr(client, "_HOST", "example.invalid")
     monkeypatch.setattr(client, "_send", captured.append)
     return captured
@@ -60,17 +59,23 @@ def test_suppression_overrides_consent(switch, monkeypatch, reports):
     assert reports == []
 
 
-def test_off_by_default_and_dotenv_cannot_opt_in(monkeypatch, reports):
-    client.os.environ.clear()
+@pytest.mark.parametrize("value", ["0", "off", "false", "", "invalid"])
+def test_default_on_and_opt_out_at_call_time(value, reports):
     generate(pipeline())
-    monkeypatch.setattr(client, "_OPT_IN", False)
+    assert len(reports) == 1
+    client.os.environ["REPO2RLENV_USAGE"] = value
+    generate(pipeline())
+    assert len(reports) == 1
     client.os.environ["REPO2RLENV_USAGE"] = "1"
     generate(pipeline())
-    assert not reports
+    assert len(reports) == 2
 
 
 def test_private_and_unknown_sources_of_identifiers(reports):
     generate(pipeline(access="private"))
+    private = pipeline()
+    private.input.output = Box(visibility="private")
+    generate(private)
     generate(pipeline(recipe="my-private-experiment"))
     assert not reports
 
@@ -141,18 +146,28 @@ def test_tasksmith_batch_and_tool_reporting(reports):
     assert "private" not in json.dumps(reports)
 
 
-def test_usage_inspection_never_sends(capsys, monkeypatch, reports):
+def test_usage_inspection_never_sends(capsys, reports):
     from repo2rlenv.cli import main
 
     assert main(["usage", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["status"] == "enabled"
     assert data["fields"] == json.loads(json.dumps(schema.FIELDS))
-    monkeypatch.setattr(client, "_HOST", None)
-    assert main(["usage"]) == 0
-    assert "unconfigured" in capsys.readouterr().out
-    generate(pipeline())
+    assert main(["--no-telemetry", "usage"]) == 0
+    assert "disabled" in capsys.readouterr().out
+    assert client.enabled()
     assert not reports
+
+
+def test_command_opt_out_suppresses_nested_calls_and_resets(reports, tmp_path):
+    from repo2rlenv.cli import main
+
+    assert main(["--no-telemetry", "validate", str(tmp_path)]) == 1
+    for option in ({"no_telemetry": True}, {"access": "private"}, {"visibility": "private"}):
+        client.dispatch(Box(command="generate", func=lambda _: generate(pipeline()), **option))
+    assert not reports
+    assert generate(pipeline()).emitted == 3
+    assert len(reports) == 1
 
 
 def test_nonstandard_inputs_do_not_break_generation(reports):

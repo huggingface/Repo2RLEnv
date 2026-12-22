@@ -90,6 +90,7 @@ from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.spec.input import GenerationInput, PipelineName
 from repo2rlenv.spec.options import YourPipelineOptions
+from repo2rlenv.usage.client import generation
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,7 @@ class YourPipeline:
         self.input = input
         self.options = options
 
+    @generation
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -320,6 +322,17 @@ Every pipeline declares which reward kinds its tasks support. Set this in the `r
 A task may emit both. Lite pipelines emit only `diff_similarity`; full, sandbox-required pipelines usually emit both.
 
 If you don't override it, `write_harbor_task` fills in `reward_kinds = ["diff_similarity"]`. Set `repo2env["reward_kinds"]` explicitly when you ship something else.
+
+## Usage reporting
+
+Add the built-in operation name to `PIPELINES` in `src/repo2rlenv/usage/schema.py`.
+Use `@generation` on the controller's public `run` method unless you inherit a
+decorated implementation. Keep workers, verifiers and candidate loops free of reporting.
+Only return the usual `PipelineResult`. The wrapper groups counts into bands and
+maps unrecognized skip reasons to `other`.
+
+Set `REPO2RLENV_USAGE=0` for development runs. Check the
+[privacy guide](../guides/usage-stats.mdx) and run `tests/test_usage.py` with your pipeline tests.
 
 ## Submitting
 

@@ -118,14 +118,14 @@ def render(days: dict[str, Counter], today: date, span: int) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Repo2RLEnv · Usage</title><style>{_STYLES}</style>
 <main><header><div><small>FINEENVS &nbsp; / &nbsp; MAINTAINERS</small>
-<h1>Repo2RLEnv usage</h1><p>Opt-in reports · {dates[0]} – {dates[-1]} UTC</p></div>
+<h1>Repo2RLEnv usage</h1><p>Aggregate reports · {dates[0]} – {dates[-1]} UTC</p></div>
 <nav aria-label="Reporting period">{links}</nav></header>
 <div class="grid">{cards}</div>
 <section><h2>Daily reports</h2><div class="plot" role="img" aria-label="{escape(str(daily))}">{plot}</div>
 <div class="row"><small>{dates[0]}</small><small>Peak {max(daily):,} per day</small><small>{dates[-1]}</small></div></section>
 <section><h2>Pipeline and tool activity</h2><table><thead><tr><th>Operation</th><th>Reports</th>
 <th>With outputs</th><th>Empty</th><th>Errors</th><th>Cancelled</th></tr></thead>
-<tbody>{"".join(rows) or '<tr><td colspan="6">Waiting for the first opt-in report.</td></tr>'}</tbody></table></section>
+<tbody>{"".join(rows) or '<tr><td colspan="6">Waiting for the first report.</td></tr>'}</tbody></table></section>
 <div class="grid">{panels}</div><footer>Each report describes one returned or interrupted operation.
 Retries and resumes may contribute additional reports. Counts can be incomplete or spoofed.
 Outputs do not establish task quality. Distributions omit unknown values.
