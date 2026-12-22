@@ -86,7 +86,7 @@ def test_journal_lives_beside_the_output_and_records_each_outcome(out):
     assert not list(out.glob("*.json"))
     record = _journal(out)
     assert (record["schema"], record["schema_version"]) == (SCHEMA, 1)
-    assert record["fingerprint"]["repo_revision"] == "a" * 40
+    assert record["fingerprint"]["repo_revision"].startswith("sha256:")
     assert record["candidates"]["a"]["bundle_hash"].startswith("sha256:")
     assert record["candidates"]["b"] == {"outcome": "skip", "reason": "no_fail_to_pass"}
     assert record["candidates"]["c"] == {"outcome": "error", "reason": "infra_error"}
@@ -154,7 +154,10 @@ def test_retry_skipped_reruns_skips_but_not_verified_tasks(out):
     [
         (_fingerprint(min_fail_to_pass=2), "options.min_fail_to_pass"),
         (_fingerprint(test_cmds=["pytest -x"]), "test_cmds"),
-        (_fingerprint(llm=LLMSpec(provider="openai", model="m")), "instruction_llm"),
+        (
+            _fingerprint(llm=LLMSpec(provider="openai", model="m")),
+            "instruction_llm.model, instruction_llm.provider",
+        ),
         ({**_fingerprint(), "repo_revision": "b" * 40}, "repo_revision"),
         ({**_fingerprint(), "image_digest": "sha256:" + "1" * 64}, "image_digest"),
     ],
@@ -166,6 +169,54 @@ def test_an_incompatible_resume_is_refused_with_the_changed_fields(out, changed,
         CandidateJournal(out, "pr_runtime", changed, resume=True)
     with pytest.raises(JournalMismatchError, match="pipeline changed"):
         CandidateJournal(out, "commit_runtime", _fingerprint(), resume=True)
+
+
+def test_credentials_never_reach_the_journal_or_errors_but_still_count(out):
+    tokens = ["repo-token-1", "endpoint-token-2", "fallback-token-3", "cmd-token-4"]
+
+    def credentialed(endpoint=f"https://llm.example/v1?access_token={tokens[1]}"):
+        fallback = LLMSpec(
+            provider="openai", model="f", endpoint=f"https://backup.example/v1?key={tokens[2]}"
+        )
+        command = f"API_TOKEN={tokens[3]} pytest"
+        return fingerprint(
+            repo=f"https://x-access-token:{tokens[0]}@github.com/owner/repo",
+            bootstrap=_Bootstrap(),
+            test_cmds=[command],
+            options=PRRuntimeOptions(test_cmds=[command]),
+            instruction_llm=LLMSpec(
+                provider="openai", model="m", endpoint=endpoint, fallback=fallback
+            ),
+        )
+
+    _run(out, {"a": "emit"}, run_fingerprint=credentialed())
+    written = journal_path(out).read_text()
+    assert [t for t in tokens if t in written] == []
+
+    other = "https://llm.example/v1?access_token=endpoint-token-5"
+    with pytest.raises(JournalMismatchError) as refused:
+        CandidateJournal(out, "pr_runtime", credentialed(endpoint=other), resume=True)
+    message = str(refused.value)
+    assert message.startswith("cannot resume: instruction_llm.endpoint changed")
+    assert [t for t in [*tokens, "endpoint-token-5"] if t in message] == []
+
+
+@pytest.mark.parametrize("where", ["absolute", "traversal", "symlink"])
+def test_only_a_task_directly_inside_the_output_is_reused(out, tmp_path, where):
+    _run(out, {"a": "emit"})
+    # The same bundle, with the same hash, outside the output directory.
+    outside = tmp_path / "elsewhere" / "task-a"
+    shutil.copytree(out / "task-a", outside)
+    task = {"absolute": str(outside), "traversal": "../elsewhere/task-a"}.get(where, "task-link")
+    if where == "symlink":
+        (out / task).symlink_to(outside, target_is_directory=True)
+    record = _journal(out)
+    record["candidates"]["a"]["task"] = task
+    journal_path(out).write_text(json.dumps(record))
+
+    _, processed, _ = _run(out, {"a": "emit"}, resume=True)
+
+    assert processed == ["a"]
 
 
 def test_selection_windows_and_limits_are_not_fingerprinted(out):

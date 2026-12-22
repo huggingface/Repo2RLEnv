@@ -146,9 +146,12 @@ Each run keeps a journal beside the output directory: `--out ./ds` writes
 bootstrap image digest, test commands, and the options that change how a candidate
 is judged) and each candidate's outcome: an emitted task with its bundle hash, a
 skip with its reason, or an error. It's rewritten atomically after every candidate.
+The fingerprint keeps only a digest of each input, so a token in the repository
+URL, an LLM endpoint or a test command isn't written to disk.
 
 Run the same command again with `--resume` to continue. A skipped PR is kept, and so
-is an emitted one whose task directory still has the recorded bundle hash. Errors,
+is an emitted one whose task directory, directly inside the output directory, still
+has the recorded bundle hash. Errors,
 the PR that was running when the run stopped, and missing or edited tasks are
 processed again. Add `--pipeline-opt retry_skipped=true` to also retry skips, such
 as `no_fail_to_pass` on a flaky repository. The final summary counts both runs.
@@ -167,7 +170,7 @@ checkout containing both merges and their first parents, for example
 The checkout supplies Git objects only. Each follow-up must originally have
 targeted the previous branch and merged immediately after it. Later steps can add tests to an earlier file if they preserve its lines.
 Use a runner that reports stable, unique IDs and exits
-1 on test failure. Chain mode requires runtime validation.
+1 on test failure. Chain mode requires runtime validation and doesn't resume.
 
 Each Harbor step applies its incremental solution in the shared workspace.
 Grading uses the initial base and cumulative hidden tests. Reference runs

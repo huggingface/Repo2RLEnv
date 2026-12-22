@@ -1413,6 +1413,8 @@ class PRRuntimePipeline:
     @generation
     def run(self, out_dir: Path) -> PipelineResult:
         out_dir.mkdir(parents=True, exist_ok=True)
+        if self.options.chain and self.options.resume:
+            raise ValueError("--resume does not apply to PR chains, which build a single task")
         # The instruction comes from the PR or issue text, never from a model.
         journal = open_journal(
             self,

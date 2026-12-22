@@ -1179,3 +1179,14 @@ def test_an_interrupted_run_resumes_without_revalidating_settled_prs(monkeypatch
     # A flaky repository can retry its skips explicitly.
     run([empty], resume=True, retry_skipped=True)
     assert validated == ["2" * 40]
+
+
+def test_resume_is_refused_for_a_pr_chain(tmp_path):
+    from repo2rlenv.spec.options import PRChainOptions
+
+    pipeline = _make_pipeline(require_linked_issue=False)
+    chain = PRChainOptions(checkout=tmp_path, numbers=[1, 2])
+    pipeline.options = pipeline.options.model_copy(update={"chain": chain, "resume": True})
+
+    with pytest.raises(ValueError, match="does not apply to PR chains"):
+        pipeline.run(tmp_path / "out")

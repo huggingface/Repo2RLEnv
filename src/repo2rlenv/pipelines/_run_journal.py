@@ -7,14 +7,17 @@ every settled candidate. It holds the run's fingerprint and each candidate's
 outcome: an emitted task with its bundle hash, a skip with its reason, or an error.
 
 With `resume`, a candidate is not processed again if it was skipped, or if it was
-emitted and its task directory still has the recorded bundle hash. Errors and the
-candidate in progress when the run stopped are retried; `retry_skipped` also
-retries skips (for example `no_fail_to_pass` on a flaky repository). A resume
-whose fingerprint differs is refused with the changed fields.
+emitted and its task directory, directly inside the output directory, still has
+the recorded bundle hash. Errors and the candidate in progress when the run
+stopped are retried; `retry_skipped` also retries skips (for example
+`no_fail_to_pass` on a flaky repository). A resume whose fingerprint differs is
+refused with the changed fields. The fingerprint keeps only a digest of each
+input, since the repository URL, endpoints and test commands can carry tokens.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterable, Iterator
@@ -48,26 +51,33 @@ def journal_path(out_dir: Path) -> Path:
     return out_dir.with_name(f"{out_dir.name}.journal.json")
 
 
-def _llm_fingerprint(llm: Any) -> dict[str, Any] | None:
+def _llm_fingerprint(llm: Any) -> dict[str, Any]:
     if llm is None:
-        return None
+        return dict.fromkeys(("provider", "model", "endpoint", "fallback"))
     return {
         "provider": llm.provider,
         "model": llm.model,
         "endpoint": llm.endpoint,
-        "fallback": _llm_fingerprint(llm.fallback),
+        "fallback": _llm_fingerprint(llm.fallback) if llm.fallback is not None else None,
     }
+
+
+def _digest(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return "sha256:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 def fingerprint(
     *, repo: str, bootstrap: Any, test_cmds: list[str], options: Any, instruction_llm: Any
-) -> dict[str, Any]:
-    """What a recorded outcome depends on. A resume with any of it changed is refused.
+) -> dict[str, str]:
+    """A digest of each input a recorded outcome depends on, by field name.
 
-    `instruction_llm` is the model that writes the instruction, or None when the
-    instruction doesn't come from a model.
+    A resume with any of them changed is refused, naming the fields. Only the
+    digests are written, so a token in the repository URL, an endpoint or a test
+    command never reaches the journal. `instruction_llm` is the model that writes
+    the instruction, or None when the instruction doesn't come from a model.
     """
-    return {
+    inputs = {
         "repo": repo,
         "repo_revision": bootstrap.ref,
         "image_digest": bootstrap.image_digest,
@@ -75,18 +85,17 @@ def fingerprint(
         "options": options.model_dump(mode="json", exclude=set(UNFINGERPRINTED_OPTIONS)),
         "instruction_llm": _llm_fingerprint(instruction_llm),
     }
+    fields: dict[str, Any] = {}
+    for name, value in inputs.items():
+        if isinstance(value, dict):
+            fields.update({f"{name}.{key}": item for key, item in value.items()})
+        else:
+            fields[name] = value
+    return {name: _digest(value) for name, value in fields.items()}
 
 
 def _changed_fields(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
-    changed = []
-    for key in sorted(old.keys() | new.keys()):
-        if old.get(key) == new.get(key):
-            continue
-        if key == "options" and isinstance(old.get(key), dict):
-            changed += [f"options.{name}" for name in _changed_fields(old[key], new[key])]
-        else:
-            changed.append(key)
-    return changed
+    return sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
 
 
 def open_journal(
@@ -164,7 +173,12 @@ class CandidateJournal:
             return False
         if entry["outcome"] == "skip":
             return not self.retry_skipped
-        task = self.out_dir / entry["task"]
+        task = self._task_dir(entry.get("task"))
+        if task is None:
+            logger.info(
+                "%s: not reusing %r: not a directory in %s", cid, entry.get("task"), self.out_dir
+            )
+            return False
         try:
             current = inspect_bundle(task)["bundle_hash"]
         except (OSError, ValueError) as exc:
@@ -174,6 +188,18 @@ class CandidateJournal:
             logger.info("%s: regenerating %s (task changed since emission)", cid, entry["task"])
             return False
         return True
+
+    def _task_dir(self, name: Any) -> Path | None:
+        """`out_dir/name` if it is a real directory directly inside the output directory.
+
+        An absolute path, a traversal or a symlink never counts as an emitted task.
+        """
+        if not isinstance(name, str) or name in {"", ".", ".."} or Path(name).name != name:
+            return None
+        task = self.out_dir / name
+        if task.is_symlink() or not task.is_dir():
+            return None
+        return task
 
     def emitted(self, task_name: str) -> None:
         """Mark the candidate being processed as written to `task_name`."""
