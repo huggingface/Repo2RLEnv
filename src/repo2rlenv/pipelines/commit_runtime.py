@@ -73,7 +73,7 @@ from repo2rlenv.pipelines.pr_runtime import (
 )
 from repo2rlenv.provider import provider_for
 from repo2rlenv.sources import Capability, SourceKind, capabilities_for
-from repo2rlenv.spec.input import GenerationInput, PipelineName
+from repo2rlenv.spec.input import GenerationInput, PipelineName, repo_slug
 from repo2rlenv.spec.options import CommitRuntimeOptions
 from repo2rlenv.usage.client import generation
 
@@ -337,7 +337,7 @@ class CommitRuntimePipeline:
                     candidates,
                     lambda c: f"commit:{c.sha}",
                     skip_reasons,
-                    task_name=lambda c: f"{owner}__{name}-{c.sha[:12]}",
+                    task_name=lambda c: f"{repo_slug(owner, name)}-{c.sha[:12]}",
                 ):
                     label = f"{owner_name}@{commit.sha[:12]}"
 
@@ -590,7 +590,7 @@ class CommitRuntimePipeline:
         owner, name = self.input.repo.owner_name
         # commit_runtime task ID convention: <owner>__<repo>-<sha12>
         # (analogous to pr_runtime's <owner>__<repo>-<pr_number>)
-        task_id = f"{owner}__{name}-{commit.sha[:12]}"
+        task_id = f"{repo_slug(owner, name)}-{commit.sha[:12]}"
         source_kind = self.input.repo.source_kind
         commit_path = "-/commit" if source_kind is SourceKind.GITLAB else "commit"
         commit_reference = (

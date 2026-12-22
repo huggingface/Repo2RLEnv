@@ -6,6 +6,7 @@ import os
 from enum import StrEnum
 from pathlib import Path, PureWindowsPath
 from typing import Annotated, Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -55,6 +56,15 @@ def _file_url_path(url: str, *, windows: bool) -> str:
     return path
 
 
+def repo_slug(owner: str, name: str) -> str:
+    """Return ``owner__name`` as a single path component.
+
+    A GitLab owner can be a nested group (``acme/team``), so its slashes become
+    ``__`` too.
+    """
+    return f"{owner}__{name}".replace("/", "__")
+
+
 class RepoSpec(BaseModel):
     url: str
     ref: str = "HEAD"
@@ -90,16 +100,23 @@ class RepoSpec(BaseModel):
 
     @property
     def owner_name(self) -> tuple[str, str]:
-        """Return (owner, name). Local repos get a synthetic ('local', <dir>)."""
+        """Return (owner, name). Local repos get a synthetic ('local', <dir>).
+
+        GitLab projects can sit in nested groups, so their owner is the whole
+        namespace, e.g. ('acme/team', 'repo').
+        """
+        from repo2rlenv.sources import SourceKind
+
         u = self.url
         if u.startswith("file://"):
             return "local", Path(u[len("file://") :]).name
-        path = (
-            u.replace("https://github.com/", "")
-            .replace("git@github.com:", "")
-            .replace("https://gitlab.com/", "")
-            .replace("git@gitlab.com:", "")
-        )
+        if self.source_kind == SourceKind.GITLAB:
+            path = urlparse(u).path if "://" in u else u.partition(":")[2]
+            owner, _, name = path.strip("/").rpartition("/")
+            if not owner:
+                raise ValueError(f"cannot parse owner/name from {self.url!r}")
+            return owner, name
+        path = u.replace("https://github.com/", "").replace("git@github.com:", "")
         parts = path.rstrip("/").split("/")
         if len(parts) < 2:
             raise ValueError(f"cannot parse owner/name from {self.url!r}")

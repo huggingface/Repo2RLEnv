@@ -86,6 +86,14 @@ def test_cache_key_no_options_is_backwards_compatible(tmp_path: Path):
     assert p1.name == "abc123def456"
 
 
+def test_cache_key_keeps_nested_gitlab_groups_apart(tmp_path: Path):
+    """A nested namespace stays one directory deep and does not share a slot."""
+    acme = cache_mod.cache_key("acme/team/repo", "abc", tmp_path)
+    contoso = cache_mod.cache_key("contoso/team/repo", "abc", tmp_path)
+    assert acme == tmp_path / "acme__team__repo" / "abc"
+    assert contoso == tmp_path / "contoso__team__repo" / "abc"
+
+
 def test_cache_key_differs_when_options_differ(tmp_path: Path):
     """Different platforms / base images must map to different cache slots."""
     amd64 = cache_mod.cache_key("foo/bar", "abc", tmp_path, options={"platform": "linux/amd64"})

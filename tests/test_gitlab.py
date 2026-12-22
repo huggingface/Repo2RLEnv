@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import os
+import tomllib
 import urllib.request
 from datetime import date
 
@@ -11,6 +12,9 @@ import pytest
 
 from repo2rlenv import gitlab
 from repo2rlenv.github import PullRequestSummary
+from repo2rlenv.pipelines.pr_diff import PRDiffPipeline
+from repo2rlenv.spec.input import GenerationInput, OutputSpec, PipelineSpec, RepoSpec
+from repo2rlenv.spec.options import PRDiffOptions
 
 
 @pytest.fixture
@@ -190,6 +194,37 @@ def test_fetch_issue_strips_whitespace(monkeypatch):
         gitlab, "_request", lambda *a, **k: {"title": "  Title  ", "description": "  Body\n"}
     )
     assert gitlab.fetch_issue("o", "n", 10) == ("Title", "Body")
+
+
+@pytest.mark.parametrize("group", ["acme", "contoso"])
+def test_pr_diff_queries_and_names_nested_group_project(mock_api, monkeypatch, tmp_path, group):
+    """Projects that share the last two path components stay separate (#361)."""
+    urls: list[str] = []
+    stub = gitlab._request
+
+    def record(url, token, **kwargs):
+        urls.append(url)
+        return stub(url, token, **kwargs)
+
+    monkeypatch.setattr(gitlab, "_request", record)
+    spec = GenerationInput(
+        repo=RepoSpec(url=f"https://gitlab.com/{group}/team/repo", access="public"),
+        pipeline=PipelineSpec(name="pr_diff"),
+        output=OutputSpec(destination=str(tmp_path), org="demo", dataset_name="test"),
+    )
+    options = PRDiffOptions(min_loc_changed=0)
+    result = PRDiffPipeline(spec, options).run(tmp_path)
+
+    assert result.emitted == 1
+    api = f"https://gitlab.com/api/v4/projects/{group}%2Fteam%2Frepo/merge_requests"
+    assert urls[0].startswith(f"{api}?")
+    assert f"{api}/107/changes" in urls
+    assert urls[-1] == f"https://gitlab.com/{group}/team/repo/-/merge_requests/107.diff"
+
+    task_dir = tmp_path / f"{group}__team__repo-107"
+    config = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
+    assert config["task"]["name"] == f"demo/{group}__team__repo-107"
+    assert config["metadata"]["repo2env"]["repo"] == f"{group}/team/repo"
 
 
 @pytest.mark.skipif(

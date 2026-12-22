@@ -85,7 +85,7 @@ from repo2rlenv.pipelines.pr_runtime import (
     verifier_config,
 )
 from repo2rlenv.sources import blob_reference_url
-from repo2rlenv.spec.input import GenerationInput, PipelineName
+from repo2rlenv.spec.input import GenerationInput, PipelineName, repo_slug
 from repo2rlenv.spec.options import CodeInstructOptions
 from repo2rlenv.usage.client import generation
 
@@ -502,7 +502,7 @@ class CodeInstructPipeline:
         h.update(str(seed.start_line).encode())
         h.update(b"\0")
         h.update(parsed.problem.encode())
-        task_id = f"{owner}__{name}-cinst-{h.hexdigest()[:8]}"
+        task_id = f"{repo_slug(owner, name)}-cinst-{h.hexdigest()[:8]}"
 
         # Gold patch lands ONLY task_module.py. The grading test ships under
         # tests/ (mounted at /tests for every agent) so non-oracle agents can
