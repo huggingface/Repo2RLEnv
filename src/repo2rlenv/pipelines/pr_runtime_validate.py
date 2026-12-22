@@ -43,6 +43,7 @@ from pathlib import Path
 
 from repo2rlenv.bootstrap.docker import DockerError, DockerSandbox
 from repo2rlenv.log_parsers import parse_logs
+from repo2rlenv.pipelines._cargo_runner import freeze_cargo_commands
 from repo2rlenv.pipelines._eval_script import upload
 from repo2rlenv.pipelines._grading_time import GradingTime, fit_runs, measure
 from repo2rlenv.pipelines._mutants import Mutants, make_mutants, validated
@@ -565,6 +566,7 @@ def validate_pr(
 
         # npm/yarn scripts and jest/mocha/vitest settings resolved against base, once.
         test_cmds = freeze_node_commands(test_cmds, read_base)
+        test_cmds = freeze_cargo_commands(test_cmds, _files_in_patch(test_patch), read_base)
 
         # Stage 1: pre-fix (include the supplied chain prefix, if any) — captures the "buggy" baseline.
         stage = host.stage()

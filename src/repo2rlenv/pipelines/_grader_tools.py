@@ -82,7 +82,7 @@ DEPENDENCY_DIRS = {
 _TEST_DIR_NAMES = {"test", "tests", "testing", "e2e", "__tests__", "__snapshots__", "testdata"}
 _DOC_ROOTS = {"docs", "doc", "documentation", "examples", "example"}
 _TEST_FILE = re.compile(
-    r"(^test_.*\.(py|[cm]?[jt]sx?)$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$|\.snap$)"
+    r"(^test_.*\.(py|[cm]?[jt]sx?)$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$|\.snap$|^tests?\.rs$|^tests?_.*\.rs$|_tests?\.rs$)"
 )
 # Attributes for every git step on a rebuilt tree: a `.gitattributes` the agent
 # wrote (working-tree-encoding, filters) must not change or break what is read.
@@ -414,6 +414,11 @@ def _walk(
                             subdirs.append(path)
                         elif (
                             item.name in DEPENDENCY_DIRS
+                            # Outside a Cargo project, target/ can be new source.
+                            or (
+                                item.name == "target"
+                                and posixpath.join(directory, "Cargo.toml") in base.entries
+                            )
                             # A directory the image ships untracked (a venv with
                             # no .gitignore entry) belongs to the environment.
                             or os.path.isdir(os.path.join(pristine, path))
