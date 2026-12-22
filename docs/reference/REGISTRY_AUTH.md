@@ -3,40 +3,60 @@ title: "Container registry authentication"
 navTitle: "Registry auth"
 ---
 
-`repo2rlenv push` (v0.8.2.post3+) uploads the bootstrap Docker image to an
-OCI registry alongside the HF Hub dataset so any consumer can `harbor run`
-the published tasks. This page covers how to log into each supported
-registry and verify the credentials work.
+## Hugging Face Container Repos (default)
 
-Run `repo2rlenv push --check-auth` to probe every detected registry and
-get a one-shot report. It pushes no image and leaves nothing behind.
+A native dataset and its bootstrap images share a name on the Hub.
+For example, `repo2rlenv push ./tasks my-org/my-dataset` publishes tasks to
+`my-org/my-dataset` and local images to `cr.hf.co/my-org/my-dataset`.
+The container repo uses lowercase names. Each distinct local reference gets
+a tag. Each task records the registry digest in its Dockerfile and `task.toml`.
 
-## Default flow
+1. [Enable Container Repos](https://huggingface.co/docs/hub/containers) in the owner’s account settings.
+2. Set `HF_TOKEN` or run `hf auth login` with [write access](https://huggingface.co/docs/hub/containers-access) to the dataset and container repo.
+3. Run the push from the Docker host that holds the bootstrap images.
 
-You don't have to pre-configure anything. `repo2rlenv push` auto-detects
-the first verified registry from `~/.docker/config.json`. If nothing is
-logged in, push falls back to inline-Dockerfile mode (recipe-level
-reproducibility) and tells you how to upgrade.
+```bash
+repo2rlenv push ./tasks my-org/my-dataset --private
+repo2rlenv push --check-auth . my-org/my-dataset --json
+```
 
-For launches and CI, use `--require-registry` to hard-fail instead of
-falling back silently.
+On the first push, Repo2RLEnv creates the matching container repo if needed.
+It reads the dataset's visibility from the Hub, including when the dataset
+already exists. A visibility mismatch stops publication. It never changes an
+existing container's visibility or silently switches registries. Container
+storage and egress count toward the owner's [Hub usage](https://huggingface.co/docs/hub/containers#pricing).
 
-## GHCR (default recommendation)
+To use a different container repo, create it first and pass its full path.
+The same option publishes a standalone bootstrap build. Without it, standalone
+bootstrap keeps the image local.
 
-Free for public images, no anonymous-pull rate limit, and it maps
-naturally onto a GitHub org. **Recommended default for new datasets.**
+```bash
+repo2rlenv push ./tasks my-org/my-dataset --image-registry cr.hf.co/my-org/shared-images
+```
+
+The publisher uses a temporary Docker configuration and removes it after
+the push. For a private image, sign in separately on **each worker** that
+pulls it. Keep credentials outside the image, Dockerfile and task bundle.
+
+```bash
+hf auth token | docker login cr.hf.co -u oauth2 --password-stdin
+```
+
+Keep a tag on each published digest. The Hub garbage-collects untagged
+images. Use `--skip-image-push` to verify an existing tag or digest and pin
+it without uploading. Use `--inline-dockerfile` to ship a rebuild recipe.
+
+## GitHub Container Registry
+
+Choose GHCR explicitly with `--image-registry ghcr.io/my-org`.
+For public datasets the publisher attempts to make the package public.
+Add `--require-registry` to stop if GHCR cannot be verified or used.
 
 ```bash
 gh auth refresh -h github.com -s write:packages
-echo "$(gh auth token)" | docker login ghcr.io \
-  -u "$(gh api user --jq .login)" --password-stdin
+gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
+repo2rlenv push ./tasks my-org/my-dataset --image-registry ghcr.io/my-org --require-registry
 ```
-
-`repo2rlenv push` will pick `ghcr.io/<hf-dataset-owner>/...` automatically.
-If you lack `write:packages` on that GitHub org, push falls back to
-`ghcr.io/<gh-login-user>/...`. Repository visibility is flipped to public
-via the GitHub API (`PATCH /user|orgs/packages/container/<name>`) when the
-HF dataset is public.
 
 ## AWS ECR Private
 
@@ -126,12 +146,8 @@ push. The push **namespace** is the authenticated Docker Hub user
 `index.docker.io/<DOCKER_USERNAME>/…`. (GHCR analogously reads
 `GHCR_TOKEN` / `GITHUB_TOKEN`.)
 
-**Multi-repo datasets** (e.g. `pr_runtime` across many repos, with one
-bootstrap image per repo) are fully supported: `push` pushes **each**
-distinct image and rewrites **each** task's `environment/Dockerfile` to
-its own registry digest. If any push fails (or no registry is verified),
-it falls back to inline mode: each task bakes its own rebuild recipe and
-stays reproducible with no registry at all.
+For explicit third-party targets, a failed probe or upload can fall back to
+inline recipes. Use `--require-registry` when a registry digest is required.
 
 ## Local / `registry:2` (testing only)
 
@@ -161,7 +177,13 @@ Images auto-delete after 1h (configurable in the tag).
 
 ## What `--check-auth` actually probes
 
-For each registry the L1–L4 protocol runs in order:
+Use `repo2rlenv push --check-auth . owner/dataset` to check an existing HF
+container. The check reads its metadata, requests a repository-scoped token,
+checks the manifest and opens then cancels an empty upload on that exact repo.
+It never creates containers or pushes images. Add `--fast` to skip the last two steps.
+
+With no dataset or target, `--check-auth` lists Docker registry alternatives.
+Their generic probes use a temporary repository name.
 
 | Level | Endpoint | What it confirms |
 |---|---|---|
@@ -169,7 +191,3 @@ For each registry the L1–L4 protocol runs in order:
 | L2 | Bearer-token exchange | Credentials parse + registry accepts them |
 | L3 | `HEAD /v2/<ns>/r2e-bootstrap-probe/manifests/latest` (404 = pass) | Read access on target namespace |
 | L4 | `POST /v2/<ns>/r2e-bootstrap-probe/blobs/uploads/` + `DELETE` cancel | Write access |
-
-L4 leaves no image, layer, or session artifact. Total wire time per
-registry: ~200–500 ms. `--fast` stops at L2 if you just want a quick
-sanity check.

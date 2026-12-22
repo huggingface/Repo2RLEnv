@@ -70,10 +70,11 @@ With `--llm-endpoint` (or `llm.endpoint` in config), the provider-default key (`
 
 ## Container registry (for `_runtime` image distribution on push)
 
-These are resolved before the docker credstore. An explicit env var beats whatever's cached locally, which is the right precedence for CI.
+The default HF container target uses the Hub login. Explicit third-party registries support the Docker credential store.
 
 | Variable | What it does |
 |---|---|
+| `HF_TOKEN` | Write access to the Hub dataset and its matching container repository. You can also use `hf auth login`. |
 | `DOCKER_USERNAME` *(or `DOCKERHUB_USERNAME`)* | Docker Hub user. The push namespace is this user's namespace, **not** the HF dataset owner. |
 | `DOCKER_TOKEN` *(or `DOCKERHUB_TOKEN`)* | Docker Hub PAT. Preferred over the docker credstore's OAuth identity token (the credstore token is often pull-only). |
 | `GHCR_TOKEN` | GHCR token; falls back to `GITHUB_TOKEN`. One-time setup: `gh auth refresh -h github.com -s write:packages`. |

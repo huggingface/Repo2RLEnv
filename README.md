@@ -152,6 +152,17 @@ tar -xzf ./hf-ml-tasksmith/tasks.tar.gz -C ./hf-ml-tasksmith
 repo2rlenv tasks list ./hf-ml-tasksmith/tasks
 ```
 
+## Publish native tasks
+
+```bash
+repo2rlenv push ./tasks my-org/my-dataset --private
+```
+
+Local bootstrap images go to `cr.hf.co/my-org/my-dataset` by default. Enable
+[HF Container Repos](https://huggingface.co/docs/hub/containers) and sign in
+with write access. Tasks pin the image digest. Use `--inline-dockerfile` to
+publish a rebuild recipe instead. [Publishing guide](docs/guides/publishing.mdx)
+
 ## Documentation
 
 - [Install](https://huggingface.github.io/Repo2RLEnv/installation/) and [choose a pipeline](https://huggingface.github.io/Repo2RLEnv/choose-a-pipeline/).

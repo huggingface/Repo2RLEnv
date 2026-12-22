@@ -132,11 +132,9 @@ Self-hosted models aren't in LiteLLM's price table, so their calls count as $0 a
 
 ### `push` can't reach a container registry
 
-You see `WARN no verified registry; falling back to inline-Dockerfile mode (…)`, or, with `--require-registry`, `--require-registry: no verified registry available (…)`.
+For `cr.hf.co`, enable Container Repos for the owner, confirm the token can write to both repositories and check the container visibility. Run `repo2rlenv push --check-auth . my-org/my-dataset` for an existing container. The default push can create a missing container. An explicit HF override requires one to exist.
 
-**Cause.** No registry you're logged in to passed the write probe, so `push` can't upload bootstrap images. Without `--require-registry`, it publishes the tasks in `inline_dockerfile` mode instead.
-
-**Fix.** Run `repo2rlenv push --check-auth`. It probes each registry in `~/.docker/config.json` for reachability, authentication, read and write access, and prints a suggested fix where it has one. For GHCR, the usual fix is `gh auth refresh -h github.com -s write:packages` followed by `docker login ghcr.io`. If recipe-level reproducibility is enough, pass `--inline-dockerfile` to skip images. [Registry authentication](../reference/REGISTRY_AUTH.md) covers each registry.
+For other registries, use `repo2rlenv push --check-auth` to inspect Docker credentials. Choose `--inline-dockerfile` to publish a rebuild recipe. See [registry authentication](../reference/REGISTRY_AUTH.md).
 
 ### `pull failed: … doesn't look like a Repo2RLEnv dataset`
 

@@ -116,14 +116,15 @@ Override with `--llm-key-env VAR` (or `llm.api_key_env` in config) if you have n
 
 ### Container registry (image distribution for `_runtime` datasets)
 
-`repo2rlenv push` distributes bootstrap images to an OCI registry when a dataset ships `environment/Dockerfile`s. Creds resolve from explicit env vars first:
+`repo2rlenv push` distributes bootstrap images to an OCI registry when a dataset ships `environment/Dockerfile`s. The default destination is the matching HF Container Repo.
 
 | Registry | Env vars | Notes |
 |---|---|---|
+| HF Container Repos | `HF_TOKEN` or `hf auth login` | write access to the container and dataset |
 | GHCR | `GHCR_TOKEN` or `GITHUB_TOKEN` | one-time `gh auth refresh -h github.com -s write:packages` |
 | Docker Hub | `DOCKER_USERNAME` + `DOCKER_TOKEN` (PAT) | preferred over the credstore (whose OAuth token is often pull-only); pushes under the Docker Hub user's namespace |
 
-If no registry verifies, push falls back to **inline mode**: each task bakes its own rebuild recipe and stays reproducible with no registry at all. Full details: [`reference/REGISTRY_AUTH.md`](./REGISTRY_AUTH.md).
+HF errors stop publication. Pass `--inline-dockerfile` to publish a recipe without uploading images. See [registry authentication](./REGISTRY_AUTH.md).
 
 ### E2B
 

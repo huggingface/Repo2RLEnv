@@ -23,7 +23,7 @@ def _make_args(**kwargs: Any) -> argparse.Namespace:
         "check_auth": True,
         "fast": False,
         "json": False,
-        "dataset": "testorg/whatever",
+        "dataset": "",
     }
     base.update(kwargs)
     return argparse.Namespace(**base)

@@ -783,12 +783,17 @@ def _run_check_auth(args: argparse.Namespace) -> int:
 
     from repo2rlenv.auth import resolve_hf_token
     from repo2rlenv.registry.auth import (
+        HF_REGISTRY,
+        CredentialSource,
+        RegistryAuth,
         RegistryKind,
         discover_logged_in_registries,
         filter_known_registries,
     )
+    from repo2rlenv.registry.huggingface import ContainerRepo, container_id
     from repo2rlenv.registry.integration import _build_namespace_for
     from repo2rlenv.registry.probe import probe
+    from repo2rlenv.registry.push import PushError
     from repo2rlenv.spec.input import AuthSpec
 
     json_mode = getattr(args, "json", False)
@@ -798,14 +803,30 @@ def _run_check_auth(args: argparse.Namespace) -> int:
     hf_token = resolve_hf_token(AuthSpec())
     hf_status = "logged in" if hf_token else "NOT logged in"
 
-    candidates = filter_known_registries(discover_logged_in_registries())
+    try:
+        registry = getattr(args, "image_registry", None)
+        if not registry and args.dataset:
+            dataset = args.dataset.removeprefix("hf://").partition("@")[0]
+            registry = f"{HF_REGISTRY}/{dataset.lower()}"
+        target = container_id(registry)
+    except PushError as exc:
+        console.error(str(exc))
+        return 2
     results = []
-    for auth in candidates:
-        ns = _build_namespace_for(
-            auth, hf_owner=args.dataset.split("/", 1)[0] if "/" in args.dataset else "test"
-        )
-        pr = probe(auth, ns, levels=levels)
+    if target:
+        source = CredentialSource.HF_TOKEN if hf_token else CredentialSource.EMPTY
+        auth = RegistryAuth(HF_REGISTRY, RegistryKind.HUGGING_FACE, source)
+        pr = ContainerRepo(target, hf_token).check(fast=fast)
         results.append((auth, pr))
+    else:
+        for auth in filter_known_registries(discover_logged_in_registries()):
+            if auth.kind is RegistryKind.HUGGING_FACE:
+                continue  # A Docker login alone doesn't identify a container repo.
+            ns = _build_namespace_for(
+                auth, hf_owner=args.dataset.split("/", 1)[0] if "/" in args.dataset else "test"
+            )
+            results.append((auth, probe(auth, ns, levels=levels)))
+    status = int(bool(target and results[0][1].error))
 
     if json_mode:
         out = {
@@ -813,6 +834,7 @@ def _run_check_auth(args: argparse.Namespace) -> int:
             "registries": [
                 {
                     "host": auth.host,
+                    "namespace": pr.namespace,
                     "kind": auth.kind.value,
                     "cred_source": auth.cred_source.value,
                     "reachable": pr.reachable,
@@ -827,10 +849,14 @@ def _run_check_auth(args: argparse.Namespace) -> int:
             ],
         }
         print(_json.dumps(out, indent=2))
-        return 0
+        return status
 
     with console.section("Checking credentials for push targets"):
         console.info(f"HF Hub: {hf_status}")
+        if not registry:
+            console.info(
+                "Default: cr.hf.co/<dataset-owner>/<dataset-name>. Pass . owner/name to check it."
+            )
         if not results:
             console.warn("no container-registry credentials found in ~/.docker/config.json")
             return 0
@@ -847,23 +873,15 @@ def _run_check_auth(args: argparse.Namespace) -> int:
                 console.dim(f"  L3 can read namespace {'✓' if pr.can_read else '✗'}")
             if 4 in levels:
                 console.dim(f"  L4 can write          {'✓' if pr.can_write else '✗'}")
-            if pr.is_pushable:
+            if fast and pr.authenticated:
+                console.info("  Write access was not checked (--fast)")
+            elif pr.is_pushable:
                 console.success(f"  → READY for push as {auth.host}/{pr.namespace}")
             else:
                 console.warn(f"  → NOT READY: {pr.error or '(unknown)'}")
                 if pr.helper_hint:
                     console.dim(f"  Fix: {pr.helper_hint}")
-        # Suggest default
-        best = next(
-            (pr for _, pr in results if pr.is_pushable and pr.kind is RegistryKind.GHCR), None
-        )
-        if best is None:
-            best = next((pr for _, pr in results if pr.is_pushable), None)
-        if best:
-            console.info(f"Default registry for push: {best.host}/{best.namespace}")
-        else:
-            console.warn("No verified registry available — push will fall back to inline mode")
-    return 0
+    return status
 
 
 def cmd_pull(args: argparse.Namespace) -> int:
@@ -1256,9 +1274,8 @@ def _dispatch(argv: list[str]) -> int:
     p.add_argument(
         "--image-registry",
         help=(
-            "force a specific OCI registry prefix (e.g. `ghcr.io/myorg`, "
-            "`123.dkr.ecr.us-east-1.amazonaws.com/r2e`). Default: auto-detect "
-            "from ~/.docker/config.json + verify via OCI probe."
+            "default: cr.hf.co/<dataset-owner>/<dataset-name>. Override with a pre-created "
+            "HF container repo or an OCI registry prefix such as ghcr.io/myorg."
         ),
     )
     p.add_argument(
@@ -1294,7 +1311,7 @@ def _dispatch(argv: list[str]) -> int:
     p.add_argument(
         "--check-auth",
         action="store_true",
-        help="probe every detected registry (no push, no upload) and exit",
+        help="check the HF container target or list Docker registries without uploading images",
     )
     p.add_argument(
         "--fast",
@@ -1355,7 +1372,10 @@ def _dispatch(argv: list[str]) -> int:
         default=os.environ.get("R2E_CACHE_DIR", "./workspace/bootstrap"),
         help="bootstrap image cache root (env: R2E_CACHE_DIR, default ./workspace/bootstrap)",
     )
-    bs.add_argument("--image-registry", help="e.g. ghcr.io/myorg/r2e — pushes after build")
+    bs.add_argument(
+        "--image-registry",
+        help="push to cr.hf.co/owner/name or an OCI prefix such as ghcr.io/myorg after build",
+    )
     bs.add_argument("--platform", default="linux/amd64", choices=["linux/amd64", "linux/arm64"])
     bs.add_argument("--language", help="override auto-detection: python|node|go|rust|java|c_cpp")
     bs.add_argument(

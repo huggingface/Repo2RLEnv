@@ -157,9 +157,10 @@ repo2rlenv bootstrap \
   --llm "anthropic/<sonnet-model>" \
   --max-iterations 25 \
   --max-spend-usd 2.0 \
-  --image-registry ghcr.io/<your-org>/<repo>-r2e \
   --out ./workspace/bootstrap/<repo>/
 ```
+
+To publish the image during bootstrap, add `--image-registry cr.hf.co/my-org/my-images`. Create the [container repo](./REGISTRY_AUTH.md) first. Private source repositories require private containers. Otherwise, keep the build local and let `push` publish it alongside the dataset.
 
 ### Forcing a cache miss
 
