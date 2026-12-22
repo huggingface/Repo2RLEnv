@@ -91,11 +91,17 @@ def split_ref(ref: str) -> tuple[str, str, str]:
     push-time rewrite that needs to look up the source `(repo, commit)` for
     a manifest-already-exists check.
     """
-    if ":" not in ref:
+    last_slash = ref.rfind("/")
+    last_colon = ref.rfind(":")
+    if last_colon == -1 or last_colon < last_slash:
         raise ValueError(f"ref missing tag: {ref!r}")
-    base, _, tag = ref.rpartition(":")
+    base, tag = ref[:last_colon], ref[last_colon + 1 :]
+    if not tag:
+        raise ValueError(f"ref missing tag: {ref!r}")
     # registry_prefix = everything before the final path component
     if "/" not in base:
         raise ValueError(f"ref missing host or namespace: {ref!r}")
     registry_prefix, _, image = base.rpartition("/")
+    if not registry_prefix or not image:
+        raise ValueError(f"ref missing host or namespace: {ref!r}")
     return registry_prefix, image, tag

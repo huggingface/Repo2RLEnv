@@ -31,11 +31,13 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Literal
+from urllib.parse import urljoin
 
 from repo2rlenv.registry.auth import (
     CredentialSource,
     RegistryAuth,
     RegistryKind,
+    _normalize_host,
 )
 
 logger = logging.getLogger(__name__)
@@ -128,6 +130,22 @@ def _http_request(
         raise ProbeError(f"timeout after {timeout}s") from exc
 
 
+_DOCKER_HUB_API_HOSTS = frozenset({"docker.io", "index.docker.io", "registry-1.docker.io"})
+_DOCKER_HUB_V1_SERVER = "https://index.docker.io/v1/"
+
+
+def _basic_auth_header(credential: tuple[str, str]) -> str:
+    user, password = credential
+    encoded = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
+    return f"Basic {encoded}"
+
+
+def _format_auth_header(auth_value: str) -> str:
+    if auth_value.startswith(("Bearer ", "Basic ")):
+        return auth_value
+    return f"Bearer {auth_value}"
+
+
 def _env_credential(host: str) -> tuple[str, str] | None:
     """Explicit registry creds from env vars, for known hosts.
 
@@ -143,7 +161,7 @@ def _env_credential(host: str) -> tuple[str, str] | None:
     import os
 
     h = host.lower()
-    if "docker.io" in h or h == "docker.io" or h.endswith("index.docker.io"):
+    if h in _DOCKER_HUB_API_HOSTS:
         user = os.environ.get("DOCKER_USERNAME") or os.environ.get("DOCKERHUB_USERNAME")
         token = os.environ.get("DOCKER_TOKEN") or os.environ.get("DOCKERHUB_TOKEN")
         if user and token:
@@ -166,6 +184,9 @@ def _resolve_credential(auth: RegistryAuth, host: str) -> tuple[str, str] | None
     if env_cred is not None:
         return env_cred
 
+    normalized_host = _normalize_host(host).lower()
+    is_docker_hub = normalized_host in _DOCKER_HUB_API_HOSTS
+
     if auth.cred_source is CredentialSource.INLINE:
         # The inline path requires reading the original config.json again —
         # we do it lazily here to keep the public surface small.
@@ -178,7 +199,20 @@ def _resolve_credential(auth: RegistryAuth, host: str) -> tuple[str, str] | None
             data = json.loads(cfg.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
-        entry = (data.get("auths") or {}).get(host, {})
+        auths = data.get("auths") if isinstance(data, dict) else None
+        entry: object = None
+        if isinstance(auths, dict):
+            entry = auths.get(host)
+            if not isinstance(entry, dict) or not (entry.get("auth") or "").strip():
+                for raw_key, cand in auths.items():
+                    if not isinstance(cand, dict) or not (cand.get("auth") or "").strip():
+                        continue
+                    norm_key = _normalize_host(raw_key).lower()
+                    if norm_key == normalized_host or (
+                        is_docker_hub and norm_key in _DOCKER_HUB_API_HOSTS
+                    ):
+                        entry = cand
+                        break
         if not isinstance(entry, dict):
             return None
         blob = (entry.get("auth") or "").strip()
@@ -197,7 +231,11 @@ def _resolve_credential(auth: RegistryAuth, host: str) -> tuple[str, str] | None
     if not helper:
         # CREDSTORE without a helper name shouldn't happen, but be defensive.
         return None
-    return _docker_credential_helper_get(helper, host)
+    cred = _docker_credential_helper_get(helper, host)
+    if cred is None and is_docker_hub:
+        # Docker's native keychain helpers commonly store Docker Hub under its legacy v1 URL.
+        cred = _docker_credential_helper_get(helper, _DOCKER_HUB_V1_SERVER)
+    return cred
 
 
 def _docker_credential_helper_get(helper: str, host: str) -> tuple[str, str] | None:
@@ -241,8 +279,8 @@ def _docker_credential_helper_get(helper: str, host: str) -> tuple[str, str] | N
 # --------------------------------------------------------------------------
 
 
-def _l1_reachable(host: str, timeout: float) -> tuple[bool, str | None, str | None]:
-    """Return (ok, error, www_authenticate_header).
+def _l1_reachable(host: str, timeout: float) -> tuple[bool, str | None, int | None, str | None]:
+    """Return (ok, error, http_status, www_authenticate_header).
 
     A 200 or 401 both indicate "registry is up." Anything else (DNS / refused
     connection / 5xx / timeout) means we can't proceed.
@@ -252,10 +290,10 @@ def _l1_reachable(host: str, timeout: float) -> tuple[bool, str | None, str | No
     try:
         status, headers, _ = _http_request("GET", url, timeout=timeout)
     except ProbeError as exc:
-        return (False, str(exc), None)
+        return (False, str(exc), None, None)
     if status in (200, 401):
-        return (True, None, headers.get("www-authenticate"))
-    return (False, f"unexpected status {status} from /v2/", headers.get("www-authenticate"))
+        return (True, None, status, headers.get("www-authenticate"))
+    return (False, f"unexpected status {status} from /v2/", status, headers.get("www-authenticate"))
 
 
 def _is_local_host(host: str) -> bool:
@@ -265,6 +303,29 @@ def _is_local_host(host: str) -> bool:
 # --------------------------------------------------------------------------
 # L2 — auth resolution / Bearer token exchange
 # --------------------------------------------------------------------------
+
+
+def _l2_basic_auth(
+    host: str,
+    credential: tuple[str, str] | None,
+    *,
+    timeout: float,
+) -> tuple[bool, str | None, str | None]:
+    """Verify HTTP Basic credentials against `/v2/` and return the Authorization header."""
+    if credential is None:
+        return (False, "basic auth required but no credentials found", None)
+    scheme = "http" if _is_local_host(host) else "https"
+    url = f"{scheme}://{host}/v2/"
+    auth_header = _basic_auth_header(credential)
+    try:
+        status, _, _ = _http_request(
+            "GET", url, headers={"Authorization": auth_header}, timeout=timeout
+        )
+    except ProbeError as exc:
+        return (False, str(exc), None)
+    if status == 200:
+        return (True, None, auth_header)
+    return (False, f"basic auth rejected ({status})", None)
 
 
 def _l2_token_exchange(
@@ -298,13 +359,12 @@ def _l2_token_exchange(
     if service:
         query.append(f"service={service}")
     query.append(f"scope={scope}")
-    url = f"{realm}?{'&'.join(query)}"
+    sep = "&" if "?" in realm else "?"
+    url = f"{realm}{sep}{'&'.join(query)}"
 
     headers: dict[str, str] = {"Accept": "application/json"}
     if credential is not None:
-        user, password = credential
-        basic = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
-        headers["Authorization"] = f"Basic {basic}"
+        headers["Authorization"] = _basic_auth_header(credential)
 
     try:
         status, _, body = _http_request("GET", url, headers=headers, timeout=timeout)
@@ -327,8 +387,14 @@ def _l2_token_exchange(
 
 
 def _has_push_scope(granted_scopes: list[str]) -> bool:
-    """True if any granted scope string includes `push`."""
-    return any("push" in s for s in granted_scopes)
+    """True if any granted OCI scope grants the `push` (or wildcard `*`) action."""
+    for scope in granted_scopes:
+        for token in scope.split():
+            _, sep, actions_part = token.rpartition(":")
+            actions = {a.strip().lower() for a in (actions_part if sep else token).split(",")}
+            if "push" in actions or "*" in actions:
+                return True
+    return False
 
 
 # --------------------------------------------------------------------------
@@ -361,7 +427,7 @@ def _l3_can_read(
         ),
     }
     if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
+        headers["Authorization"] = _format_auth_header(bearer)
     try:
         status, _, _ = _http_request("HEAD", url, headers=headers, timeout=timeout)
     except ProbeError as exc:
@@ -393,7 +459,7 @@ def _l4_can_write(
     url = f"{scheme}://{host}/v2/{namespace}/{PROBE_IMAGE}/blobs/uploads/"
     headers: dict[str, str] = {"Content-Length": "0"}
     if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
+        headers["Authorization"] = _format_auth_header(bearer)
     try:
         status, resp_headers, _ = _http_request(
             "POST", url, headers=headers, timeout=timeout, body=b""
@@ -404,7 +470,7 @@ def _l4_can_write(
         # Cancel the session — best-effort, don't fail the probe if cancel fails.
         location = resp_headers.get("location")
         if location:
-            cancel_url = location if location.startswith("http") else f"{scheme}://{host}{location}"
+            cancel_url = urljoin(url, location)
             try:
                 _http_request("DELETE", cancel_url, headers=headers, timeout=timeout)
             except ProbeError:
@@ -451,7 +517,7 @@ def probe(
 
     # L1
     if 1 in levels:
-        ok, err, www_auth = _l1_reachable(auth.host, timeout)
+        ok, err, l1_status, www_auth = _l1_reachable(auth.host, timeout)
         result.reachable = ok
         if not ok:
             result.error = err or "L1 unreachable"
@@ -460,19 +526,36 @@ def probe(
         result.details[1] = "reachable"
     else:
         result.reachable = True
+        l1_status = None
         www_auth = None
 
     challenge = _parse_bearer_challenge(www_auth) if www_auth else None
 
-    bearer: str | None = None
+    auth_header: str | None = None
     granted: list[str] = []
 
     # L2
     if 2 in levels:
         credential = _resolve_credential(auth, auth.host)
-        ok, err, bearer, granted = _l2_token_exchange(
-            challenge, credential, namespace=namespace, timeout=timeout
-        )
+        if challenge is not None:
+            ok, err, bearer, granted = _l2_token_exchange(
+                challenge, credential, namespace=namespace, timeout=timeout
+            )
+            auth_header = f"Bearer {bearer}" if bearer else None
+        elif (
+            l1_status == 401
+            and www_auth
+            and (
+                www_auth.strip().lower() == "basic" or www_auth.strip().lower().startswith("basic ")
+            )
+        ):
+            ok, err, auth_header = _l2_basic_auth(auth.host, credential, timeout=timeout)
+        elif l1_status == 401:
+            ok = False
+            err = "registry returned 401 without a supported WWW-Authenticate challenge"
+            auth_header = None
+        else:
+            ok, err, auth_header = (True, None, None)
         result.authenticated = ok
         if not ok:
             result.error = err
@@ -500,7 +583,7 @@ def probe(
 
     # L3
     if 3 in levels:
-        status, err = _l3_can_read(auth.host, namespace, bearer, timeout)
+        status, err = _l3_can_read(auth.host, namespace, auth_header, timeout)
         result.can_read = status == "ok"
         result.details[3] = "read OK" if status == "ok" else (err or "read failed")
         # Only a hard "fail" stops here. An "inconclusive" 401/403 (e.g. Docker
@@ -521,7 +604,7 @@ def probe(
             result.details[4] = "push scope not granted"
             result.elapsed_sec = round(time.monotonic() - started, 3)
             return result
-        ok, err = _l4_can_write(auth.host, namespace, bearer, timeout)
+        ok, err = _l4_can_write(auth.host, namespace, auth_header, timeout)
         result.can_write = ok
         result.details[4] = "write OK" if ok else (err or "write failed")
         if ok and not result.can_read:

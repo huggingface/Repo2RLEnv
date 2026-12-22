@@ -104,6 +104,34 @@ class TestResolveRepoDigest:
         _stub_run(monkeypatch, {("docker", "image", "inspect"): (1, "", "not found")})
         assert _resolve_repo_digest("ghcr.io/foo/bar:tag") is None
 
+    def test_matches_exact_repo_path_not_host_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        digests = json.dumps(
+            [
+                "ghcr.io/foo/other@sha256:111",
+                "ghcr.io/foo/bar@sha256:222",
+            ]
+        )
+        _stub_run(monkeypatch, {("docker", "image", "inspect"): (0, digests, "")})
+        assert _resolve_repo_digest("ghcr.io/foo/bar:tag") == "ghcr.io/foo/bar@sha256:222"
+
+    def test_does_not_return_other_repo_on_same_host(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        digests = json.dumps(["ghcr.io/foo/other@sha256:111"])
+        _stub_run(monkeypatch, {("docker", "image", "inspect"): (0, digests, "")})
+        assert _resolve_repo_digest("ghcr.io/foo/bar:tag") is None
+
+    def test_docker_hub_host_alias_matches_repo_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        digests = json.dumps(
+            [
+                "docker.io/myuser/other@sha256:111",
+                "docker.io/myuser/target@sha256:222",
+            ]
+        )
+        _stub_run(monkeypatch, {("docker", "image", "inspect"): (0, digests, "")})
+        assert (
+            _resolve_repo_digest("index.docker.io/myuser/target:tag")
+            == "docker.io/myuser/target@sha256:222"
+        )
+
 
 class TestPushImage:
     def test_no_docker_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:

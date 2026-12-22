@@ -162,3 +162,17 @@ class TestSplitRef:
     def test_missing_host_raises(self) -> None:
         with pytest.raises(ValueError):
             split_ref("foo:tag")
+
+    def test_host_with_port_round_trip(self) -> None:
+        assert split_ref("localhost:5000/r2e/myimg:v1") == ("localhost:5000/r2e", "myimg", "v1")
+        assert split_ref("localhost:5000/myimg:v1") == ("localhost:5000", "myimg", "v1")
+
+    def test_host_with_port_missing_tag_raises_missing_tag(self) -> None:
+        with pytest.raises(ValueError, match="missing tag"):
+            split_ref("localhost:5000/r2e/myimg")
+
+    def test_empty_tag_or_image_raises(self) -> None:
+        with pytest.raises(ValueError, match="missing tag"):
+            split_ref("ghcr.io/foo/bar:")
+        with pytest.raises(ValueError):
+            split_ref("ghcr.io/foo/:tag")
