@@ -74,6 +74,9 @@ Issues = "https://github.com/huggingface/Repo2RLEnv/issues"
 tasksmith = [
     "langgraph>=1.0,<2",
     "langgraph-checkpoint-sqlite>=3,<4",
+    # Earlier SDK and tracing clients pull in the affected orjson serializer.
+    "langgraph-sdk>=0.4.17,<0.5",
+    "langsmith>=0.18.2,<1",
 ]
 modal = [
     "modal==1.7.0",
