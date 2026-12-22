@@ -111,11 +111,17 @@ _LINKED_ISSUE_RE = re.compile(
 # names the exact FAIL_TO_PASS tests that grade the task (an eval leak).
 _BODY_NOISE_HEADER_RE = re.compile(
     r"^\s*#{0,6}\s*"
-    r"(?:checklist|change\s*log|changelog|release\s*notes?|how\s+to\s+test|"
+    r"(?:change\s*log|changelog|release\s*notes?|how\s+to\s+test|"
     r"test\s*plan|tests?\s+added(?:\s*/?\s*updated)?|tests?\s+added\s+or\s+updated|"
-    r"testing|types?\s+of\s+changes?|pr\s+checklist|reviewer\s+notes?)\s*:?\s*$",
+    r"testing|types?\s+of\s+changes?|reviewer\s+notes?)\s*:?\s*$",
     re.IGNORECASE,
 )
+
+# A checklist section is only checkboxes, so we skip it up to the next heading.
+# Issue templates put it before the report itself ("## Describe the bug", "## To
+# reproduce"), which cutting from the checklist on would lose.
+_CHECKLIST_HEADER_RE = re.compile(r"^\s*#{0,6}\s*(?:pr\s+)?checklist\s*:?\s*$", re.IGNORECASE)
+_MARKDOWN_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
 
 # Solution-leak patterns stripped from the problem statement before use.
 _LEAK_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -178,7 +184,8 @@ def _reflow_pr_body(body: str) -> str:
     """Tidy a verbose PR body into a focused problem statement.
 
     - drop HTML comment blocks (PR-template guidance)
-    - drop everything from the first checklist/changelog/template header on
+    - drop checklist sections, up to the next heading
+    - drop everything from the first changelog/test/template header on
     - collapse runs of blank lines
     - cap length
 
@@ -187,9 +194,17 @@ def _reflow_pr_body(body: str) -> str:
     """
     body = _HTML_COMMENT_RE.sub("", body)
     kept: list[str] = []
+    in_checklist = False
     for line in body.splitlines():
+        if _CHECKLIST_HEADER_RE.match(line):
+            in_checklist = True
+            continue
+        if in_checklist:
+            if not _MARKDOWN_HEADING_RE.match(line):
+                continue
+            in_checklist = False
         if _BODY_NOISE_HEADER_RE.match(line):
-            break  # the rest is checklist/changelog noise
+            break  # the rest is changelog/test-plan noise
         kept.append(line)
     out = _MULTI_BLANK_RE.sub("\n\n", "\n".join(kept)).strip()
     if len(out) > _MAX_BODY_CHARS:
