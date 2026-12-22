@@ -21,9 +21,6 @@
     "paths": {
       "@/*": [
         "./*"
-      ],
-      "collections/*": [
-        "./.source/*"
       ]
     },
     "plugins": [
