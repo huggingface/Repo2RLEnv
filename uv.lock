@@ -3113,7 +3113,7 @@ wheels = [
 
 [[package]]
 name = "repo2rlenv"
-version = "0.9.9"
+version = "0.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

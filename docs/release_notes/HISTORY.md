@@ -7,7 +7,25 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 ## Unreleased
 
-No unreleased changes.
+The next minor release is **0.10.0**.
+
+- **Publish bootstrap images alongside datasets.** By default, `repo2rlenv push`
+  uses the matching [HF Container Repo](../reference/REGISTRY_AUTH.md).
+  Enable Container Repos and grant write access before publishing. To keep using
+  GHCR, pass `--image-registry ghcr.io/my-org`. To ship a rebuild recipe, pass
+  `--inline-dockerfile`. Existing datasets remain unchanged.
+- **Resume interrupted runs.** Use `--resume` with `pr_runtime` or
+  `commit_runtime` to reuse completed candidates. Edited tasks are backed
+  up before regeneration ([#317](https://github.com/huggingface/Repo2RLEnv/pull/317)).
+- **Recover more issue descriptions.** Runtime mining keeps reports after a
+  checklist and follows closing links to the same project
+  ([#355](https://github.com/huggingface/Repo2RLEnv/pull/355),
+  [#358](https://github.com/huggingface/Repo2RLEnv/pull/358)).
+- **Improve rebuilds and registry checks.** Inline recipes can pin Python
+  dependencies from the validated environment. Registry probes now check the
+  requested scope and match digests to the right repository
+  ([#324](https://github.com/huggingface/Repo2RLEnv/pull/324),
+  [#357](https://github.com/huggingface/Repo2RLEnv/pull/357)).
 
 ## v0.9.9: Multi-step tasks and usage reporting
 

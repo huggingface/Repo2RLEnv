@@ -8,7 +8,7 @@ Variables are grouped by what they affect.
 
 ## Usage reporting
 
-`REPO2RLENV_USAGE` defaults to `1` in 0.9.9. Set it to `0` to disable reports in the CLI
+`REPO2RLENV_USAGE` defaults to `1` starting in 0.9.9. Set it to `0` to disable reports in the CLI
 and Python API. Any explicit value other than `1` disables reporting. The CLI also
 reads this setting from `.env`. Shell values take precedence.
 
