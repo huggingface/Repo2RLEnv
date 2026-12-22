@@ -274,7 +274,7 @@ def pin_python_installs(cmd: str, constraint_path: str = PYTHON_CONSTRAINTS_PATH
     for word in reversed(installs):
         out = f"{out[: word.end]} -c {shlex.quote(constraint_path)}{out[word.end :]}"
     if len(_INSTALL_TEXT_RE.findall(cmd)) > len(installs):
-        logger.warning("left pip install text unpinned in rebuild command: %s", cmd[:200])
+        logger.warning("left pip install text unpinned in rebuild command")
     return out
 
 

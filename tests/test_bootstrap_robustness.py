@@ -280,6 +280,21 @@ def test_capture_python_constraints_filters_and_uses_venv_prefix():
     assert pins == ["Flask==3.1.0", "pytest==8.3.5", "pytest-asyncio==0.24.0"]
 
 
+def test_python_snapshot_warnings_do_not_echo_inputs_or_output(caplog):
+    from repo2rlenv.bootstrap.python_pins import pin_python_installs
+
+    marker = "private-snapshot-test-value"
+    cmd = f"bash -c 'pip install {marker}'"
+    assert pin_python_installs(cmd) == cmd
+    assert runner_mod._capture_python_constraints("local/test", [cmd]) == []
+    with mock.patch.object(runner_mod, "_run", return_value=_exec_result(1, err=marker)) as run:
+        assert runner_mod._capture_python_constraints("local/test", ["python -m pytest"]) == []
+    args = run.call_args.args[0]
+    assert args[args.index("--network") + 1] == "none"
+    assert "unpinned" in caplog.text and "exit=1" in caplog.text
+    assert marker not in caplog.text
+
+
 def test_capture_python_constraints_returns_empty_on_probe_failure():
     from repo2rlenv.bootstrap.runner import _capture_python_constraints
 

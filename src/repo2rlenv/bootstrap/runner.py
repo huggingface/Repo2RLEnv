@@ -313,22 +313,20 @@ def _capture_python_constraints(
     script = python_probe_shell_command(test_cmds)
     if script is None:
         logger.warning(
-            "no Python package snapshot for %s: cannot identify the test interpreter from %s",
-            tag,
-            list(test_cmds),
+            "no Python package snapshot for %s: cannot identify the test interpreter", tag
         )
         return []
-    args = ["docker", "run", "--rm"]
+    # Inspect installed packages only. Replaying setup must not fetch dependencies.
+    args = ["docker", "run", "--rm", "--network", "none"]
     if platform:
         args.extend(["--platform", platform])
     args.extend(["-w", "/workspace", tag, "bash", "-lc", script])
     r = _run(args, timeout=timeout)
     if not r.ok:
         logger.warning(
-            "python package constraint probe failed for %s (exit=%d): %s",
+            "python package constraint probe failed for %s (exit=%d)",
             tag,
             r.exit_code,
-            (r.stderr or r.stdout)[-200:].strip(),
         )
         return []
     pins = sanitize_python_constraints(r.stdout)
