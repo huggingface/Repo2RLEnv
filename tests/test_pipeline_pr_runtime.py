@@ -1066,38 +1066,6 @@ def test_a_failing_candidate_is_counted_and_the_run_continues(monkeypatch, tmp_p
     assert all(sandbox.cleaned for sandbox in sandboxes)
 
 
-def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
-    from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate
-
-    pipeline = _make_pipeline(require_linked_issue=False)
-    pipeline.options.test_cmds = ["pytest -m unit"]
-
-    class Provider:
-        def list_merged_prs(self, *args, **kwargs):
-            return [_make_pr("Fix it.")]
-
-        def fetch_pr_diff(self, *args, **kwargs):
-            return _DIFF
-
-    validated: list[list[str]] = []
-
-    def validate(**kwargs):
-        validated.append(kwargs["test_cmds"])
-        return pr_runtime_validate.ValidationOutcome(test_cmds=kwargs["test_cmds"], status="ok")
-
-    monkeypatch.setattr(pr_runtime, "provider_for", lambda repo: Provider())
-    monkeypatch.setattr(pr_runtime, "resolve_repo_token", lambda *a: None)
-    monkeypatch.setattr(pipeline, "_start_validation_sandbox", lambda: None)
-    monkeypatch.setattr(pr_runtime_validate, "validate_pr", validate)
-
-    pipeline.run(tmp_path)
-
-    assert validated == [["pytest -m unit -v tests/test_foo.py"]]
-
-
-# --- test_interface="describe" -------------------------------------------------
-
-
 def test_a_described_interface_is_appended_to_the_instruction_and_recorded():
     from repo2rlenv.pipelines._go_interface import InterfaceReport
 
@@ -1155,3 +1123,32 @@ def test_describe_is_uncertain_when_the_patches_do_not_apply(monkeypatch):
     assert report.status == "uncertain"
     assert report.section == ""
     assert report.unresolved == ("the patches don't apply to a scratch index",)
+
+
+def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
+    from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate
+
+    pipeline = _make_pipeline(require_linked_issue=False)
+    pipeline.options.test_cmds = ["pytest -m unit"]
+
+    class Provider:
+        def list_merged_prs(self, *args, **kwargs):
+            return [_make_pr("Fix it.")]
+
+        def fetch_pr_diff(self, *args, **kwargs):
+            return _DIFF
+
+    validated: list[list[str]] = []
+
+    def validate(**kwargs):
+        validated.append(kwargs["test_cmds"])
+        return pr_runtime_validate.ValidationOutcome(test_cmds=kwargs["test_cmds"], status="ok")
+
+    monkeypatch.setattr(pr_runtime, "provider_for", lambda repo: Provider())
+    monkeypatch.setattr(pr_runtime, "resolve_repo_token", lambda *a: None)
+    monkeypatch.setattr(pipeline, "_start_validation_sandbox", lambda: None)
+    monkeypatch.setattr(pr_runtime_validate, "validate_pr", validate)
+
+    pipeline.run(tmp_path)
+
+    assert validated == [["pytest -m unit -v tests/test_foo.py"]]

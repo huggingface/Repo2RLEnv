@@ -312,10 +312,8 @@ def _value_specs(kind: DeclarationKind, spec: str) -> list[Declaration]:
 
 
 def _positional_only(specs: list[str]) -> bool:
-    """Whether every value a position-dependent constant block spells is an ``iota`` expression with no literal
-    string: then the block gives positions, not answers."""
-    values = [spec.partition("=")[2] for spec in specs if "=" in spec]
-    return all(re.search(r"\biota\b", v) and not re.search("[\"'`]", v) for v in values)
+    """Only bare iota and implicit repetitions describe positions without values."""
+    return all(spec.partition("=")[2].strip() == "iota" for spec in specs if "=" in spec)
 
 
 def _depends_on_position(specs: list[str]) -> bool:
@@ -761,6 +759,15 @@ def describe_interface(
             "uncertain",
             unresolved=tuple(f"{name}: unexported, so not described" for name in required.private),
         )
+    for package in packages:
+        for declaration in package.declarations:
+            if any(
+                re.search(r"\bstruct\s*\{", text)
+                for text in (declaration.text, *(field.text for field in declaration.fields))
+            ):
+                return InterfaceReport(
+                    "uncertain", unresolved=(f"{declaration.name}: inline struct",)
+                )
     untyped = [d.name for p in packages for d in p.declarations if d.untyped]
     if untyped:
         return InterfaceReport(

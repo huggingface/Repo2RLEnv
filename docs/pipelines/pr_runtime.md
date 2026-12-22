@@ -125,7 +125,9 @@ signatures and struct fields without bodies, by package.
 The section gives the public contract, never the implementation: no function
 bodies, no unexported functions, types or struct fields (a struct lists only its
 exported ones), and no values of constants or variables, only their types. The
-one exception is a constant block whose values are `iota` positions.
+one exception is a constant block whose explicit initializers are exactly `iota`.
+Descriptions that would include an inline struct (including a struct alias or
+a nested struct field) or an arithmetic `iota` initializer are `uncertain`.
 
 The section is only written when it can be derived with certainty. The task
 records `repo2env.pr_runtime.test_interface.status`:
@@ -181,9 +183,9 @@ Pass each option with `--pipeline-opt key=value`.
 | `validation_timeout_sec` | `600` | Whole-stage deadline; the test launcher reserves part of it for setup and cleanup |
 | `fresh_validation_stages` | `false` | Run each validation stage in a new container from one prepared snapshot per candidate |
 | `max_submission_bytes` | none (16 MiB) | Largest source diff the grader rebuilds from the agent's tree, in validation and in the task's verifier. Raise it for repositories that commit large generated files |
+| `test_interface` | `ignore` | `describe` (Go): when the hidden tests don't compile at the base commit, list the declarations they need in the instruction. See [Hidden-test interface](#hidden-test-interface) |
 | `skip_validation` | `false` | Emit candidates without running tests. Tasks then have no F2P/P2P lists, a pass/fail exit-code reward and, with nothing measured, a 300 s per-run limit. For debugging |
 | `test_cmds` | `[]` | Test commands to validate and grade with, replacing the ones the bootstrap agent recorded, as JSON: `'test_cmds=["go test -tags unit ./..."]'`. Use it when the suite needs flags the agent would not find |
-| `test_interface` | `ignore` | `describe` (Go): when the hidden tests don't compile at the base commit, list the declarations they need in the instruction. See [Hidden-test interface](#hidden-test-interface) |
 | `require_new_test_funcs` | `true` | Require the test patch to add at least one test function or class |
 | `skip_ci_only` | `true` | Skip PRs whose source changes are all under `.github/` |
 | `max_source_files_per_pr` | `50` | Skip PRs that touch more source files than this |

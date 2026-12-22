@@ -139,6 +139,26 @@ def test_a_value_whose_type_only_its_initializer_gives_is_uncertain():
     assert report.unresolved == ("Limit: only its value gives its type",)
 
 
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("Client", "type Client struct { Public struct { secretAlgorithm string } }"),
+        ("Client", "type Client = struct { secretAlgorithm string }"),
+        ("Green", "type Color int\nconst (\nRed Color = 1337 + iota\nGreen\n)"),
+    ],
+)
+def test_unsafe_declaration_suppresses_the_whole_description(name, source):
+    report = _describe(
+        UNDEFINED_RECT + _undefined(name),
+        after=GOLD + source + "\n",
+        tests=_with_test_use(name),
+    )
+    assert report.status == "uncertain"
+    assert report.section == ""
+    assert "secretAlgorithm" not in str(report.metadata())
+    assert "1337" not in str(report.metadata())
+
+
 def test_an_iota_block_is_described_but_a_block_of_spelled_values_is_not():
     iota = "type Color int\n\nconst (\n\tRed Color = iota\n\tGreen\n)\n"
     described = _describe(
