@@ -31,7 +31,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Literal
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from repo2rlenv.registry.auth import (
     CredentialSource,
@@ -110,7 +110,10 @@ def _http_request(
     """
     req = urllib.request.Request(url, method=method, data=body)
     for k, v in (headers or {}).items():
-        req.add_header(k, v)
+        if k.lower() == "authorization":
+            req.add_unredirected_header(k, v)
+        else:
+            req.add_header(k, v)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return (
@@ -470,10 +473,15 @@ def _l4_can_write(
         # Cancel the session — best-effort, don't fail the probe if cancel fails.
         location = resp_headers.get("location")
         if location:
-            cancel_url = urljoin(url, location)
             try:
+                cancel_url = urljoin(url, location)
+                target = urlsplit(cancel_url)
+                # Cleanup is optional. Never send credentials or a DELETE
+                # request to a different origin supplied in Location.
+                if target.scheme != scheme or target.netloc.lower() != host.lower():
+                    return (True, None)
                 _http_request("DELETE", cancel_url, headers=headers, timeout=timeout)
-            except ProbeError:
+            except (ProbeError, ValueError):
                 logger.debug("probe upload-cancel failed; harmless")
         return (True, None)
     if status in (401, 403):

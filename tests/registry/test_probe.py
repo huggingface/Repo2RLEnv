@@ -8,6 +8,7 @@ $RUN_LIVE_GHCR / $GHCR_TEST_TOKEN) exists for end-to-end verification.
 from __future__ import annotations
 
 import json
+import urllib.request
 from typing import Any
 
 import pytest
@@ -490,6 +491,41 @@ class TestCredentialResolutionAndAuthEdges:
         )
         result = probe(_make_auth(), "org", levels=(1, 2))
         assert result.authenticated is True
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            "https://storage.example.org/session",
+            "//storage.example.org/session",
+            "http://registry.example.org/session",
+            "https://registry.example.org:8443/session",
+            "https://[invalid",
+        ],
+    )
+    def test_l4_cleanup_stays_on_registry_origin(self, fake_http: _FakeHTTP, location: str):
+        host = "registry.example.org"
+        url = f"https://{host}/v2/org/r2e-bootstrap-probe/blobs/uploads/"
+        fake_http.respond("POST", url, 202, headers={"location": location})
+        assert probe_mod._l4_can_write(host, "org", "Basic fixture", 1) == (True, None)
+        assert [method for method, *_ in fake_http.calls] == ["POST"]
+
+    def test_auth_is_only_on_initial_request(self, monkeypatch):
+        calls = []
+
+        def capture(req, *, timeout):
+            calls.append(req)
+            raise TimeoutError
+
+        monkeypatch.setattr(urllib.request, "urlopen", capture)
+        with pytest.raises(probe_mod.ProbeError):
+            probe_mod._http_request(
+                "GET",
+                "https://registry.example.org/v2/",
+                headers={"Authorization": "Basic fixture"},
+            )
+        (request,) = calls
+        assert request.get_header("Authorization") == "Basic fixture"
+        assert "Authorization" not in request.headers
 
     def test_l4_cancel_resolves_relative_location_without_leading_slash(
         self, fake_http: _FakeHTTP, tmp_path, monkeypatch: pytest.MonkeyPatch
