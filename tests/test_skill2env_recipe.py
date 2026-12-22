@@ -251,3 +251,86 @@ def test_full_control_evidence_required(draft, tmp_path):
     ref.write_text(json.dumps(failing))
     with pytest.raises(ValueError, match="oracle"):
         author.validate_controls(nop, oracle)
+
+
+def test_cli_retries_invalid_controls_and_resumes_once(skill, draft, tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    import yaml
+
+    from repo2rlenv.campaigns.budget import BudgetLedger
+    from repo2rlenv.cli import main
+    from repo2rlenv.execution.harbor import TrialEvidence
+    from repo2rlenv.pipelines.recipes.terminal import runner
+
+    monkeypatch.setenv("REPO2RLENV_USAGE", "0")
+    example = Path(__file__).parents[1] / "examples" / "owned-skill2env.yaml"
+    config = yaml.safe_load(example.read_text())
+    config["source"]["path"] = str(skill)
+    config["output"]["destination"] = str(tmp_path / "exports")
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    ledger = BudgetLedger(campaign / "budget.sqlite3", limit_usd="10")
+    receipt = campaign / "worker.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "state": "running",
+                "ledger": str(ledger.path),
+                "worker_id": "unit",
+                "spec": {"provider": "daytona", "timeout_sec": 3600},
+                "started_at": datetime.now(UTC).isoformat(),
+            }
+        )
+    )
+    config["execution"].update(campaign_dir=str(campaign), worker_receipt=str(receipt))
+    config_file = tmp_path / "example.yaml"
+    config_file.write_text(yaml.safe_dump(config))
+    for name in (
+        "check_runtime_wheel",
+        "prepare_docker",
+        "runtime_python",
+        "install_runtime",
+        "connect_worker",
+    ):
+        monkeypatch.setattr(runner, name, lambda *args: "unit")
+
+    def design(seed, **kwargs):
+        return recipe.Design(
+            workflow=None, preferences={"archetype": "data_query"}, documents=seed["documents"]
+        )
+
+    requests = []
+
+    def author(model, **kwargs):
+        assert "rubric" in kwargs["response_schema"]["required"]
+        requests.append(json.loads(kwargs["user"]))
+        return SimpleNamespace(content=json.dumps(draft))
+
+    def trial(worker, task, output, *, agent, **kwargs):
+        (output / "verifier").mkdir(parents=True)
+        passed = agent == "oracle"
+        statuses = {w["name"]: "passed" for w in draft["weights"]}
+        if not passed:
+            statuses["test_check_0"] = "failed"
+        report = {"passed": passed, "returncode": 0 if passed else 1, "statuses": statuses}
+        if not passed and len(requests) == 1:
+            report = {"passed": False, "reason": "timeout"}
+        (output / "verifier/result.json").write_text(json.dumps(report))
+        return TrialEvidence(float(passed), None, output / "result.json", None)
+
+    monkeypatch.setattr(recipe, "design", design)
+    monkeypatch.setattr(runner, "metered_complete", author)
+    monkeypatch.setattr(runner, "run_trial", trial)
+    args = ["generate", "--config", str(config_file), "--json"]
+    assert main(args) == 0
+    assert "invalid_controls" in requests[1]["feedback"][0]
+    (task,) = (tmp_path / "exports").glob("*/task.toml")
+    assert (
+        tomllib.loads(task.read_text())["metadata"]["repo2env"]["requested_axes"]["archetype"]
+        == "data_query"
+    )
+    receipt.unlink()
+    assert main([*args, "--resume"]) == 0
+    assert len(requests) == 2

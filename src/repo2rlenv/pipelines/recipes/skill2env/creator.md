@@ -55,6 +55,11 @@ Tests should accept alternative correct implementations. Parse formats and
 evaluate behavior instead of matching particular spellings or source fragments.
 Give each requested output one precise machine-readable format, and describe
 enough of its schema and semantics to make hidden tests fair.
+If a field has a closed set of labels, list the options in the request or a
+provided schema. Keep prose quality in the rubric. Do not silently grade minimum
+character counts or an exact phrase for free text. When existing tests must
+survive an edit, check the required tests and behavior. A new import, comment
+or different formatting should not fail a whole-file prefix comparison.
 
 When tests check input preservation, read /tests/fixture_sha256.json. The host
 provides a private JSON object mapping each fixture's relative path (for example
