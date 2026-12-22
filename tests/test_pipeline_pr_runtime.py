@@ -470,6 +470,74 @@ def test_reflow_drops_tests_added_section():
     assert "test_fish_format_completion_escapes_help" not in out
 
 
+# An issue template (here urfave/cli's bug report) puts its checklist before the
+# report itself.
+_ISSUE_TEMPLATE_BODY = (
+    "## My urfave/cli version is\n\n"
+    "v3 (latest)\n\n"
+    "## Checklist\n\n"
+    "- [x] Are you running the latest v3 release?\n"
+    "- [x] Did you perform a search about this problem?\n\n"
+    "## Describe the bug\n\n"
+    "The bash completion script starts with a shebang, but completion files are sourced.\n\n"
+    "## Expected behavior\n\n"
+    "The file starts with a comment or completion code directly.\n"
+)
+
+
+def test_reflow_keeps_issue_template_sections_after_checklist():
+    out = _reflow_pr_body(_ISSUE_TEMPLATE_BODY)
+    assert "v3 (latest)" in out
+    assert "starts with a shebang" in out
+    assert "starts with a comment or completion code" in out
+    assert "Checklist" not in out
+    assert "Are you running the latest" not in out
+
+
+def test_reflow_still_cuts_test_section_after_checklist():
+    """Skipping a checklist must not let a later test section through."""
+    body = (
+        "The parser crashes on empty input.\n\n"
+        "## Checklist\n"
+        "- [x] tests added\n\n"
+        "## Tests added\n"
+        "- test_parser_empty_input\n\n"
+        "## Notes\n"
+        "Reviewed with the maintainers.\n"
+    )
+    out = _reflow_pr_body(body)
+    assert "parser crashes on empty input" in out
+    assert "test_parser_empty_input" not in out
+    assert "Reviewed with the maintainers" not in out
+
+
+def test_build_instruction_keeps_issue_template_report():
+    from types import SimpleNamespace
+
+    def fetch_issue(owner, name, number, *, token=None):
+        assert (owner, name, number) == ("urfave", "cli", 2259)
+        return "completion should not have shebang", _ISSUE_TEMPLATE_BODY
+
+    pr = PullRequestSummary(
+        number=2317,
+        title="fix: drop shebang from bash completion template",
+        body="Fixes #2259",
+        state="closed",
+        merged_at="2026-01-01T00:00:00Z",
+        base_ref="main",
+        base_sha="0" * 40,
+        head_sha="1" * 40,
+        is_draft=False,
+        url="https://github.com/urfave/cli/pull/2317",
+        changed_files=["autocomplete/bash_autocomplete"],
+    )
+    instr = _build_instruction(
+        pr, "urfave", "cli", provider=SimpleNamespace(fetch_issue=fetch_issue)
+    )
+    assert "**Title:** completion should not have shebang" in instr
+    assert "starts with a shebang" in instr
+
+
 def test_linked_issue_number():
     assert _linked_issue_number("blah\nFixes #3458 thanks") == 3458
     assert _linked_issue_number("Closes #12, #13") == 12
