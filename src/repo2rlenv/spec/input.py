@@ -277,10 +277,14 @@ class BootstrapSpec(BaseModel):
     and tests can run, then caches it by content hash so subsequent
     generation runs reuse the same image.
 
-    See docs/BOOTSTRAP.md for the design.
+    See docs/reference/BOOTSTRAP.md for the design.
     """
 
     enabled: bool = True
+    provider: Literal["docker", "hf-jobs"] = "docker"
+    hf_namespace: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    hf_flavor: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    smoke_command: str | None = Field(default=None, min_length=1)
     max_iterations: int = 20
     max_seconds: int = 1800  # 30-minute timeout per bootstrap
     # `docker commit` of the finished container; a multi-GB final layer (a
@@ -291,10 +295,29 @@ class BootstrapSpec(BaseModel):
     cache_dir: Path = Field(
         default_factory=lambda: Path(os.environ.get("R2E_CACHE_DIR", "./workspace/bootstrap"))
     )
-    image_registry: str | None = None  # e.g. "ghcr.io/myorg"; None ⇒ keep local
+    image_registry: str | None = None  # Docker defaults to local, HF Jobs to a private repo
     max_llm_spend_usd: float | None = 5.0
     platform: Literal["linux/amd64", "linux/arm64"] = "linux/amd64"
     languages_hint: list[str] | None = None  # override auto-detection
+
+    @model_validator(mode="after")
+    def validate_build_provider(self):
+        if self.provider == "hf-jobs":
+            if self.user_dockerfile is None:
+                raise ValueError(
+                    "HF Jobs requires a trusted Dockerfile (--dockerfile or user_dockerfile)"
+                )
+            if self.platform != "linux/amd64" or self.base_image:
+                raise ValueError("HF Jobs builds linux/amd64 with the base image specified in FROM")
+            if self.max_seconds <= 0:
+                raise ValueError("HF Jobs requires a positive max_seconds")
+            if self.image_registry and not self.image_registry.startswith("cr.hf.co/"):
+                raise ValueError("HF Jobs requires a cr.hf.co/owner/name destination")
+            if self.smoke_command is not None and not self.smoke_command.strip():
+                raise ValueError("smoke_command cannot be blank")
+        elif self.hf_namespace or self.hf_flavor or self.smoke_command:
+            raise ValueError("hf_namespace, hf_flavor and smoke_command require provider=hf-jobs")
+        return self
 
 
 class PipelineSpec(BaseModel):

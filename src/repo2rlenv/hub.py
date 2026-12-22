@@ -432,23 +432,34 @@ def push_to_hub(
     need to — this keeps the dataset card accurate regardless of how
     `push_to_hub` is invoked.
 
-    Image distribution (v0.8.2.post3): for _runtime datasets that ship an
-    `environment/Dockerfile`, we discover a logged-in OCI registry, verify
-    via probe (§5.3 of the plan), push the bootstrap image, and rewrite the
-    task Dockerfile + task.toml to point at the registry digest. If no
-    verified registry is available we fall back to inline-Dockerfile mode
-    with a warning (unless `require_registry=True`).
+    Local bootstrap images go to the dataset's matching HF Container Repo.
+    Pass an explicit OCI target, or inline_dockerfile=True for a recipe.
     """
     from huggingface_hub import HfApi
 
-    from repo2rlenv.registry.integration import _list_task_dirs, prepare_dataset_for_push
+    from repo2rlenv.registry.huggingface import container_id
+    from repo2rlenv.registry.integration import (
+        _list_task_dirs,
+        hub_image_target,
+        prepare_dataset_for_push,
+    )
 
     token = resolve_hf_token(auth)
     if not token:
         raise RuntimeError("no HF token resolved. Run `huggingface-cli login` or set HF_TOKEN.")
 
     api = HfApi(token=token)
-    api.create_repo(repo_id, repo_type="dataset", private=private, exist_ok=True)
+    created = api.create_repo(repo_id, repo_type="dataset", private=private, exist_ok=True)
+    use_default = not image_registry
+    if not inline_dockerfile:
+        dataset = repo_id if "/" in repo_id else created.repo_id
+        image_registry = hub_image_target(local_dataset_dir, dataset, image_registry)
+    if not inline_dockerfile and container_id(image_registry):
+        # exist_ok does not change an existing dataset's visibility.
+        actual = api.dataset_info(dataset).private
+        if not isinstance(actual, bool) or (private and not actual):
+            raise RuntimeError("Cannot confirm the requested HF dataset visibility")
+        private = actual
 
     # Image distribution: prepare the local dataset (in-place rewrite) BEFORE
     # we stage + upload. After this call, environment/Dockerfile + task.toml
@@ -457,6 +468,8 @@ def push_to_hub(
     prepare = prepare_dataset_for_push(
         local_dataset_dir,
         hf_owner=hf_owner,
+        hf_token=token,
+        create_container=use_default,
         image_registry=image_registry,
         inline_dockerfile=inline_dockerfile,
         require_registry=require_registry,

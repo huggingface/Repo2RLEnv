@@ -61,15 +61,26 @@ The native repository runtime pipelines bootstrap a Docker image and cache it. T
 
 ### `Docker daemon is not running`
 
-**Cause.** Bootstrap builds images locally, and Docker isn't reachable.
+**Cause.** The Docker build backend and native candidate validation need a reachable Docker daemon.
 
 **Fix.** Start Docker Desktop or `dockerd` and retry. `pr_diff` generation needs no Docker.
 
-### `pipeline '…' requires --llm (bootstrap needs an LLM to build the sandbox image)`
+### HF Jobs bootstrap stopped before returning an image
+
+Check the Job URL or local `hf-*.json` receipt. If a Job may still be running,
+check its status and cancel it if needed before using `--force`. A retry can
+incur another charge. If the receipt says `cleanup_pending`, check the
+temporary bucket and delete it after the build stops.
+
+For access errors, verify the billing namespace, private bucket permissions and
+container visibility. A private image also needs pull credentials on the Docker
+host used for validation. See the [HF Jobs guide](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs).
+
+### `pipeline '…' requires --llm`
 
 **Cause.** This repository pipeline needs a bootstrap model and no reusable build was supplied.
 
-**Fix.** Add `--llm provider/model`, such as `--llm anthropic/claude-sonnet-4-6`, and set that provider's key.
+**Fix.** Add `--llm provider/model`, such as `--llm anthropic/claude-sonnet-4-6`, and set that provider's key. A trusted `--bootstrap-opt user_dockerfile=./Dockerfile` skips the bootstrap model. Pipelines that author tasks with a model still require `--llm`.
 
 ### Bootstrap fails, or stops with `cost budget exceeded`
 
@@ -132,11 +143,9 @@ Self-hosted models aren't in LiteLLM's price table, so their calls count as $0 a
 
 ### `push` can't reach a container registry
 
-You see `WARN no verified registry; falling back to inline-Dockerfile mode (…)`, or, with `--require-registry`, `--require-registry: no verified registry available (…)`.
+For `cr.hf.co`, enable Container Repos for the owner, confirm the token can write to both repositories and check the container visibility. Run `repo2rlenv push --check-auth . my-org/my-dataset` for an existing container. The default push can create a missing container. An explicit HF override requires one to exist.
 
-**Cause.** No registry you're logged in to passed the write probe, so `push` can't upload bootstrap images. Without `--require-registry`, it publishes the tasks in `inline_dockerfile` mode instead.
-
-**Fix.** Run `repo2rlenv push --check-auth`. It probes each registry in `~/.docker/config.json` for reachability, authentication, read and write access, and prints a suggested fix where it has one. For GHCR, the usual fix is `gh auth refresh -h github.com -s write:packages` followed by `docker login ghcr.io`. If recipe-level reproducibility is enough, pass `--inline-dockerfile` to skip images. [Registry authentication](../reference/REGISTRY_AUTH.md) covers each registry.
+For other registries, use `repo2rlenv push --check-auth` to inspect Docker credentials. Choose `--inline-dockerfile` to publish a rebuild recipe. See [registry authentication](../reference/REGISTRY_AUTH.md).
 
 ### `pull failed: … doesn't look like a Repo2RLEnv dataset`
 
@@ -200,7 +209,7 @@ These apply to research recipes, Tasksmith and the quality loop. [Remote executi
 
 **Cause.** `quality run` needs a remote worker to execute trials for CPU tasks, and the worker runs the runtime wheel.
 
-**Fix.** Build it with `uv build --wheel` and pass `--runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl`.
+**Fix.** Build it with `uv build --wheel` and pass `--runtime-wheel dist/repo2rlenv-0.10.0-py3-none-any.whl`.
 
 ## Environment and platform
 

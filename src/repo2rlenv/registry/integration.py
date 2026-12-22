@@ -1,15 +1,7 @@
-"""Orchestration: discover → verify → select → push → rewrite tasks.
+"""Publish bootstrap images and rewrite native tasks before the dataset upload.
 
-This module is the integration glue between the pure `registry/` primitives
-and the HF-Hub-facing `hub.push_to_hub`. It owns the policy:
-
-    if a registry is logged in AND verified to actually work → registry mode
-    otherwise → inline-Dockerfile mode (with a prominent warning)
-    OR fail hard if `require_registry=True`
-
-It does NOT touch HF Hub — `hub.push_to_hub` does. This module just
-prepares the local dataset directory (rewriting environment/Dockerfile +
-task.toml in-place) so it's ready to upload, and reports what happened.
+Hub pushes default to a matching HF container repository. Explicit third-party
+targets use the generic OCI probe and can fall back to inline recipes.
 """
 
 from __future__ import annotations
@@ -34,11 +26,13 @@ from repo2rlenv.bootstrap.python_pins import (
 )
 from repo2rlenv.registry import probe as probe_mod
 from repo2rlenv.registry.auth import (
+    HF_REGISTRY,
     RegistryAuth,
     RegistryKind,
     discover_logged_in_registries,
     filter_known_registries,
 )
+from repo2rlenv.registry.huggingface import ContainerRepo, container_id, image_tag
 from repo2rlenv.registry.probe import ProbeResult, select_best
 from repo2rlenv.registry.push import ImagePushResult, PushError, push_image
 from repo2rlenv.registry.visibility import ensure_ghcr_visibility
@@ -251,8 +245,10 @@ def _select_verified_registry(
 
     # Auto-discover
     candidates = filter_known_registries(discover_logged_in_registries())
-    # Drop Docker Hub from auto-default unless explicit (rate-limit hazard)
-    candidates = [c for c in candidates if c.kind is not RegistryKind.DOCKER_HUB]
+    # Docker Hub has pull limits. HF needs an explicit, pre-existing container repo.
+    candidates = [
+        c for c in candidates if c.kind not in (RegistryKind.DOCKER_HUB, RegistryKind.HUGGING_FACE)
+    ]
 
     for auth in candidates:
         ns = _build_namespace_for(auth, hf_owner)
@@ -341,6 +337,18 @@ def _update_task_toml_reproducibility(
     meta = data.setdefault("metadata", {})
     r2e = meta.setdefault("repo2env", {})
     r2e["spec_version"] = "0.2.0"
+    previous = r2e.get("reproducibility")
+    if (
+        mode == "registry"
+        and image_ref == image_tag
+        and image_ref
+        and "@sha256:" in image_ref
+        and isinstance(previous, dict)
+        and previous.get("image_ref") == image_ref
+        and isinstance(previous.get("image_tag"), str)
+        and previous["image_tag"].startswith(image_ref.partition("@")[0] + ":")
+    ):
+        image_tag = previous["image_tag"]
     repro: dict[str, object] = {
         "mode": mode,
         "image_ref": image_ref,
@@ -414,10 +422,28 @@ def _finalize_self_contained_tasks(
 # --------------------------------------------------------------------------
 
 
+def hub_image_target(local_dir: Path, dataset: str, override: str | None) -> str | None:
+    """Choose the dataset's sibling container repo only for local bootstrap images."""
+    if override:
+        return override
+    refs = [
+        (ref, path)
+        for ref, path in _bootstrap_image_refs(_list_task_dirs(local_dir))
+        if not _is_public_base_image(ref)
+    ]
+    if _distinct_local_images(refs):
+        return f"{HF_REGISTRY}/{dataset.lower()}"
+    if refs and all(ref.startswith(f"{HF_REGISTRY}/") for ref, _ in refs):
+        return refs[0][0].partition("@")[0].partition(":")[0]
+    return None
+
+
 def prepare_dataset_for_push(
     local_dir: Path,
     *,
     hf_owner: str,
+    hf_token: str | None = None,
+    create_container: bool = False,
     image_registry: str | None = None,
     inline_dockerfile: bool = False,
     require_registry: bool = False,
@@ -462,6 +488,20 @@ def prepare_dataset_for_push(
     distinct = {ref for ref, _ in refs}
     local_ref = sorted(distinct)[0]
     looks_local = local_ref.startswith(("local/", "local-")) or local_ref.startswith("localhost")
+    target = container_id(image_registry)
+    if target and not inline_dockerfile and not all(_is_public_base_image(ref) for ref in distinct):
+        expected = image_visibility
+        if expected == "inherit":
+            expected = "private" if dataset_is_private else "public"
+        return _publish_hf_images(
+            ContainerRepo(target, hf_token),
+            refs,
+            expected=expected,
+            create=create_container,
+            skip=skip_image_push,
+            pushed_by=pushed_by,
+            on_message=_emit,
+        )
 
     # Fast path for self-contained Dockerfiles: if the FROM ref is a
     # known-public base (e.g. ``python:3.12-slim``) the rest of the
@@ -814,6 +854,55 @@ def _load_bootstrap_recipe(
     return None, None
 
 
+def _publish_hf_images(
+    repo: ContainerRepo,
+    refs: list[tuple[str, Path]],
+    *,
+    expected: Literal["private", "public"],
+    create: bool,
+    skip: bool,
+    pushed_by: str | None,
+    on_message,
+) -> PrepareResult:
+    bases = [(ref, path) for ref, path in refs if _is_public_base_image(ref)]
+    refs = [(ref, path) for ref, path in refs if not _is_public_base_image(ref)]
+    local = _distinct_local_images(refs)
+    actual = repo.visibility(
+        create_private=(expected == "private") if create and local and not skip else None
+    )
+    if actual != expected:
+        raise PushError(
+            f"HF container {repo.repo_id} is {actual}, expected {expected}. "
+            "Select a repository with matching visibility."
+        )
+    # Check existing references before uploading anything. Never retag a remote
+    # base from a different repo or downgrade a digest to a mutable tag.
+    resolved = {}
+    for ref in sorted({ref for ref, _ in refs} - local):
+        resolved[ref] = (ref, repo.resolve(ref))
+    for ref in sorted(local):
+        remote = image_tag(repo.repo_id, ref)
+        digest = repo.resolve(remote) if skip else repo.publish(ref, remote)
+        resolved[ref] = (remote, digest)
+    rewritten = _rewrite_registry_refs(refs, resolved, expected, pushed_by)
+    for base, path in bases:
+        rewritten += _finalize_self_contained_tasks(
+            [path.parent.parent], image_ref=base, pushed_by=pushed_by
+        )
+    on_message(f"Pinned {len(resolved)} image(s) from {HF_REGISTRY}/{repo.repo_id}")
+    primary, digest = resolved[refs[0][0]]
+    return PrepareResult(
+        mode="registry",
+        tasks_rewritten=rewritten,
+        selected_host=HF_REGISTRY,
+        selected_namespace=repo.repo_id,
+        image_remote_ref=primary,
+        image_digest=digest,
+        image_visibility=expected,
+        image_pushed=bool(local) and not skip,
+    )
+
+
 def _go_registry(
     local_dir: Path,
     task_dirs: list[Path],
@@ -898,23 +987,7 @@ def _go_registry(
                 on_message(f"WARN {warnings[-1]}")
         pushed[ref] = (remote_ref, digest)
 
-    # Rewrite each task to its OWN image's digest.
-    tasks_rewritten = 0
-    for ref, df_path in refs:
-        remote_ref, digest = pushed[ref]
-        if _rewrite_dockerfile_from(df_path, digest):
-            tasks_rewritten += 1
-        toml_path = df_path.parent.parent / "task.toml"
-        if toml_path.is_file():
-            _update_task_toml_reproducibility(
-                toml_path,
-                mode="registry",
-                image_ref=digest,
-                image_tag=remote_ref,
-                image_visibility=effective_visibility,
-                pushed_by=pushed_by,
-            )
-
+    tasks_rewritten = _rewrite_registry_refs(refs, pushed, effective_visibility, pushed_by)
     primary = pushed.get(local_ref) or next(iter(pushed.values()))
     on_message(
         f"registry mode: pushed {len(pushed)} image(s), rewrote {tasks_rewritten} task Dockerfiles"
@@ -931,6 +1004,31 @@ def _go_registry(
         probe_results=probes,
         warnings=warnings,
     )
+
+
+def _rewrite_registry_refs(
+    refs: list[tuple[str, Path]],
+    pushed: dict[str, tuple[str, str]],
+    effective_visibility: str,
+    pushed_by: str | None,
+) -> int:
+    # Rewrite each task to its OWN image's digest.
+    tasks_rewritten = 0
+    for ref, df_path in refs:
+        remote_ref, digest = pushed[ref]
+        if _rewrite_dockerfile_from(df_path, digest):
+            tasks_rewritten += 1
+        toml_path = df_path.parent.parent / "task.toml"
+        if toml_path.is_file():
+            _update_task_toml_reproducibility(
+                toml_path,
+                mode="registry",
+                image_ref=digest,
+                image_tag=remote_ref,
+                image_visibility=effective_visibility,
+                pushed_by=pushed_by,
+            )
+    return tasks_rewritten
 
 
 def _registry_prefix_for_kind(kind: RegistryKind, host: str, namespace: str) -> str:

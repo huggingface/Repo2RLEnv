@@ -1,9 +1,10 @@
 """Image registry support for `repo2rlenv push`.
 
-Unifies push to GHCR / ECR (private + public) / ACR / GCP AR / Docker Hub via
+Unifies push to HF Container Repos / GHCR / ECR / ACR / GCP AR / Docker Hub via
 the OCI Distribution Spec. The module is split into:
 
 - `auth`   — read ~/.docker/config.json (incl. credHelpers, credsStore)
+- `huggingface` — provision a matching container repo and pin OCI manifests
 - `probe`  — L1-L4 verification protocol against any OCI registry
 - `push`   — `docker push` subprocess wrapper + digest extraction
 - `visibility` — GHCR-specific package visibility flips

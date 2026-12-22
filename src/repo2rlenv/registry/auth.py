@@ -21,8 +21,11 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+HF_REGISTRY = "cr.hf.co"
+
 
 class RegistryKind(StrEnum):
+    HUGGING_FACE = "huggingface"
     GHCR = "ghcr"
     ECR_PRIVATE = "ecr_private"
     ECR_PUBLIC = "ecr_public"
@@ -46,6 +49,7 @@ class CredentialSource(StrEnum):
     CREDSTORE = "credstore"
     CREDHELPER = "credhelper"
     EMPTY = "auths_empty"
+    HF_TOKEN = "hf_token"
 
 
 @dataclass(slots=True)
@@ -85,6 +89,8 @@ def classify_host(host: str) -> RegistryKind:
         return RegistryKind.DOCKER_HUB
     if normalized == "ghcr.io":
         return RegistryKind.GHCR
+    if normalized == HF_REGISTRY:
+        return RegistryKind.HUGGING_FACE
     if normalized == "public.ecr.aws":
         return RegistryKind.ECR_PUBLIC
     if _ECR_PRIVATE_RE.match(normalized):

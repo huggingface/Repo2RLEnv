@@ -1,11 +1,21 @@
 ---
 title: "Remote execution"
-description: "Set up Modal or Daytona credentials, a campaign budget, a runtime wheel and a worker, so research recipes, Tasksmith and the quality loop can run target code remotely."
+description: "Choose HF Jobs for remote Dockerfile builds or set up Modal and Daytona workers for research recipes, Tasksmith and the quality loop."
 ---
 
 [Research recipes](../concepts/glossary.mdx#research-recipe), [Tasksmith](../concepts/glossary.mdx#tasksmith) and the quality loop never run target code on your machine. Your machine is the controller: it calls models, keeps the accounts and assembles task files, while every build, test and model-written program runs on a remote Modal or Daytona worker. This guide sets up what those three share: provider credentials, a [campaign](../concepts/glossary.mdx#campaign) budget, a runtime wheel and a worker.
 
-Native pipelines don't need any of this: they run on your machine with local Docker.
+### Choose where to run
+
+| Goal | Backend | What you need |
+|---|---|---|
+| Build a trusted Dockerfile and optionally test the published image | [HF Jobs](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs) | A Hub account with Jobs billing, private buckets and Container Repos |
+| Let an agent figure out a build, or validate native pipeline candidates | Docker | A Docker daemon on the machine running the command |
+| Run research recipes, Tasksmith or quality reviews | Modal or Daytona | Follow the worker setup below |
+
+`repo2rlenv bootstrap --provider hf-jobs` submits a build directly to the Hub. It skips the worker setup below. A smoke command starts a second paid Job. Neither Job runs Harbor trials.
+
+### How remote workers run
 
 ```mermaid
 flowchart LR
@@ -112,7 +122,7 @@ The worker runs the same Repo2RLEnv code as your controller, installed from a wh
 uv build --wheel
 ```
 
-For the current package version this writes `dist/repo2rlenv-0.9.9-py3-none-any.whl`; use the actual filename printed by the build in every example below. Before uploading it, the controller compares every file of the installed `repo2rlenv` package with the wheel. If you changed code or pulled a new commit since the last build, the run stops with `Worker wheel is stale at repo2rlenv/…; run uv build` (or `Worker wheel is missing …`). Rebuild and try again.
+For the current package version this writes `dist/repo2rlenv-0.10.0-py3-none-any.whl`; use the actual filename printed by the build in every example below. Before uploading it, the controller compares every file of the installed `repo2rlenv` package with the wheel. If you changed code or pulled a new commit since the last build, the run stops with `Worker wheel is stale at repo2rlenv/…; run uv build` (or `Worker wheel is missing …`). Rebuild and try again.
 
 The wheel's SHA-256 becomes part of the run's identity. A changed wheel therefore needs a new run id; `--resume` won't continue an old run with new code.
 
@@ -170,7 +180,7 @@ execution:
   campaign_dir: workspace/my-campaign
   run_id: smith-first
   worker_receipt: workspace/my-campaign/workers/my-worker.json
-  runtime_wheel: dist/repo2rlenv-0.9.9-py3-none-any.whl
+  runtime_wheel: dist/repo2rlenv-0.10.0-py3-none-any.whl
   timeout_sec: 1800
 output:
   destination: workspace/my-campaign/tasks
@@ -207,13 +217,13 @@ uv run repo2rlenv tasksmith run examples/tasksmith-pr.json \
   --options examples/tasksmith-options.json \
   --campaign workspace/my-campaign \
   --output workspace/my-campaign/tasksmith-run \
-  --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl
+  --runtime-wheel dist/repo2rlenv-0.10.0-py3-none-any.whl
 
 uv run repo2rlenv quality run ./tasks/example \
   --campaign workspace/my-campaign \
   --out workspace/my-campaign/reviews/example \
   --run-rollout --provider modal \
-  --runtime-wheel dist/repo2rlenv-0.9.9-py3-none-any.whl
+  --runtime-wheel dist/repo2rlenv-0.10.0-py3-none-any.whl
 ```
 
 Tasksmith creates its own builder workers on the provider named in its options. The quality loop creates a worker and terminates it at the end, or reuses one you pass with `--worker-receipt`, in which case stopping it stays your job. Details: [Tasksmith](../pipelines/tasksmith.md), [Run Tasksmith on many PRs](../pipelines/tasksmith_parallel_campaigns.md) and [Review and repair](../pipelines/quality_loop.md).

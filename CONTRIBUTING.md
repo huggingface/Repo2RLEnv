@@ -217,13 +217,17 @@ Releases are tag-driven and handled by `.github/workflows/release.yml`.
 Check the package release against the usage schema before tagging. Unknown versions
 are grouped under `other`. Verify the opt-out from the installed wheel.
 
-1. Bump `version` in `pyproject.toml` (default: a patch increment, e.g. `0.9.2` → `0.9.3`; use a minor or major bump only when explicitly requested), run `uv lock` to update the lock's project version, and update the release notes. The `__version__` and `repo2rlenv --version` output read from package metadata, so no separate version constant needs editing.
-2. Commit + push to `main`. CI confirms tests still pass.
-3. Tag: `git tag v0.9.3 && git push origin v0.9.3`.
-4. Create a GitHub Release pointing at the tag: `gh release create v0.9.3 --generate-notes` (or use the web UI).
-5. The `Release` workflow auto-fires on publication, runs the test matrix one more time against the tag, builds sdist + wheel, publishes to PyPI via `PYPI_API_TOKEN`, and attaches the dist files to the GitHub Release.
+Use a **minor** increment by default while Repo2RLEnv is pre-1.0.
+For example, `0.9.9` advances to `0.10.0`, then `0.11.0`. Stay on `0.x`
+until the project maintainer explicitly approves the move to `1.0.0`.
 
-If the publish step fails (auth, network, etc.), you can re-trigger it manually via `gh workflow run Release --ref v0.9.3 -f tag=v0.9.3` without needing to retag. PyPI's `skip-existing: true` flag means a partial-success rerun won't double-publish.
+1. Update `version` in `pyproject.toml`, run `uv lock` and refresh the release notes and wheel examples. The CLI reads the installed package metadata.
+2. Merge through a reviewed PR and verify CI on `main`.
+3. Tag the tested commit, for example with `git tag v0.10.0 && git push origin v0.10.0`.
+4. Publish the GitHub release with contributor credits and links to the merged PRs.
+5. Check the Release workflow. It tests the tag, builds both distributions, publishes them to PyPI and attaches them to the release.
+
+To retry a partial publication, run `gh workflow run Release --ref v0.10.0 -f tag=v0.10.0` using the existing tag. The workflow skips files already on PyPI.
 
 ## Acknowledging external work
 

@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from repo2rlenv.auth import auth_clone_url, resolve_repo_token
+from repo2rlenv.auth import auth_clone_url, resolve_hf_token, resolve_repo_token
 from repo2rlenv.bootstrap import cache as cache_mod
 from repo2rlenv.bootstrap.agent import run_agent_loop
 from repo2rlenv.bootstrap.docker import (
@@ -32,6 +32,9 @@ from repo2rlenv.bootstrap.python_pins import (
     uses_python_environment,
 )
 from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
+from repo2rlenv.registry.huggingface import ContainerRepo, container_id, image_tag
+from repo2rlenv.registry.probe import ProbeError
+from repo2rlenv.registry.push import PushError
 from repo2rlenv.spec.input import AuthSpec, BootstrapSpec, LLMSpec, RepoSpec
 
 logger = logging.getLogger(__name__)
@@ -360,13 +363,32 @@ def _resolve_repo_digest(tag: str) -> str | None:
     return None
 
 
+def _bootstrap_tag(
+    repo: RepoSpec, spec: BootstrapSpec, sha: str, container: ContainerRepo | None
+) -> str:
+    owner, name = repo.owner_name
+    slug = f"{owner}__{name}".replace("/", "__").lower()
+    if container:
+        options = cache_mod._options_hash(_cache_options(spec))
+        return image_tag(container.repo_id, f"{slug}:{sha[:12]}__{options}")
+    base = spec.image_registry or "local/r2e-bootstrap"
+    return f"{base}/{slug}:{sha[:12]}".lstrip("/")
+
+
+def _publish_container(container: ContainerRepo, tag: str) -> str:
+    try:
+        return container.publish(tag, tag)
+    except (PushError, ProbeError) as exc:
+        raise BootstrapError(str(exc)) from exc
+
+
 def _bootstrap_from_user_dockerfile(
     repo: RepoSpec,
     spec: BootstrapSpec,
-    llm: LLMSpec,
     token: str | None,
     *,
     force: bool,
+    container: ContainerRepo | None = None,
 ) -> BootstrapResult:
     """Bypass the agent loop: build the user-supplied Dockerfile directly.
 
@@ -398,10 +420,7 @@ def _bootstrap_from_user_dockerfile(
 
         # Copy the Dockerfile into the build context so its `COPY .` (etc.) just works
         shutil.copy(dockerfile, clone_dir / "Dockerfile")
-        owner, name = repo.owner_name
-        slug = f"{owner}__{name}".replace("/", "__").lower()
-        tag_base = spec.image_registry or "local/r2e-bootstrap"
-        tag = f"{tag_base}/{slug}:{ref_sha[:12]}".lstrip("/")
+        tag = _bootstrap_tag(repo, spec, ref_sha, container)
 
         start = time.monotonic()
         r = _run(
@@ -430,7 +449,10 @@ def _bootstrap_from_user_dockerfile(
         )
         image_digest = local_digest_inspect.stdout.strip() if local_digest_inspect.ok else tag
         pushed = False
-        if spec.image_registry and "/" in spec.image_registry:
+        if container:
+            image_digest = _publish_container(container, tag)
+            pushed = True
+        elif spec.image_registry and "/" in spec.image_registry:
             push = _run(["docker", "push", tag], timeout=900)
             pushed = push.ok
             if pushed:
@@ -449,7 +471,7 @@ def _bootstrap_from_user_dockerfile(
             smoke_passed=True,  # no agent ran a smoke; trust the user
             iterations=0,
             build_time_sec=round(time.monotonic() - start, 2),
-            llm_provider=llm.qualified_name,
+            llm_provider="none",
             llm_cost_estimate_usd=0.0,
             dockerfile_reconstruction=dockerfile.read_text(encoding="utf-8"),
             pushed_to_registry=pushed,
@@ -492,7 +514,7 @@ def _reconstruct_dockerfile(base_image: str, turns: list) -> str:
 def ensure_bootstrap(
     repo: RepoSpec,
     spec: BootstrapSpec,
-    llm: LLMSpec,
+    llm: LLMSpec | None = None,
     auth: AuthSpec | None = None,
     *,
     force: bool = False,
@@ -504,7 +526,7 @@ def ensure_bootstrap(
     """Return a working bootstrap image for (repo, ref). Cached after first call.
 
     Resolution order:
-      1. If `spec.user_dockerfile` is set → build it directly, no agent loop
+      1. Build a supplied Dockerfile on the selected provider, reusing its cache
       2. If cache hit at (repo, ref) → return cached result
       3. Else → run the agent loop in a fresh Docker sandbox
 
@@ -512,18 +534,37 @@ def ensure_bootstrap(
     """
     if not spec.enabled:
         raise BootstrapError("bootstrap is disabled (spec.enabled=False)")
+    auth = auth or AuthSpec()
+    if spec.provider == "hf-jobs":
+        from repo2rlenv.bootstrap.hf_jobs import build_on_hf
+
+        return build_on_hf(repo, spec, auth, force=force, on_phase=on_phase)
+    if llm is None and spec.user_dockerfile is None:
+        raise BootstrapError("Agent bootstrap requires an LLM or a supplied Dockerfile")
     if not is_docker_available():
         raise BootstrapError(
             "Docker daemon is not running. Start Docker Desktop / dockerd, "
             "or run bootstrap inside a sandbox that has Docker available."
         )
 
-    auth = auth or AuthSpec()
     token = resolve_repo_token(repo, auth)
     if repo.access == "private" and not token:
         raise BootstrapError(
             "private repo requires a GitHub token. Run `gh auth login` or set GITHUB_TOKEN."
         )
+
+    container = None
+    try:
+        if target := container_id(spec.image_registry):
+            container = ContainerRepo(target, resolve_hf_token(auth))
+            if not container.token:
+                raise BootstrapError(
+                    "Set HF_TOKEN or run hf auth login before publishing a bootstrap image"
+                )
+            if container.visibility() == "public" and repo.access == "private":
+                raise BootstrapError("A private source requires a private HF container repository")
+    except (PushError, ProbeError) as exc:
+        raise BootstrapError(str(exc)) from exc
 
     # Surface the budget envelope at startup so users see what's bounding the run.
     logger.info(
@@ -535,7 +576,7 @@ def ensure_bootstrap(
 
     # Honor user_dockerfile override — skip agent loop entirely
     if spec.user_dockerfile is not None:
-        return _bootstrap_from_user_dockerfile(repo, spec, llm, token, force=force)
+        return _bootstrap_from_user_dockerfile(repo, spec, token, force=force, container=container)
 
     def _emit(phase: str, details: dict | None = None) -> None:
         if on_phase is not None:
@@ -709,10 +750,7 @@ def ensure_bootstrap(
                     )
 
             # Commit the container regardless — caller decides whether to push
-            tag_base = spec.image_registry or "local/r2e-bootstrap"
-            owner, name = repo.owner_name
-            slug = f"{owner}__{name}".replace("/", "__").lower()
-            tag = f"{tag_base}/{slug}:{ref_sha[:12]}".lstrip("/")
+            tag = _bootstrap_tag(repo, spec, ref_sha, container)
             _emit("commit_start", {"detail": tag})
             image_digest = sandbox.commit(
                 tag,
@@ -747,7 +785,14 @@ def ensure_bootstrap(
                 )
 
             pushed = False
-            if spec.image_registry and "/" in spec.image_registry:
+            if container:
+                if not verify_ok:
+                    raise BootstrapError("Refusing to publish an unverified bootstrap image to HF")
+                _emit("push_start", {"detail": tag})
+                image_digest = _publish_container(container, tag)
+                pushed = True
+                _emit("push_done", {"detail": image_digest[-24:]})
+            elif spec.image_registry and "/" in spec.image_registry:
                 _emit("push_start", {"detail": tag})
                 pushed = sandbox.push(tag)
                 if pushed:

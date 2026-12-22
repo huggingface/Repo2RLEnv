@@ -43,7 +43,7 @@ flowchart LR
 
 ## Quickstart
 
-> **Usage reporting is on by default in 0.9.9.** Eligible operations send a small
+> **Usage reporting is on by default since 0.9.9.** Eligible operations send a small
 > report to FineEnvs. Set `REPO2RLENV_USAGE=0` before running the CLI or Python API
 > to opt out, or use `repo2rlenv --no-telemetry COMMAND` once.
 > [See exactly what is sent](https://huggingface.github.io/Repo2RLEnv/guides/usage-stats/).
@@ -151,6 +151,29 @@ hf download FineEnvs/HF_ML_Tasksmith tasks.tar.gz --repo-type dataset --local-di
 tar -xzf ./hf-ml-tasksmith/tasks.tar.gz -C ./hf-ml-tasksmith
 repo2rlenv tasks list ./hf-ml-tasksmith/tasks
 ```
+
+## Build remotely with Hugging Face Jobs
+
+Have a trusted Dockerfile? Build it against a Git commit without a local Docker
+daemon or a model key. This starts a **paid** Job and publishes a private image.
+
+```bash
+repo2rlenv bootstrap --provider hf-jobs --repo my-org/my-repo --dockerfile ./Dockerfile
+```
+
+[HF Jobs setup and smoke tests](docs/reference/BOOTSTRAP.md#build-on-hugging-face-jobs)
+cover permissions, costs and reuse. Native candidate validation still uses Docker.
+
+## Publish native tasks
+
+```bash
+repo2rlenv push ./tasks my-org/my-dataset --private
+```
+
+Local bootstrap images go to `cr.hf.co/my-org/my-dataset` by default. Enable
+[HF Container Repos](https://huggingface.co/docs/hub/containers) and sign in
+with write access. Tasks pin the image digest. Use `--inline-dockerfile` to
+publish a rebuild recipe instead. [Publishing guide](docs/guides/publishing.mdx)
 
 ## Documentation
 

@@ -37,7 +37,9 @@ Generate to a local directory and push it as a separate step. `generate --out hf
 
 ### Container images
 
-Test-based native tasks (`pr_runtime`, `commit_runtime`, …) start from a bootstrap image that exists only on the machine that generated them. `push` makes each such task reproducible elsewhere, and records the result in its `[metadata.repo2env.reproducibility]` table:
+Test-based native tasks such as `pr_runtime` and `commit_runtime` use a bootstrap image. `push` records how to reproduce that image in `[metadata.repo2env.reproducibility]`.
+
+[HF Jobs builds](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs) already have a registry digest. `push` verifies the digest in the original container repo and reuses it. For the default private image, use `push --private` and give runners pull access. To share publicly, build into a public container repo with public source and check that the image is safe to distribute.
 
 | Mode | How the task gets its image | Reproducibility |
 |---|---|---|
@@ -45,18 +47,31 @@ Test-based native tasks (`pr_runtime`, `commit_runtime`, …) start from a boots
 | `inline_dockerfile` | The bootstrap build steps are written into `environment/Dockerfile`, which rebuilds on every `harbor run`. Tasks that already start from a public base image, like `pr_diff`'s `python:3.12-slim`, use this mode without any image step. | Recipe-level: depends on package mirrors staying stable. |
 | `local_only` | Set at generation time: the image is still local. | Not reproducible on another machine. `push` replaces this mode. |
 
-By default, `push` probes every registry you're logged in to in `~/.docker/config.json`, prefers GHCR, and uses the first one that passes. Docker Hub is used only when you name it with `--image-registry`. If no registry passes, `push` warns and falls back to `inline_dockerfile`.
+By default, the example above creates or reuses
+`cr.hf.co/my-org/click-pr-runtime` for local bootstrap images. Enable
+[HF Container Repos](https://huggingface.co/docs/hub/containers) and use a
+token with write access. The image repository inherits the dataset’s visibility
+unless you request another setting. A mismatch or permission error stops the push.
+Public base images and text-only tasks need no container repository.
+
+```mermaid
+flowchart LR
+    A[Local bootstrap images] --> B[HF Container Repo]
+    B --> C[Verify each manifest digest]
+    C --> D[Pin Dockerfile and task.toml]
+    D --> E[Upload dataset to the Hub]
+```
 
 | To | Use |
 |---|---|
-| Check your credentials without pushing anything | `repo2rlenv push --check-auth` (add `--fast` or `--json`) |
-| Pick the registry yourself | `--image-registry ghcr.io/my-org` |
+| Check an existing HF container | `repo2rlenv push --check-auth . my-org/click-pr-runtime` (add `--fast` or `--json`) |
+| Pick an existing container or another registry | `--image-registry cr.hf.co/my-org/images` or `--image-registry ghcr.io/my-org` |
 | Fail instead of falling back to inline mode (CI, launch datasets) | `--require-registry` |
 | Skip images entirely | `--inline-dockerfile` |
 | Reuse images already at the registry | `--skip-image-push` |
 | Set image visibility | `--image-visibility public`, `private` or `inherit` (default: match the dataset) |
 
-[Registry authentication](../reference/REGISTRY_AUTH.md) shows how to log in to GHCR, ECR, ACR, Artifact Registry and Docker Hub, and what each `--check-auth` level probes.
+[Registry authentication](../reference/REGISTRY_AUTH.md) shows how to pull private HF images and log in to GHCR, ECR, ACR, Artifact Registry and Docker Hub, and what each `--check-auth` level probes.
 
 > [!WARNING]
 > `push` edits `environment/Dockerfile` and `task.toml` of Dockerfile-bearing tasks in your local directory. Keep a copy if you need the unpublished form. For schema 1.3 bundles, the edit changes the bundle hash, so publish recipe and Tasksmith output with `release` instead.

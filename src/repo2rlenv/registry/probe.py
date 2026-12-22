@@ -337,6 +337,8 @@ def _l2_token_exchange(
     *,
     namespace: str,
     timeout: float,
+    repository: str | None = None,
+    actions: str = "pull,push",
 ) -> tuple[bool, str | None, str | None, list[str]]:
     """Exchange (user, pass) for a Bearer token at `challenge.realm`.
 
@@ -357,7 +359,8 @@ def _l2_token_exchange(
     if not realm:
         return (False, "challenge missing realm", None, [])
 
-    scope = f"repository:{namespace}/{PROBE_IMAGE}:pull,push"
+    path = repository or f"{namespace}/{PROBE_IMAGE}"
+    scope = f"repository:{path}:{actions}"
     query = []
     if service:
         query.append(f"service={service}")
@@ -379,8 +382,10 @@ def _l2_token_exchange(
         payload = json.loads(body.decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
         return (False, "token server returned non-JSON", None, [])
+    if not isinstance(payload, dict):
+        return (False, "token server returned invalid response", None, [])
     token = payload.get("token") or payload.get("access_token")
-    if not token:
+    if not isinstance(token, str) or not token:
         return (False, "token server returned no token", None, [])
     # GHCR returns `scope` as a string with comma-separated entries; ACR and
     # others may return a list. Normalize.
@@ -452,6 +457,8 @@ def _l4_can_write(
     namespace: str,
     bearer: str | None,
     timeout: float,
+    *,
+    repository: str | None = None,
 ) -> tuple[bool, str | None]:
     """POST /v2/<ns>/<probe>/blobs/uploads/; 202 = write OK, then cancel.
 
@@ -459,7 +466,8 @@ def _l4_can_write(
     session URL — we DELETE that immediately to leave nothing behind.
     """
     scheme = "http" if _is_local_host(host) else "https"
-    url = f"{scheme}://{host}/v2/{namespace}/{PROBE_IMAGE}/blobs/uploads/"
+    path = repository or f"{namespace}/{PROBE_IMAGE}"
+    url = f"{scheme}://{host}/v2/{path}/blobs/uploads/"
     headers: dict[str, str] = {"Content-Length": "0"}
     if bearer:
         headers["Authorization"] = _format_auth_header(bearer)

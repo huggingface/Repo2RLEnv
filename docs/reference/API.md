@@ -136,6 +136,31 @@ path = write_harbor_task(task, dest_dir)
 
 Writes `task.toml`, `instruction.md`, `solution/patch.diff`. The `[metadata.repo2env]` subtable is auto-completed with `spec_version`, `content_hash`, and `reward_kinds`.
 
+## `repo2rlenv.bootstrap`
+
+`ensure_bootstrap` uses Docker by default. To build a trusted Dockerfile remotely,
+use [HF Jobs](./BOOTSTRAP.md#build-on-hugging-face-jobs). This example submits a
+paid build and a smoke test on a cache miss. It requires Hub credentials.
+
+```python
+from pathlib import Path
+
+from repo2rlenv.bootstrap import ensure_bootstrap
+from repo2rlenv.spec.input import BootstrapSpec, RepoSpec
+
+result = ensure_bootstrap(
+    RepoSpec(url="my-org/my-repo", ref="main"),
+    BootstrapSpec(
+        provider="hf-jobs",
+        user_dockerfile=Path("Dockerfile"),
+        hf_namespace="my-org",
+        hf_flavor="cpu-basic",
+        smoke_command="python -m pytest -q",
+    ),
+)
+print(result.image_digest, result.smoke_passed)
+```
+
 ## `repo2rlenv.hub`
 
 ```python

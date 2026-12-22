@@ -1,14 +1,7 @@
-"""Bootstrap phase — make a repo build cleanly inside a Docker container.
+"""Build and cache a repository's bootstrap image.
 
-An LLM agent iterates: run a shell command in a container, observe stdout,
-think, repeat. When the agent can build + smoke-test the repo, we commit the
-container to a Docker image and cache its digest. All future runs of any
-sandbox-required pipeline reuse the cached image.
-
-Public API:
-    ensure_bootstrap(repo, spec, llm) -> BootstrapResult
-
-See docs/BOOTSTRAP.md for the full design.
+Use a trusted Dockerfile with Docker or Hugging Face Jobs, or let an LLM
+iterate on a build inside a local Docker container. See docs/reference/BOOTSTRAP.md.
 
 ----------------------------------------------------------------------------
 Acknowledgment

@@ -9,7 +9,17 @@ This page covers the shared native repository bootstrap. Tasksmith has its own
 [profile-driven remote bootstrap](../pipelines/tasksmith.md#how-it-works);
 [trajectory generation](../pipelines/trajectory_to_env.md) builds images directly.
 
-Everything here is **local-first**. Bootstrap runs against your machine's Docker daemon, and the tasks it emits also run locally by default (`harbor run -a oracle -p ./task`). The same task directory also runs on cloud sandboxes (E2B / Modal / Daytona / Runloop) if you opt in with `harbor run --env <name>`, but you never have to leave your laptop to use any of this.
+Choose the build environment independently from the environment that will run a task.
+
+| Starting point | Where the build runs | What you supply |
+|---|---|---|
+| Discover a setup with an agent | Docker on the current host | `--llm provider/model` |
+| Use a known Dockerfile | Docker on the current host | `--dockerfile ./Dockerfile` |
+| Build and publish remotely | [HF Jobs](#build-on-hugging-face-jobs) | `--provider hf-jobs --dockerfile ./Dockerfile` |
+
+A standalone HF build needs Git and a Hub login. Native candidate validation
+still needs a Docker host. Modal and Daytona remain the interactive worker
+backends for Tasksmith, research recipes and quality trials.
 
 To turn a GitHub repo into a verifiable RL task, you need a **Docker image where that repo builds cleanly and its test suite runs**. That image is what the synthesized tasks check out into, apply patches against, and verify with `pytest` / `go test` / `cargo test` / etc.
 
@@ -22,7 +32,9 @@ Different repos have wildly different setup needs:
 - Java projects use Maven or Gradle + a specific JDK
 - C/C++ projects use CMake / Make / Bazel / Meson + system deps
 
-Hand-writing a Dockerfile per repo is unworkable when the goal is "any repo." So the **bootstrap phase** does it for you: an LLM agent reads the repo, runs shell commands inside a sandboxed container, iterates until the build + tests succeed, then commits the result as a Docker image. The image is cached locally and reused for every subsequent task generated from that repo.
+If you don’t have a Dockerfile, the build agent can discover a setup and
+commit it to an image. If you already have a trusted recipe, pass it directly.
+Both paths cache the result for later generations.
 
 You only need bootstrap for pipelines that actually run code (`pr_runtime`, `commit_runtime`, `cve_patches`, `code_instruct`, `equivalence_tests`). The text-only `pr_diff` pipeline skips it entirely.
 
@@ -53,6 +65,107 @@ Some pipelines work on any language (they operate on diffs, PRs, commits); other
 | `code_instruct`, `equivalence_tests` | Python only |
 
 The CLI runs a pre-flight check: if you point a Python-only pipeline at a non-Python repo, generation aborts before bootstrap even starts so you don't burn 5+ minutes finding out. Pass `--force-language` to skip the check and carry on anyway. The pipeline will probably emit zero tasks, but that's your call.
+
+## Build on Hugging Face Jobs
+
+Use this when you have a **trusted Dockerfile and trusted source**. A build can
+execute repository code and access a push credential scoped to the destination
+container repo. Review the Dockerfile, its dependencies and the selected ref
+before submitting a Job. Avoid commands that print secrets or copy them into layers.
+
+1. Enable [Container Repos](https://huggingface.co/docs/hub/containers) on the
+   account that owns the images. Sign in with `hf auth login` or set `HF_TOKEN`.
+   The account needs Jobs billing, private bucket access and container write access.
+   Repo2RLEnv checks the cached HF login before `HF_TOKEN` by default.
+   Confirm the active account before submitting a paid build.
+2. Choose the repository and ref. The Dockerfile is read from the controller.
+   Its build context comes from the selected commit. For example, a simple
+   public Python project with `pyproject.toml` might use this `Dockerfile`.
+   Replace `my-org/my-repo` with the same public repository used in `--repo`.
+
+```dockerfile
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /workspace
+COPY . .
+RUN git init -q && git remote add origin https://github.com/my-org/my-repo.git
+RUN python -m pip install -e . pytest
+```
+
+3. Run the build. Omit `--smoke-command` to skip the second Job.
+
+```bash
+repo2rlenv bootstrap --provider hf-jobs \
+  --repo my-org/my-repo --ref main --dockerfile ./Dockerfile \
+  --hf-namespace my-org --hf-flavor cpu-basic --max-seconds 1800 \
+  --smoke-command 'python -m pytest -q'
+```
+
+```mermaid
+flowchart LR
+    A[Git commit and Dockerfile] --> B[Temporary private HF bucket]
+    B --> C[HF Job builds with Kaniko]
+    C --> D[HF Container Repo]
+    D --> E[Resolve OCI digest]
+    E --> F{Smoke command?}
+    F -->|Yes| G[Fresh HF Job using digest]
+    G -->|Pass| H[Cache image reference]
+    F -->|No| H
+```
+
+The SDK starts a [build Job](https://huggingface.co/docs/hub/containers#build-an-image-in-a-job)
+using a pinned Kaniko image. The default destination is a private
+`cr.hf.co/<namespace>/r2e-bootstrap-<owner>-<repo>` container. To reuse a
+different **existing** container, set `--image-registry cr.hf.co/my-org/images`.
+A public target requires both an explicit target and `--access public`.
+
+**What leaves the controller.** The private bucket receives a compressed Git
+archive with the supplied Dockerfile. Untracked files, working-tree edits,
+Git history and common local credential files are excluded. Review tracked
+content before building. A `.dockerignore` controls image build inputs and
+doesn't filter the archive upload. The controller requests bucket deletion
+after the build, including on failure. If cleanup fails, check the reported bucket.
+The Job gets a read-only context and container-scoped write access. The controller
+keeps the Hub token. The smoke Job gets neither mount. Job commands are visible
+to the account, so keep credentials out of them.
+
+**Cost and recovery.** The signed-in account pays by default. `--hf-namespace`
+selects the billing account and temporary bucket owner. The build and optional
+smoke Job share `--max-seconds` from staging onward. Each runs once on the same
+hardware flavor. Jobs and storage are billed separately from LLM usage and
+the campaign ledger. See [HF Jobs](https://huggingface.co/docs/hub/jobs).
+
+A cache hit rechecks the registry digest. Changing the commit, Dockerfile
+contents, flavor, destination, namespace or smoke command selects a different
+cache entry. Each launch writes an `hf-*.json` receipt under the cache slot.
+A timeout or interruption requests cancellation. If submission or cancellation
+is uncertain, check the Job in the billing account before using `--force`.
+A failed smoke job leaves its uploaded image for inspection. A build without
+a smoke command is recorded as untested.
+
+### Reuse a build during generation
+
+On the Docker host used for native validation, sign in to pull private images
+and supply the same bootstrap options and cache directory. The smoke command
+is independent of the pipeline’s test commands. Supply test commands through
+the pipeline configuration when the Dockerfile provides no test metadata.
+
+```bash
+hf auth token | docker login cr.hf.co -u oauth2 --password-stdin
+repo2rlenv generate --repo my-org/my-repo --pipeline pr_runtime \
+  --bootstrap-opt provider=hf-jobs --bootstrap-opt user_dockerfile=./Dockerfile \
+  --bootstrap-opt hf_namespace=my-org --bootstrap-opt hf_flavor=cpu-basic \
+  --bootstrap-opt 'smoke_command=python -m pytest -q' \
+  --pipeline-opt 'test_cmds=["python -m pytest -q"]' --out ./tasks
+```
+
+For PR and commit tasks, validation and task builds fetch historical base commits.
+The example initializes Git in `/workspace` and sets a public origin for those
+fetches. The uploaded archive has no `.git` directory. For private sources,
+arrange access to the required commits separately. Never embed a token in the image.
+Include the compiler and test tools needed by the pipeline.
+Pipelines that use a model to write tasks still need their own `--llm`.
 
 ## Choosing an LLM
 
@@ -157,9 +270,10 @@ repo2rlenv bootstrap \
   --llm "anthropic/<sonnet-model>" \
   --max-iterations 25 \
   --max-spend-usd 2.0 \
-  --image-registry ghcr.io/<your-org>/<repo>-r2e \
   --out ./workspace/bootstrap/<repo>/
 ```
+
+For Docker builds, to publish the image during bootstrap, add `--image-registry cr.hf.co/my-org/my-images`. Create the [container repo](./REGISTRY_AUTH.md) first. Private source repositories require private containers. Otherwise, keep the build local and let `push` publish it alongside the dataset.
 
 ### Forcing a cache miss
 
@@ -251,6 +365,10 @@ The bootstrap phase is driven by `BootstrapSpec`. The fields you'll touch most o
 | Field | What it does |
 |---|---|
 | `enabled` | Toggle the whole phase. Set to `False` if you supply a pre-built image elsewhere. |
+| `provider` | `docker` (default) or `hf-jobs` with `user_dockerfile`. |
+| `hf_namespace` | Account that pays for Jobs and owns temporary buckets. Defaults to the signed-in user. |
+| `hf_flavor` | Hardware for both Jobs. Defaults to `cpu-basic`. |
+| `smoke_command` | Optional shell command for a separate HF Job using the published digest. |
 | `max_iterations` | Cap on agent turns (default 20, raise for large repos). |
 | `max_seconds` | Wall-clock cap (default 1800s). |
 | `commit_timeout_sec` | Timeout for `docker commit` of the finished container (default 600s). Raise it when a multi-GB image times out while being written. |
@@ -304,7 +422,7 @@ Bootstrap currently produces a single image. Multi-container apps need a docker-
 
 ### Repo requires GPU at build time
 
-Some ML kernels (e.g. CUDA extensions) can't build on a CPU sandbox. Run on a GPU-enabled Harbor backend (Modal A100 / H100); the bootstrap inherits GPU access from `SandboxSpec.gpu`.
+For HF Jobs, select a GPU flavor with `--hf-flavor` and check its price before launching. Choosing a GPU for a later Harbor trial does not change the bootstrap hardware.
 
 ### PR introduces a new dependency
 

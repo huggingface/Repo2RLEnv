@@ -53,7 +53,7 @@ from typing import ClassVar
 
 from repo2rlenv.auth import resolve_repo_token
 from repo2rlenv.bootstrap.runner import _shallow_clone_at_ref
-from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
+from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint, runtime_image
 from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
 from repo2rlenv.llm import complete
 from repo2rlenv.pipelines._eval_script import (
@@ -708,7 +708,7 @@ class EquivalenceTestsPipeline:
         marker = Path(tempfile.mkdtemp(prefix="r2e-equiv-tests-"))
         (marker / ".keep").write_text("")
         return DockerSandbox.start(
-            base_image=self.bootstrap.image_tag,
+            base_image=runtime_image(self.bootstrap),
             repo_dir=marker,
             platform=self.input.bootstrap.platform,
         )
@@ -871,11 +871,7 @@ class EquivalenceTestsPipeline:
             mutants=mutants,
             copy_timeout=timing.copy_timeout if timing is not None else None,
         )
-        image_ref = (
-            self.bootstrap.image_digest
-            if self.bootstrap.pushed_to_registry
-            else self.bootstrap.image_tag
-        )
+        image_ref = runtime_image(self.bootstrap)
         dockerfile = build_equivalence_dockerfile(image_ref, stub_module)
 
         instruction = _build_instruction(cand)
