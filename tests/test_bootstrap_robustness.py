@@ -7,7 +7,14 @@ and that the runner runs an authoritative verify on the committed image.
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
+import venv
 from unittest import mock
+
+import pytest
 
 from repo2rlenv.bootstrap import agent
 from repo2rlenv.bootstrap import runner as runner_mod
@@ -233,6 +240,178 @@ def test_bootstrap_result_has_verify_fields():
     )
     assert hasattr(result, "verify_passed")
     assert hasattr(result, "verify_detail")
+    assert hasattr(result, "python_constraints")
     # Defaults
     assert result.verify_passed is False
     assert result.verify_detail == ""
+    assert result.python_constraints == []
+
+
+def test_capture_python_constraints_filters_and_uses_venv_prefix():
+    from repo2rlenv.bootstrap.runner import _capture_python_constraints
+
+    captured_args: list[list[str]] = []
+
+    def fake_run(args, *, timeout, **kw):
+        captured_args.append(list(args))
+        return _exec_result(
+            0,
+            out="\n".join(
+                [
+                    "pip==25.0",
+                    "pytest_asyncio==0.24.0",
+                    "pytest==8.3.5",
+                    "pytest-asyncio==0.24.0",
+                    "python-apt==2.7.7ubuntu3",
+                    "Flask==3.1.0",
+                ]
+            ),
+        )
+
+    with mock.patch.object(runner_mod, "_run", side_effect=fake_run):
+        pins = _capture_python_constraints(
+            "local/r2e-bootstrap/pallets__flask:abc123",
+            [". /workspace/.venv/bin/activate && python -m pytest -q"],
+            platform="linux/amd64",
+        )
+
+    assert len(captured_args) == 1
+    assert ". /workspace/.venv/bin/activate && " in captured_args[0][-1]
+    assert pins == ["Flask==3.1.0", "pytest==8.3.5", "pytest-asyncio==0.24.0"]
+
+
+def test_python_snapshot_warnings_do_not_echo_inputs_or_output(caplog):
+    from repo2rlenv.bootstrap.python_pins import pin_python_installs
+
+    marker = "private-snapshot-test-value"
+    cmd = f"bash -c 'pip install {marker}'"
+    assert pin_python_installs(cmd) == cmd
+    assert runner_mod._capture_python_constraints("local/test", [cmd]) == []
+    with mock.patch.object(runner_mod, "_run", return_value=_exec_result(1, err=marker)) as run:
+        assert runner_mod._capture_python_constraints("local/test", ["python -m pytest"]) == []
+    args = run.call_args.args[0]
+    assert args[args.index("--network") + 1] == "none"
+    assert "unpinned" in caplog.text and "exit=1" in caplog.text
+    assert marker not in caplog.text
+
+
+def test_capture_python_constraints_returns_empty_on_probe_failure():
+    from repo2rlenv.bootstrap.runner import _capture_python_constraints
+
+    with mock.patch.object(runner_mod, "_run", return_value=_exec_result(1, err="boom")):
+        pins = _capture_python_constraints(
+            "local/r2e-bootstrap/pallets__flask:abc123",
+            ["python -m pytest"],
+            platform="linux/amd64",
+        )
+    assert pins == []
+
+
+def test_probe_python_script_compiles_and_runs_cleanly():
+    import io
+    from contextlib import redirect_stdout
+
+    from repo2rlenv.bootstrap.python_pins import (
+        _PROBE_PYTHON_SCRIPT,
+        sanitize_python_constraints,
+    )
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        exec(compile(_PROBE_PYTHON_SCRIPT, "<probe>", "exec"), {})
+    raw = buf.getvalue()
+    pins = sanitize_python_constraints(raw)
+    assert pins == [line for line in raw.splitlines() if line]
+    assert not any(line.lower().startswith("pip==") for line in pins)
+
+
+@pytest.mark.parametrize(
+    "test_cmds",
+    [
+        [],
+        ["make test"],
+        ["tox -e py312"],
+        ["uv run --with pytest pytest"],
+        ["(cd backend && pytest)"],
+        ["cd backend || true", "pytest"],
+        ["cd a && .venv/bin/pytest", "cd ../b && .venv/bin/pytest"],
+        [".venv/bin/python -m pytest", "python -m pytest"],
+        ["PATH=$(pwd)/bin:$PATH pytest"],
+    ],
+)
+def test_ambiguous_test_interpreter_is_reported_and_not_probed(test_cmds, caplog):
+    with mock.patch.object(runner_mod, "_run") as run:
+        assert runner_mod._capture_python_constraints("local/image:tag", test_cmds) == []
+    run.assert_not_called()
+    assert "cannot identify the test interpreter" in caplog.text
+
+
+def test_snapshot_without_the_test_runner_is_rejected(caplog):
+    with mock.patch.object(runner_mod, "_run", return_value=_exec_result(0, out="click==8.1.8\n")):
+        assert runner_mod._capture_python_constraints("local/image:tag", ["uv run pytest"]) == []
+    assert "has no pytest" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell")
+@pytest.mark.parametrize(
+    "test_cmd",
+    [
+        "cd backend && . .venv/bin/activate && pytest -q 2>&1 | tail -5",
+        "cd backend && .venv/bin/python -m pytest",
+        "PATH=$PWD/backend/.venv/bin:$PATH pytest",
+        pytest.param(
+            "cd backend && uv run pytest",
+            marks=pytest.mark.skipif(shutil.which("uv") is None, reason="requires uv"),
+        ),
+        pytest.param(
+            "uv run --project backend python -m pytest",
+            marks=pytest.mark.skipif(shutil.which("uv") is None, reason="requires uv"),
+        ),
+    ],
+)
+def test_nested_project_pins_round_trip(tmp_path, test_cmd):
+    """Pins come from backend/.venv, not a root .venv, and reach the inline recipe."""
+    from repo2rlenv.registry.integration import _build_clean_recipe
+
+    for project, version in ((tmp_path, "1.0.0"), (tmp_path / "backend", "8.3.5")):
+        venv.create(project / ".venv", symlinks=True)
+        (project / "pyproject.toml").write_text(
+            '[project]\nname = "demo"\nversion = "0"\nrequires-python = ">=3.12"\n'
+        )
+        site = next((project / ".venv" / "lib").glob("python*/site-packages"))
+        dist = site / f"pytest-{version}.dist-info"
+        dist.mkdir()
+        (dist / "METADATA").write_text(f"Name: pytest\nVersion: {version}\n")
+        launcher = project / ".venv" / "bin" / "pytest"
+        launcher.write_text(f"#!{project}/.venv/bin/python\n")
+        launcher.chmod(0o755)
+
+    def run_locally(args, *, timeout, **kwargs):
+        env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+        done = subprocess.run(
+            ["bash", "-c", args[-1]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=timeout,
+        )
+        return _exec_result(done.returncode, out=done.stdout, err=done.stderr)
+
+    with mock.patch.object(runner_mod, "_run", side_effect=run_locally):
+        pins = runner_mod._capture_python_constraints("local/image:tag", [test_cmd])
+    assert pins == ["pytest==8.3.5"]
+
+    recipe = _build_clean_recipe(
+        "acme",
+        "mono",
+        {
+            "language": "python",
+            "rebuild_cmds": ["cd backend && .venv/bin/pip install pytest"],
+            "test_cmds": [test_cmd],
+            "python_constraints": pins,
+        },
+    )
+    assert "printf '%s\\n' pytest==8.3.5 > /tmp/r2e-constraints.txt" in recipe
+    assert "cd backend && .venv/bin/pip install -c /tmp/r2e-constraints.txt pytest" in recipe
