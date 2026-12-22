@@ -587,7 +587,8 @@ def validate_pr(
                 reason="unsafe image: a path root runs code from is writable by the test user",
                 pre_log=pre_log,
             )
-        rebuilt = _REBUILD_RE.search(pre_log)
+        # The status line is echoed before the test log, so a log over the cap above loses it: read the full stdout.
+        rebuilt = _REBUILD_RE.search(pre.stdout or "")
         if not rebuilt or rebuilt.group(1) != "ok":
             return ValidationOutcome(
                 test_cmds=test_cmds,
@@ -622,7 +623,7 @@ def validate_pr(
         post_log = post.truncated(max_chars=5_000_000)
         post_status = parse_logs(test_cmds, _slice_test_output(post_log), language=language)
 
-        rebuilt = _REBUILD_RE.search(post_log)
+        rebuilt = _REBUILD_RE.search(post.stdout or "")
         if rebuilt and rebuilt.group(1) != "ok":
             # The grader would drop part of the fix, or refuse it: the oracle
             # could never score 1 (e.g. it edits a path the grader treats as a test).
