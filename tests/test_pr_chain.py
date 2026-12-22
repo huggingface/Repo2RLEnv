@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 
 import pytest
 
@@ -17,6 +18,8 @@ def stack(tmp_path, monkeypatch):
         return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
 
     git("init", "-q")
+    git("config", "user.name", "Chain Fixture")
+    git("config", "user.email", "chain@example.invalid")
     for number in range(1, 7):
         (tmp_path / f"part{number}.py").write_text("value = 0\n")
     git("add", ".")
@@ -242,7 +245,7 @@ def test_six_steps_apply_to_one_workspace(tmp_path, stack, monkeypatch):
         assert len(json.loads(step.aux_files["tests/p2p.json"])) == i - 1
     assert (
         subprocess.check_output(
-            ["python", "-c", "import part6;print(part6.value)"], cwd=workspace, text=True
+            [sys.executable, "-c", "import part6;print(part6.value)"], cwd=workspace, text=True
         ).strip()
         == "6"
     )
