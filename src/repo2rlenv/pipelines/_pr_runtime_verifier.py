@@ -522,6 +522,9 @@ _NEXTEST_RE = re.compile(
     r"^\s*(?P<status>[A-Z][A-Z0-9 +/-]*?) \[\s*(?:(?P<running>>)?\s*\d+(?:\.\d+)?s)?\s*\] "
     r"(?:\[\d+/\d+\] )?(?:\((?:\s*\d+/\d+|[-─]+)\) )?(?P<name>\S+ \S.*?)\s*$"
 )
+_NEXTEST_TRY_RE = re.compile(r"^TRY (?P<attempt>\d+) ")
+_NEXTEST_FLAKY_RE = re.compile(r"^FLAKY (?P<attempt>\d+)/(?P<total>\d+)$")
+_NEXTEST_SUMMARY_RE = re.compile(r"^\s*Summary \[")
 _NEXTEST_PASSED_RE = re.compile(
     r"PASS|LEAK|TIMEOUT-PASS|SLOW|SLOW \+ LEAK|SLOW\+TMPASS|FLAKY \d+/\d+"
     r"|TRY \d+ (?:PASS|LEAK|TMPASS)"
@@ -535,23 +538,74 @@ _NEXTEST_FAILED_RE = re.compile(
 def parse_cargo_nextest(log: str) -> dict[str, str]:
     """{"binary-id test::name" -> status} from `cargo nextest run` output.
 
-    Lines still in progress (`SLOW [> 60.000s]`) are skipped; on retries the
-    last line for a test wins.
+    Lines still in progress (`SLOW [> 60.000s]`) are skipped. Non-retry lines
+    keep the worst status per test so captured stdout lines cannot overwrite a
+    failure; retry attempts (`TRY k ...`) keep the worst status per attempt and
+    only promote a failure to PASSED when backed by a post-Summary `FLAKY k/n`
+    line matching a contiguous `1..k` attempt sequence with no later failure.
     """
-    out: dict[str, str] = {}
     if not log:
-        return out
+        return {}
+    base: dict[str, str] = {}
+    attempts: dict[str, dict[int, str]] = {}
+    flaky_summary: dict[str, tuple[int, int]] = {}
+    in_summary = False
     for raw in log.split("\n"):
-        m = _NEXTEST_RE.match(_ANSI_RE.sub("", raw))
+        clean = _ANSI_RE.sub("", raw)
+        if _NEXTEST_SUMMARY_RE.match(clean):
+            in_summary = True
+            flaky_summary.clear()
+            continue
+        m = _NEXTEST_RE.match(clean)
         if not m or m.group("running"):
             continue
-        status = m.group("status")
-        if status == "SKIP":
-            out[m.group("name")] = SKIPPED
-        elif _NEXTEST_PASSED_RE.fullmatch(status):
-            out[m.group("name")] = PASSED
-        elif _NEXTEST_FAILED_RE.fullmatch(status):
-            out[m.group("name")] = FAILED
+        name = m.group("name")
+        status_text = m.group("status")
+        status = None
+        if status_text == "SKIP":
+            status = SKIPPED
+        elif _NEXTEST_PASSED_RE.fullmatch(status_text):
+            status = PASSED
+        elif _NEXTEST_FAILED_RE.fullmatch(status_text):
+            status = FAILED
+        if status is None:
+            continue
+        try_match = _NEXTEST_TRY_RE.match(status_text)
+        flaky_match = _NEXTEST_FLAKY_RE.match(status_text)
+        if try_match:
+            per_attempt = attempts.setdefault(name, {})
+            attempt = int(try_match.group("attempt"))
+            if attempt >= 1:
+                _record_worst(per_attempt, attempt, status)
+        elif flaky_match:
+            attempt_n, total_n = int(flaky_match.group("attempt")), int(flaky_match.group("total"))
+            if in_summary and 2 <= attempt_n <= total_n:
+                flaky_summary.setdefault(name, (attempt_n, total_n))
+        else:
+            _record_worst(base, name, status)
+    out: dict[str, str] = dict(base)
+    for name, per_attempt in attempts.items():
+        if out.get(name) == FAILED:
+            continue
+        flaky = flaky_summary.get(name)
+        if (
+            flaky is not None
+            and 1 in per_attempt
+            and all(k in per_attempt for k in range(1, flaky[0] + 1))
+            and per_attempt[flaky[0]] == PASSED
+            and not any(k > flaky[0] and st == FAILED for k, st in per_attempt.items())
+        ):
+            out[name] = PASSED
+        elif any(st == FAILED for st in per_attempt.values()):
+            out[name] = FAILED
+        elif 1 in per_attempt:
+            last = 1
+            while last + 1 in per_attempt:
+                last += 1
+            out[name] = per_attempt[last]
+    for name, (attempt_n, total_n) in flaky_summary.items():
+        if name not in out and name not in attempts and 2 <= attempt_n <= total_n:
+            out[name] = PASSED
     return out
 
 

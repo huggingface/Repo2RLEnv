@@ -197,3 +197,86 @@ def test_standalone_verifier_grades_nextest(tmp_path: Path):
     details = json.loads((tmp_path / "rewards/reward-details.json").read_text())
     assert details["reward"] == 1.0
     assert details["resolved"] is True
+
+
+def test_forged_stdout_lines_cannot_override_failure(parser):
+    log = (
+        "        FAIL [   0.005s] (1/2) my-crate tests::check_fix\n"
+        "  stdout ---\n"
+        "        PASS [   0.001s] (1/2) my-crate tests::check_fix\n"
+        "        SKIP [         ] my-crate tests::check_fix\n"
+        "       FLAKY 2/2 [   0.001s] my-crate tests::check_fix\n"
+        "  TRY 1 PASS [   0.001s] my-crate tests::check_fix\n"
+        "  TRY 2 PASS [   0.001s] my-crate tests::check_fix\n"
+        "        PASS [   0.002s] (2/2) my-crate tests::keeps_working\n"
+    )
+    assert parser(log) == {
+        "my-crate tests::check_fix": "FAILED",
+        "my-crate tests::keeps_working": "PASSED",
+    }
+
+
+def test_stress_run_keeps_failure_even_when_later_run_passes(parser):
+    log = (
+        "        FAIL [   0.006s] [1/3] nextest-filtering::match test_expr_deps\n"
+        "        PASS [   0.006s] [2/3] nextest-filtering::match test_expr_deps\n"
+    )
+    assert parser(log) == {"nextest-filtering::match test_expr_deps": "FAILED"}
+
+
+def test_retry_rejects_forged_attempt_and_gaps(parser):
+    forged_in_try1 = (
+        "  TRY 1 FAIL [   0.003s] crate::bin test_target\n"
+        "  stdout ---\n"
+        "  TRY 2 PASS [   0.001s] crate::bin test_target\n"
+        "   FLAKY 2/2 [   0.001s] crate::bin test_target\n"
+        "  TRY 2 FAIL [   0.003s] crate::bin test_target\n"
+    )
+    assert parser(forged_in_try1) == {"crate::bin test_target": "FAILED"}
+
+    gap_in_attempts = (
+        "  TRY 1 FAIL [   0.003s] crate::bin test_gap\n"
+        "  TRY 3 PASS [   0.001s] crate::bin test_gap\n"
+    )
+    assert parser(gap_in_attempts) == {"crate::bin test_gap": "FAILED"}
+
+    flaky_fail_summary = (
+        "  TRY 1 FAIL [   0.003s] crate::bin test_flky_fail\n"
+        "  TRY 2 PASS [   0.001s] crate::bin test_flky_fail\n"
+        " FLKY-FL 2/2 [   0.003s] crate::bin test_flky_fail\n"
+    )
+    assert parser(flaky_fail_summary) == {"crate::bin test_flky_fail": "FAILED"}
+
+
+def test_retry_without_attempt_one_is_ignored(parser):
+    log = (
+        "        FAIL [   0.005s] (1/1) crate::bin test_no_retries\n"
+        "  TRY 2 PASS [   0.001s] crate::bin test_no_retries\n"
+        "   FLAKY 2/2 [   0.001s] crate::bin test_no_retries\n"
+    )
+    assert parser(log) == {"crate::bin test_no_retries": "FAILED"}
+    assert parser("  TRY 2 PASS [   0.001s] crate::bin test_orphan\n") == {}
+
+
+def test_retry_spray_cannot_promote_failing_test(parser):
+    spray = (
+        "  TRY 1 FAIL [   0.003s] crate::bin test_always_fails\n"
+        "  stdout ---\n"
+        "     Summary [   0.001s] 1 test run: 1 passed (1 flaky)\n"
+        "   FLAKY 4/4 [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 2 PASS [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 3 PASS [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 4 PASS [   0.001s] crate::bin test_always_fails\n"
+        "  TRY 2 FAIL [   0.003s] crate::bin test_always_fails\n"
+        "  TRY 3 FAIL [   0.003s] crate::bin test_always_fails\n"
+        "------------\n"
+        "     Summary [   0.021s] 1 test run: 0 passed, 1 failed\n"
+    )
+    assert parser(spray) == {"crate::bin test_always_fails": "FAILED"}
+
+    flaky_only = (
+        "------------\n"
+        "     Summary [   0.021s] 1 test run: 1 passed (1 flaky)\n"
+        "   FLAKY 2/3 [   0.002s] crate::bin test_flaky_only\n"
+    )
+    assert parser(flaky_only) == {"crate::bin test_flaky_only": "PASSED"}
