@@ -12,7 +12,7 @@
   "dependencies": {
     "@remotion/player": "4.0.466",
     "cn": "0.5.2",
-    "fumadocs-core": "16.20.5",
+    "fumadocs-core": "16.20.6",
     "fumadocs-mdx": "15.6.4",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.5",
     "lucide-react": "1.91.0",
@@ -28,7 +28,7 @@
     "@tailwindcss/postcss": "4.3.5",
     "@types/mdx": "2.0.14",
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "postcss": "8.5.35",
     "sirv-cli": "3.0.1",
