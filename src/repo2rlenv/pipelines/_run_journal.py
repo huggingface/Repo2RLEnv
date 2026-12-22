@@ -11,8 +11,9 @@ emitted and its task directory, directly inside the output directory, still has
 the recorded bundle hash. Errors and the candidate in progress when the run
 stopped are retried; `retry_skipped` also retries skips (for example
 `no_fail_to_pass` on a flaky repository). A resume whose fingerprint differs is
-refused with the changed fields. The fingerprint keeps only a digest of each
-input, since the repository URL, endpoints and test commands can carry tokens.
+refused with the changed fields. The fingerprint keeps the revision and image
+digest as they are and only a digest of every other input, since the repository
+URL, endpoints and test commands can carry tokens.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import shutil
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any, TypeVar
@@ -39,6 +41,10 @@ ERROR_REASONS = frozenset({"infra_error", "candidate_error", "diff_fetch_failed"
 UNFINGERPRINTED_OPTIONS = frozenset(
     {"limit", "since", "until", "clone_depth", "resume", "retry_skipped"}
 )
+
+# Fingerprint fields written as they are: they can't hold a credential, and the
+# revision is what a user needs to resume after the branch has moved.
+PLAIN_FIELDS = frozenset({"repo_revision", "image_digest"})
 
 T = TypeVar("T")
 
@@ -68,17 +74,24 @@ def _digest(value: Any) -> str:
 
 
 def fingerprint(
-    *, repo: str, bootstrap: Any, test_cmds: list[str], options: Any, instruction_llm: Any
+    *,
+    repo: str,
+    org: str,
+    bootstrap: Any,
+    test_cmds: list[str],
+    options: Any,
+    instruction_llm: Any,
 ) -> dict[str, str]:
-    """A digest of each input a recorded outcome depends on, by field name.
+    """The inputs a recorded outcome depends on, by field name.
 
-    A resume with any of them changed is refused, naming the fields. Only the
-    digests are written, so a token in the repository URL, an endpoint or a test
-    command never reaches the journal. `instruction_llm` is the model that writes
-    the instruction, or None when the instruction doesn't come from a model.
+    A resume with any of them changed is refused, naming the fields. All but
+    `PLAIN_FIELDS` are digests, so a token in the repository URL, an endpoint or a
+    test command never reaches the journal. `instruction_llm` is the model that
+    writes the instruction, or None when it doesn't come from a model.
     """
     inputs = {
         "repo": repo,
+        "org": org,
         "repo_revision": bootstrap.ref,
         "image_digest": bootstrap.image_digest,
         "test_cmds": list(test_cmds),
@@ -91,7 +104,15 @@ def fingerprint(
             fields.update({f"{name}.{key}": item for key, item in value.items()})
         else:
             fields[name] = value
-    return {name: _digest(value) for name, value in fields.items()}
+    return {n: v if n in PLAIN_FIELDS else _digest(v) for n, v in fields.items()}
+
+
+def _is_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("outcome") == "skip":
+        return isinstance(entry.get("reason"), str)
+    return entry.get("outcome") in {"emit", "error"}
 
 
 def _changed_fields(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
@@ -105,6 +126,7 @@ def open_journal(
     options = pipeline.options
     run_fingerprint = fingerprint(
         repo=pipeline.input.repo.url,
+        org=pipeline.input.output.org,
         bootstrap=pipeline.bootstrap,
         test_cmds=test_cmds,
         options=options,
@@ -147,12 +169,23 @@ class CandidateJournal:
             "candidates": {},
         }
         if resume and self.path.exists():
-            self._check(json.loads(self.path.read_text(encoding="utf-8")))
+            self._load()
         elif resume:
             logger.info("no journal at %s; starting a new run", self.path)
 
-    def _check(self, previous: dict[str, Any]) -> None:
-        if previous.get("schema") != SCHEMA or previous.get("schema_version") != SCHEMA_VERSION:
+    def _load(self) -> None:
+        try:
+            previous = json.loads(self.path.read_text(encoding="utf-8"))
+        except ValueError:
+            previous = None
+        if (
+            not isinstance(previous, dict)
+            or previous.get("schema") != SCHEMA
+            or previous.get("schema_version") != SCHEMA_VERSION
+            or not isinstance(previous.get("fingerprint"), dict)
+            or not isinstance(previous.get("candidates"), dict)
+            or not all(map(_is_entry, previous["candidates"].values()))
+        ):
             raise JournalMismatchError(
                 f"{self.path} is not a journal this version can resume; "
                 "run without --resume to start over"
@@ -160,13 +193,18 @@ class CandidateJournal:
         changed = []
         if previous.get("pipeline") != self.record["pipeline"]:
             changed.append("pipeline")
-        changed += _changed_fields(previous.get("fingerprint", {}), self.record["fingerprint"])
+        changed += _changed_fields(previous["fingerprint"], self.record["fingerprint"])
         if changed:
+            hint = ""
+            if "repo_revision" in changed:
+                hint = (
+                    f" It covers revision {previous['fingerprint'].get('repo_revision')} (--ref)."
+                )
             raise JournalMismatchError(
-                f"cannot resume: {', '.join(changed)} changed since {self.path} was written. "
+                f"cannot resume: {', '.join(changed)} changed since {self.path} was written.{hint} "
                 "Resume with the original settings, or run without --resume to start over."
             )
-        self.record["candidates"] = previous.get("candidates", {})
+        self.record["candidates"] = previous["candidates"]
 
     def _reusable(self, cid: str, entry: dict[str, Any] | None) -> bool:
         if entry is None or entry["outcome"] == "error":
@@ -194,12 +232,28 @@ class CandidateJournal:
 
         An absolute path, a traversal or a symlink never counts as an emitted task.
         """
+        task = self._child(name)
+        return task if task and task.is_dir() and not task.is_symlink() else None
+
+    def _child(self, name: Any) -> Path | None:
         if not isinstance(name, str) or name in {"", ".", ".."} or Path(name).name != name:
             return None
-        task = self.out_dir / name
-        if task.is_symlink() or not task.is_dir():
-            return None
-        return task
+        return self.out_dir / name
+
+    def _discard(self, entry: dict[str, Any] | None) -> None:
+        """Remove an emitted task that no longer verifies, before its candidate is redone.
+
+        The emitter writes over an existing directory, so a leftover file would end
+        up in the new task, and the old task would stay if the candidate is now
+        skipped. A symlink is unlinked, never followed.
+        """
+        task = self._child(entry.get("task")) if entry and entry["outcome"] == "emit" else None
+        if task is None:
+            return
+        if task.is_symlink():
+            task.unlink()
+        elif task.is_dir():
+            shutil.rmtree(task)
 
     def emitted(self, task_name: str) -> None:
         """Mark the candidate being processed as written to `task_name`."""
@@ -249,6 +303,7 @@ class CandidateJournal:
                 else:
                     skip_reasons[entry["reason"]] = skip_reasons.get(entry["reason"], 0) + 1
                 continue
+            self._discard(entry)
             before = dict(skip_reasons)
             self._emitted_task = None
             yield candidate

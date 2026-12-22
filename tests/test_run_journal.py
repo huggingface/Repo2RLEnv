@@ -23,9 +23,10 @@ class _Bootstrap:
     image_digest = "sha256:" + "0" * 64
 
 
-def _fingerprint(llm=None, test_cmds=("pytest",), **options):
+def _fingerprint(llm=None, test_cmds=("pytest",), org="default", **options):
     return fingerprint(
         repo="owner/repo",
+        org=org,
         bootstrap=_Bootstrap(),
         test_cmds=list(test_cmds),
         options=PRRuntimeOptions(**options),
@@ -86,7 +87,8 @@ def test_journal_lives_beside_the_output_and_records_each_outcome(out):
     assert not list(out.glob("*.json"))
     record = _journal(out)
     assert (record["schema"], record["schema_version"]) == (SCHEMA, 1)
-    assert record["fingerprint"]["repo_revision"].startswith("sha256:")
+    assert record["fingerprint"]["repo_revision"] == "a" * 40
+    assert record["fingerprint"]["options.min_fail_to_pass"].startswith("sha256:")
     assert record["candidates"]["a"]["bundle_hash"].startswith("sha256:")
     assert record["candidates"]["b"] == {"outcome": "skip", "reason": "no_fail_to_pass"}
     assert record["candidates"]["c"] == {"outcome": "error", "reason": "infra_error"}
@@ -154,6 +156,7 @@ def test_retry_skipped_reruns_skips_but_not_verified_tasks(out):
     [
         (_fingerprint(min_fail_to_pass=2), "options.min_fail_to_pass"),
         (_fingerprint(test_cmds=["pytest -x"]), "test_cmds"),
+        (_fingerprint(org="acme"), "org"),
         (
             _fingerprint(llm=LLMSpec(provider="openai", model="m")),
             "instruction_llm.model, instruction_llm.provider",
@@ -181,6 +184,7 @@ def test_credentials_never_reach_the_journal_or_errors_but_still_count(out):
         command = f"API_TOKEN={tokens[3]} pytest"
         return fingerprint(
             repo=f"https://x-access-token:{tokens[0]}@github.com/owner/repo",
+            org="default",
             bootstrap=_Bootstrap(),
             test_cmds=[command],
             options=PRRuntimeOptions(test_cmds=[command]),
@@ -234,6 +238,7 @@ def test_the_instruction_model_counts_only_when_it_writes_the_instruction():
         llm = LLMSpec(provider="openai", model=model)
         return fingerprint(
             repo="owner/repo",
+            org="default",
             bootstrap=_Bootstrap(),
             test_cmds=["pytest"],
             options=options,
@@ -256,8 +261,52 @@ def test_resume_without_a_journal_starts_a_new_one(out):
     assert processed == ["a"]
 
 
-def test_a_journal_of_another_schema_is_refused(out):
-    out.mkdir()
-    journal_path(out).write_text(json.dumps({"schema": SCHEMA, "schema_version": 99}))
+def test_a_moved_branch_is_refused_with_the_revision_to_pass(out):
+    _run(out, {"a": "emit"})
+    moved = {**_fingerprint(), "repo_revision": "b" * 40}
+    with pytest.raises(JournalMismatchError, match=rf"revision {'a' * 40} \(--ref\)"):
+        CandidateJournal(out, "pr_runtime", moved, resume=True)
+
+
+def test_an_edited_task_leaves_nothing_behind(out):
+    _run(out, {"a": "emit", "b": "emit"})
+    clean = _journal(out)["candidates"]["a"]["bundle_hash"]
+    for name in ("task-a", "task-b"):
+        (out / name / "tests" / "extra.py").write_text("")
+
+    # Emitted again without the extra file, or gone if it is now skipped.
+    _run(out, {"a": "emit", "b": "no_fail_to_pass"}, resume=True)
+
+    assert _journal(out)["candidates"]["a"]["bundle_hash"] == clean
+    assert not (out / "task-a" / "tests" / "extra.py").exists()
+    assert not (out / "task-b").exists()
+
+
+def test_a_symlinked_task_is_replaced_without_writing_through_it(out, tmp_path):
+    _run(out, {"a": "emit"})
+    outside = tmp_path / "outside"
+    shutil.move(out / "task-a", outside)
+    (outside / "instruction.md").write_text("mine")
+    (out / "task-a").symlink_to(outside, target_is_directory=True)
+
+    _run(out, {"a": "emit"}, resume=True)
+
+    assert (outside / "instruction.md").read_text() == "mine"
+    assert not (out / "task-a").is_symlink()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda record: '{"schema"',
+        lambda record: "[]",
+        lambda record: json.dumps({**record, "schema_version": 99}),
+        lambda record: json.dumps({**record, "candidates": []}),
+        lambda record: json.dumps({**record, "candidates": {"a": {}}}),
+    ],
+)
+def test_an_unreadable_journal_is_refused(out, damage):
+    _run(out, {"a": "emit"})
+    journal_path(out).write_text(damage(_journal(out)))
     with pytest.raises(JournalMismatchError, match="not a journal this version can resume"):
         CandidateJournal(out, "pr_runtime", _fingerprint(), resume=True)

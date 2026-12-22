@@ -297,4 +297,9 @@ def write_harbor_task(task: HarborTask, dest_dir: Path) -> Path:
     # everything as base64 blobs inside test.sh.
     _write_aux_files(task_path, task.aux_files)
 
+    # inspect_bundle accepts only these modes, so don't leave them to the umask.
+    for path in task_path.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            path.chmod(0o755 if path.stat().st_mode & 0o100 else 0o644)
+
     return task_path
