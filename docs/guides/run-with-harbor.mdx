@@ -66,6 +66,16 @@ A task where the oracle scores below 1.0, or nop scores above 0.0, can't tell a 
 
 The first run of a test-based dataset pulls or builds each task's image, so expect it to take longer than later runs.
 
+### Audit completed jobs
+
+Install `repo2rlenv[harbor]` and point the report at the two job directories containing the trial subdirectories.
+
+```bash
+repo2rlenv quality controls ./pr-runtime --oracle jobs/oracle-run --nop jobs/nop-run
+```
+
+The command reads local results and emits JSON with `total`, `failed` and a row per task. Each task needs at least one completed trial from each agent matching its full name and current Harbor checksum. Every attempt must finish cleanly and score exactly 1 for oracle or 0 for nop. A failing task sets the exit code to 1 and reports the first reason, such as `oracle_checksum_mismatch` or `nop_unexpected_reward`. Supply fresh jobs for the revision you want to check.
+
 ## Run a real agent
 
 This runs Claude Code with Sonnet, capped at $2 of agent spend per task:
