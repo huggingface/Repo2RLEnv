@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1008,6 +1009,61 @@ def _make_pipeline(require_linked_issue: bool | None) -> PRRuntimePipeline:
         llm_provider="anthropic/claude-sonnet-4-6",
     )
     return PRRuntimePipeline(gen_input, options, bootstrap=bootstrap)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Fixes https://github.com/owner/repo/issues/42",
+        "PR to fix:\r\n- https://github.com/owner/repo/issues/42\r\n"
+        "- https://github.com/other/other/issues/98",
+        "Closes [the report](https://github.com/Owner/Repo/issues/42#issuecomment-1)",
+        "Resolves https://github.com/owner/repo/issues/42.",
+        "Fixes https://github.com/other/repo/issues/31\nCloses #42",
+    ],
+)
+def test_same_project_issue_reference_drives_filter_and_instruction(body):
+    def fetch_issue(owner, name, number, *, token=None):
+        assert (owner, name, number) == ("owner", "repo", 42)
+        return "Missing context", "The callback receives no context."
+
+    pr = _make_pr(body)
+    assert _make_pipeline(require_linked_issue=True)._pre_filter(pr) is None
+    instruction = _build_instruction(
+        pr, "owner", "repo", provider=SimpleNamespace(fetch_issue=fetch_issue)
+    )
+    assert "The callback receives no context." in instruction
+    assert "github.com" not in instruction
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Fixes https://github.com/other/repo/issues/42",
+        "Fixes [#42](https://github.com/other/repo/issues/42)",
+        "Fixes https://github.com/owner/repo/pull/42",
+        "Fixes https://example.org/owner/repo/issues/42",
+        "See https://github.com/owner/repo/issues/42",
+        "<!-- Fixes https://github.com/owner/repo/issues/42 -->",
+    ],
+)
+def test_unrelated_issue_url_does_not_trigger_a_lookup(body):
+    pr = _make_pr(body)
+    assert _make_pipeline(require_linked_issue=True)._pre_filter(pr) == "no_linked_issue"
+    _build_instruction(pr, "owner", "repo", provider=SimpleNamespace())
+
+
+def test_gitlab_subgroup_issue_link():
+    url = "https://gitlab.com/org/team/repo/-/merge_requests/8"
+    body = "Fixes https://gitlab.com/org/team/repo/-/issues/46"
+    assert _linked_issue_number(body, pr_url=url) == 46
+
+
+def test_branch_title_only_skips_empty_templates():
+    pipeline = _make_pipeline(require_linked_issue=False)
+    assert pipeline._pre_filter(_make_pr("<!-- Fill me in -->", title="Stable")) == "non_bug_pr"
+    assert pipeline._pre_filter(_make_pr("Restore stable sorting.", title="Stable")) is None
+    assert pipeline._pre_filter(_make_pr("", title="Stable sort loses equal keys")) is None
 
 
 def test_pre_filter_require_linked_issue_skips_without_linked_issue():
