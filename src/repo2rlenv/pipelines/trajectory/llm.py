@@ -83,7 +83,7 @@ def ask(system_prompt: str, user_prompt: str, response_schema):
     ).hexdigest()
     cached = CACHE_DIR / f"{key}.json"
     if cached.exists():
-        return response_schema.model_validate_json(cached.read_text())
+        return response_schema.model_validate_json(cached.read_text(encoding="utf-8"))
 
     global SPENT_USD
     with _SPEND_LOCK:
@@ -110,8 +110,8 @@ def ask(system_prompt: str, user_prompt: str, response_schema):
         (CACHE_DIR / "declined").mkdir(parents=True, exist_ok=True)
         (
             CACHE_DIR / "declined" / f"{hashlib.sha256(user_prompt.encode()).hexdigest()}.json"
-        ).write_text(json.dumps(failure, default=str))
+        ).write_text(json.dumps(failure, default=str), encoding="utf-8")
         return None
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cached.write_text(parsed.model_dump_json())
+    cached.write_text(parsed.model_dump_json(), encoding="utf-8")
     return parsed

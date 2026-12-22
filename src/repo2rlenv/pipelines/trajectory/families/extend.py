@@ -262,7 +262,8 @@ class Extend(Family):
         results_file = within(scratch_dir, "results.json")
         if not results_file.exists():
             raise Reject("calibration_failed")
-        outcomes = json.loads(results_file.read_text())  # {variant: {test name: outcome}}
+        # {variant: {test name: outcome}}
+        outcomes = json.loads(results_file.read_text(encoding="utf-8"))
 
         def passes(variant: str, test: str) -> bool:
             return outcomes.get(variant, {}).get(test) == "passed"

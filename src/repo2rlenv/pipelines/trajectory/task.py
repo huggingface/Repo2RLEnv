@@ -172,7 +172,7 @@ def run_trials(
     extra_mounts: dict[Path, str],
     verifier_env: dict[str, str],
 ) -> dict[str, str]:
-    config = tomllib.loads((task_dir / "task.toml").read_text())
+    config = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
     exports = "".join(
         f"export {name}={shlex.quote(value)}\n" for name, value in verifier_env.items()
     )
@@ -263,7 +263,7 @@ def write_files(root: Path, files: dict[str, str]) -> None:
     for filename, content in files.items():
         path = within(root, filename)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path.write_text(content, encoding="utf-8")
         if path.suffix == ".sh":
             path.chmod(0o755)
 

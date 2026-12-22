@@ -164,7 +164,7 @@ class Trajectory:
 
     @classmethod
     def load(cls, path: Path) -> Trajectory:
-        data = json.loads(Path(path).read_text())
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("conversion_error"):
             raise ValueError(data["conversion_error"])
         return cls(data, Path(path))
