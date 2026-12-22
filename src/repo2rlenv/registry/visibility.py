@@ -20,6 +20,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from typing import Literal
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +70,10 @@ def _parse_ghcr_package(remote_ref: str) -> tuple[str, str] | None:
     if len(parts) != 2:
         return None
     owner, name = parts
-    # Package names with embedded `/` are valid in GHCR but encoded as part
-    # of the package identifier when hitting the API.
+    if not owner or not name or any(not segment for segment in name.split("/")):
+        return None
+    # Package names with embedded `/` are valid in GHCR and must be URL-encoded
+    # when passed as a single path segment to the GitHub Packages API.
     return owner, name
 
 
@@ -95,21 +98,22 @@ def ensure_ghcr_visibility(
         )
     owner, name = parsed
     package_full = f"{owner}/{name}"
+    encoded_name = quote(name, safe="")
     if not _gh_available():
         return VisibilityResult(
             package=package_full,
             target=target,
             success=False,
             error="gh CLI not available",
-            manual_url=f"https://github.com/users/{owner}/packages/container/{name}/settings",
+            manual_url=f"https://github.com/users/{owner}/packages/container/{encoded_name}/settings",
         )
 
     # Determine whether this is a user or org namespace.
     me = _gh_user()
     if me and me.lower() == owner.lower():
-        api_path = f"/user/packages/container/{name}"
+        api_path = f"/user/packages/container/{encoded_name}"
     else:
-        api_path = f"/orgs/{owner}/packages/container/{name}"
+        api_path = f"/orgs/{owner}/packages/container/{encoded_name}"
 
     proc = subprocess.run(
         [
@@ -144,9 +148,9 @@ def ensure_ghcr_visibility(
     except (ValueError, json.JSONDecodeError):
         pass
     manual_url = (
-        f"https://github.com/users/{owner}/packages/container/{name}/settings"
+        f"https://github.com/users/{owner}/packages/container/{encoded_name}/settings"
         if me and me.lower() == owner.lower()
-        else f"https://github.com/orgs/{owner}/packages/container/{name}/settings"
+        else f"https://github.com/orgs/{owner}/packages/container/{encoded_name}/settings"
     )
     return VisibilityResult(
         package=package_full,

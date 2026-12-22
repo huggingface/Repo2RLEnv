@@ -30,6 +30,14 @@ class TestParseGhcrPackage:
     def test_malformed_returns_none(self) -> None:
         assert _parse_ghcr_package("ghcr.io/just-one-segment:tag") is None
 
+    def test_empty_owner_or_name_returns_none(self) -> None:
+        assert _parse_ghcr_package("ghcr.io/owner/:tag") is None
+        assert _parse_ghcr_package("ghcr.io//pkg:tag") is None
+        assert _parse_ghcr_package("ghcr.io/owner/sub/:tag") is None
+
+    def test_nested_package_name(self) -> None:
+        assert _parse_ghcr_package("ghcr.io/bigorg/team/myimg:tag") == ("bigorg", "team/myimg")
+
 
 class TestEnsureGhcrVisibility:
     def test_not_a_ghcr_ref(self) -> None:
@@ -94,3 +102,24 @@ class TestEnsureGhcrVisibility:
             result.error or ""
         )
         assert result.manual_url and "github.com" in result.manual_url
+
+    def test_nested_package_name_is_url_encoded_in_api_and_manual_url(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(vis_mod, "_gh_available", lambda: True)
+        monkeypatch.setattr(vis_mod, "_gh_user", lambda: "alice")
+
+        captured: list[list[str]] = []
+
+        def fake_run(args: list[str], **kwargs: Any) -> mock.MagicMock:
+            captured.append(args)
+            return mock.MagicMock(returncode=1, stdout="", stderr='{"message": "forbidden"}')
+
+        monkeypatch.setattr("subprocess.run", fake_run)
+        result = ensure_ghcr_visibility("ghcr.io/bigorg/team/myimg:tag")
+        assert result.success is False
+        assert "/orgs/bigorg/packages/container/team%2Fmyimg" in captured[0]
+        assert (
+            result.manual_url
+            == "https://github.com/orgs/bigorg/packages/container/team%2Fmyimg/settings"
+        )

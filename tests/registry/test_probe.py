@@ -8,6 +8,7 @@ $RUN_LIVE_GHCR / $GHCR_TEST_TOKEN) exists for end-to-end verification.
 from __future__ import annotations
 
 import json
+import urllib.request
 from typing import Any
 
 import pytest
@@ -109,6 +110,16 @@ class TestPushScope:
 
     def test_empty(self) -> None:
         assert _has_push_scope([]) is False
+
+    def test_push_in_namespace_is_not_push_action(self) -> None:
+        assert _has_push_scope(["repository:push-org/r2e-bootstrap-probe:pull"]) is False
+
+    def test_wildcard_action_grants_push(self) -> None:
+        assert _has_push_scope(["repository:foo/bar:*"]) is True
+
+    def test_space_separated_scopes(self) -> None:
+        assert _has_push_scope(["repository:a/b:pull repository:a/b:push"]) is True
+        assert _has_push_scope(["repository:push-org/a:pull repository:other/b:pull"]) is False
 
 
 # --------------------------------------------------------------------------
@@ -403,3 +414,210 @@ class TestSelectBest:
             self._make_result(RegistryKind.DOCKER_HUB, pushable=False),
         ]
         assert select_best(results) is None
+
+
+class TestCredentialResolutionAndAuthEdges:
+    def test_inline_lookup_matches_normalized_docker_hub_v1_key(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _inline_auth_config(tmp_path, monkeypatch, host="https://index.docker.io/v1/")
+        monkeypatch.delenv("DOCKER_USERNAME", raising=False)
+        monkeypatch.delenv("DOCKERHUB_USERNAME", raising=False)
+        monkeypatch.delenv("DOCKER_TOKEN", raising=False)
+        monkeypatch.delenv("DOCKERHUB_TOKEN", raising=False)
+        auth = RegistryAuth("index.docker.io", RegistryKind.DOCKER_HUB, CredentialSource.INLINE)
+        assert probe_mod._resolve_credential(auth, auth.host) == ("user", "pass")
+
+    def test_inline_lookup_matches_scheme_prefixed_ghcr_key(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _inline_auth_config(tmp_path, monkeypatch, host="https://ghcr.io/")
+        monkeypatch.delenv("GHCR_TOKEN", raising=False)
+        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+        auth = RegistryAuth("ghcr.io", RegistryKind.GHCR, CredentialSource.INLINE)
+        assert probe_mod._resolve_credential(auth, auth.host) == ("user", "pass")
+
+    def test_credstore_falls_back_to_docker_hub_v1_server_url(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("DOCKER_USERNAME", raising=False)
+        monkeypatch.delenv("DOCKERHUB_USERNAME", raising=False)
+        monkeypatch.delenv("DOCKER_TOKEN", raising=False)
+        monkeypatch.delenv("DOCKERHUB_TOKEN", raising=False)
+        seen: list[str] = []
+
+        def fake_helper(helper: str, host: str) -> tuple[str, str] | None:
+            seen.append(host)
+            if host == "https://index.docker.io/v1/":
+                return ("hubuser", "hubsecret")
+            return None
+
+        monkeypatch.setattr(probe_mod, "_docker_credential_helper_get", fake_helper)
+        auth = RegistryAuth(
+            "index.docker.io", RegistryKind.DOCKER_HUB, CredentialSource.CREDSTORE, helper="desktop"
+        )
+        assert probe_mod._resolve_credential(auth, auth.host) == ("hubuser", "hubsecret")
+        assert seen == ["index.docker.io", "https://index.docker.io/v1/"]
+
+    def test_env_credential_does_not_match_docker_io_substring_hosts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DOCKER_USERNAME", "u")
+        monkeypatch.setenv("DOCKER_TOKEN", "t")
+        assert probe_mod._env_credential("evil-docker.io.example.com") is None
+        assert probe_mod._env_credential("notindex.docker.io") is None
+        assert probe_mod._env_credential("index.docker.io") == ("u", "t")
+
+    def test_realm_with_existing_query_uses_ampersand(
+        self, fake_http: _FakeHTTP, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _inline_auth_config(tmp_path, monkeypatch)
+        host = "ghcr.io"
+        fake_http.respond(
+            "GET",
+            f"https://{host}/v2/",
+            401,
+            headers={
+                "www-authenticate": (
+                    f'Bearer realm="https://{host}/token?client=r2e",service="{host}"'
+                )
+            },
+        )
+        fake_http.respond(
+            "GET",
+            f"https://{host}/token?client=r2e&service={host}&scope=repository:org/r2e-bootstrap-probe:pull,push",
+            200,
+            body=json.dumps({"token": "tok"}).encode(),
+        )
+        result = probe(_make_auth(), "org", levels=(1, 2))
+        assert result.authenticated is True
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            "https://storage.example.org/session",
+            "//storage.example.org/session",
+            "http://registry.example.org/session",
+            "https://registry.example.org:8443/session",
+            "https://[invalid",
+        ],
+    )
+    def test_l4_cleanup_stays_on_registry_origin(self, fake_http: _FakeHTTP, location: str):
+        host = "registry.example.org"
+        url = f"https://{host}/v2/org/r2e-bootstrap-probe/blobs/uploads/"
+        fake_http.respond("POST", url, 202, headers={"location": location})
+        assert probe_mod._l4_can_write(host, "org", "Basic fixture", 1) == (True, None)
+        assert [method for method, *_ in fake_http.calls] == ["POST"]
+
+    def test_auth_is_only_on_initial_request(self, monkeypatch):
+        calls = []
+
+        def capture(req, *, timeout):
+            calls.append(req)
+            raise TimeoutError
+
+        monkeypatch.setattr(urllib.request, "urlopen", capture)
+        with pytest.raises(probe_mod.ProbeError):
+            probe_mod._http_request(
+                "GET",
+                "https://registry.example.org/v2/",
+                headers={"Authorization": "Basic fixture"},
+            )
+        (request,) = calls
+        assert request.get_header("Authorization") == "Basic fixture"
+        assert "Authorization" not in request.headers
+
+    def test_l4_cancel_resolves_relative_location_without_leading_slash(
+        self, fake_http: _FakeHTTP, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _inline_auth_config(tmp_path, monkeypatch)
+        host = "ghcr.io"
+        fake_http.respond(
+            "GET",
+            f"https://{host}/v2/",
+            401,
+            headers={"www-authenticate": f'Bearer realm="https://{host}/token",service="{host}"'},
+        )
+        fake_http.respond(
+            "GET",
+            f"https://{host}/token?service={host}&scope=repository:org/r2e-bootstrap-probe:pull,push",
+            200,
+            body=json.dumps(
+                {"token": "tok", "scope": "repository:org/r2e-bootstrap-probe:pull,push"}
+            ).encode(),
+        )
+        fake_http.respond(
+            "HEAD",
+            f"https://{host}/v2/org/r2e-bootstrap-probe/manifests/latest",
+            404,
+        )
+        fake_http.respond(
+            "POST",
+            f"https://{host}/v2/org/r2e-bootstrap-probe/blobs/uploads/",
+            202,
+            headers={"location": "sess-uuid?_state=abc"},
+        )
+        fake_http.respond(
+            "DELETE",
+            f"https://{host}/v2/org/r2e-bootstrap-probe/blobs/uploads/sess-uuid?_state=abc",
+            204,
+        )
+        result = probe(_make_auth(), "org")
+        assert result.is_pushable is True
+        delete_calls = [url for method, url, _, _ in fake_http.calls if method == "DELETE"]
+        assert delete_calls == [
+            f"https://{host}/v2/org/r2e-bootstrap-probe/blobs/uploads/sess-uuid?_state=abc"
+        ]
+
+    def test_basic_auth_registry_requires_and_forwards_credentials(
+        self, fake_http: _FakeHTTP, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        host = "localhost:5000"
+        # Missing credentials -> must NOT report authenticated=True on 401 Basic challenge.
+        fake_http.respond(
+            "GET",
+            f"http://{host}/v2/",
+            401,
+            headers={"www-authenticate": 'Basic realm="Registry"'},
+        )
+        no_creds = RegistryAuth(host, RegistryKind.LOCAL, CredentialSource.EMPTY)
+        denied = probe(no_creds, "r2e", levels=(1, 2))
+        assert denied.reachable is True
+        assert denied.authenticated is False
+
+        # Valid inline credentials -> verifies Basic auth on /v2/ and forwards header to L3/L4.
+        _inline_auth_config(tmp_path, monkeypatch, host=host)
+        fake_http.respond(
+            "GET",
+            f"http://{host}/v2/",
+            401,
+            headers={"www-authenticate": 'Basic realm="Registry"'},
+        )
+        fake_http.respond("GET", f"http://{host}/v2/", 200)
+        fake_http.respond("HEAD", f"http://{host}/v2/r2e/r2e-bootstrap-probe/manifests/latest", 404)
+        fake_http.respond(
+            "POST",
+            f"http://{host}/v2/r2e/r2e-bootstrap-probe/blobs/uploads/",
+            202,
+            headers={"location": "/v2/r2e/r2e-bootstrap-probe/blobs/uploads/u1"},
+        )
+        fake_http.respond(
+            "DELETE",
+            f"http://{host}/v2/r2e/r2e-bootstrap-probe/blobs/uploads/u1",
+            204,
+        )
+        with_creds = RegistryAuth(host, RegistryKind.LOCAL, CredentialSource.INLINE)
+        ok = probe(with_creds, "r2e")
+        assert ok.is_pushable is True
+        head_headers = next(hdrs for method, _, hdrs, _ in fake_http.calls if method == "HEAD")
+        post_headers = next(hdrs for method, _, hdrs, _ in fake_http.calls if method == "POST")
+        assert head_headers.get("Authorization", "").startswith("Basic ")
+        assert post_headers.get("Authorization", "").startswith("Basic ")
+
+    def test_401_without_supported_challenge_fails_l2(self, fake_http: _FakeHTTP) -> None:
+        host = "localhost:5000"
+        fake_http.respond("GET", f"http://{host}/v2/", 401, headers={})
+        auth = RegistryAuth(host, RegistryKind.LOCAL, CredentialSource.EMPTY)
+        result = probe(auth, "r2e", levels=(1, 2))
+        assert result.reachable is True
+        assert result.authenticated is False
