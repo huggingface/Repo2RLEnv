@@ -506,6 +506,7 @@ def _slice_test_output(output: str) -> str:
 
 def validate_pr(
     *,
+    pre_patch: str | None = None,
     sandbox: DockerSandbox,
     base_commit: str,
     patch: str,
@@ -565,15 +566,15 @@ def validate_pr(
         # npm/yarn scripts and jest/mocha/vitest settings resolved against base, once.
         test_cmds = freeze_node_commands(test_cmds, read_base)
 
-        # Stage 1: pre-fix (apply test_patch only) — captures the "buggy" baseline.
+        # Stage 1: pre-fix (include the supplied chain prefix, if any) — captures the "buggy" baseline.
         stage = host.stage()
         pre_script = _build_stage_script(
             base_commit,
-            apply_patch=None,
+            apply_patch=pre_patch,
             apply_test_patch=test_patch,
             test_cmds=test_cmds,
             language=language,
-            staged=_stage(stage, test_patch=test_patch),
+            staged=_stage(stage, patch=pre_patch, test_patch=test_patch),
             keep_collecting=True,
             test_timeout=_test_timeout(timeout),
             max_submission_bytes=max_submission_bytes,

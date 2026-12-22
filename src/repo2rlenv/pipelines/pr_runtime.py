@@ -1421,6 +1421,11 @@ class PRRuntimePipeline:
             )
 
         owner, name = self.input.repo.owner_name
+        if self.options.chain:
+            from repo2rlenv.pipelines.pr_runtime_chain import run_chain
+
+            return run_chain(self, out_dir)
+
         logger.info("listing merged PRs for %s/%s (limit=%d)", owner, name, self.options.limit)
         try:
             prs = self._provider.list_merged_prs(
