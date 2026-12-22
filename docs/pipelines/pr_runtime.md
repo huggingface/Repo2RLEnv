@@ -153,7 +153,9 @@ isn't written to the journal.
 Run the same command again with `--resume` to continue. A skipped PR is kept, and so
 is an emitted one whose task directory, directly inside the output directory, still
 has the recorded bundle hash. Errors, the PR that was running when the run stopped,
-and missing or edited tasks are processed again. An edited task is deleted first.
+and missing or edited tasks are processed again. Before regenerating a task,
+the controller moves its previous directory to a unique sibling backup such as
+`./.ds.previous-abc123/<task>`. Review or remove old backups separately.
 `push` rewrites tasks in place, so finish resuming before you push. Add
 `--pipeline-opt retry_skipped=true` to also retry skips, such as `no_fail_to_pass`
 on a flaky repository. The final summary counts both runs.

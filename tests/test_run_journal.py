@@ -55,7 +55,7 @@ def _run(out, outcomes, *, resume=False, retry_skipped=False, run_fingerprint=No
     )
     skip_reasons: dict[str, int] = {}
     processed = []
-    for cid in journal.walk(list(outcomes), str, skip_reasons):
+    for cid in journal.walk(list(outcomes), str, skip_reasons, task_name=lambda c: f"task-{c}"):
         processed.append(cid)
         outcome = outcomes[cid]
         if isinstance(outcome, BaseException):
@@ -268,7 +268,7 @@ def test_a_moved_branch_is_refused_with_the_revision_to_pass(out):
         CandidateJournal(out, "pr_runtime", moved, resume=True)
 
 
-def test_an_edited_task_leaves_nothing_behind(out):
+def test_edited_tasks_are_preserved_outside_the_dataset(out):
     _run(out, {"a": "emit", "b": "emit"})
     clean = _journal(out)["candidates"]["a"]["bundle_hash"]
     for name in ("task-a", "task-b"):
@@ -280,6 +280,22 @@ def test_an_edited_task_leaves_nothing_behind(out):
     assert _journal(out)["candidates"]["a"]["bundle_hash"] == clean
     assert not (out / "task-a" / "tests" / "extra.py").exists()
     assert not (out / "task-b").exists()
+    saved = out.parent.glob(".dataset.previous-*/task-*/tests/extra.py")
+    assert sorted(p.parent.parent.name for p in saved) == ["task-a", "task-b"]
+
+
+def test_journal_cannot_redirect_cleanup_to_a_sibling(out):
+    _run(out, {"a": "emit"})
+    other = out / "notes"
+    other.mkdir()
+    (other / "local.txt").write_text("keep this")
+    record = _journal(out)
+    record["candidates"]["a"]["task"] = other.name
+    journal_path(out).write_text(json.dumps(record))
+
+    _, processed, _ = _run(out, {"a": "emit"}, resume=True)
+    assert processed == ["a"]
+    assert (other / "local.txt").read_text() == "keep this"
 
 
 def test_a_symlinked_task_is_replaced_without_writing_through_it(out, tmp_path):

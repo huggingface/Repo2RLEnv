@@ -1457,7 +1457,12 @@ class PRRuntimePipeline:
         sandbox = None  # lazy-init for the validation loop
 
         try:
-            for pr in journal.walk(prs, lambda pr: f"pr:{pr.number}", skip_reasons):
+            for pr in journal.walk(
+                prs,
+                lambda pr: f"pr:{pr.number}",
+                skip_reasons,
+                task_name=lambda pr: f"{owner}__{name}-{pr.number}",
+            ):
                 pr_label = f"{owner}/{name}#{pr.number}"
                 try:
                     # Pre-validation skip filters

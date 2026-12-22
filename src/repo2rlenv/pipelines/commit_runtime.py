@@ -333,7 +333,12 @@ class CommitRuntimePipeline:
                 )
 
             try:
-                for commit in journal.walk(candidates, lambda c: f"commit:{c.sha}", skip_reasons):
+                for commit in journal.walk(
+                    candidates,
+                    lambda c: f"commit:{c.sha}",
+                    skip_reasons,
+                    task_name=lambda c: f"{owner}__{name}-{c.sha[:12]}",
+                ):
                     label = f"{owner_name}@{commit.sha[:12]}"
 
                     # Metadata-level filters (cheap)

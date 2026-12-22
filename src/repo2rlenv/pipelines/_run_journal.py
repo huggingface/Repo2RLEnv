@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import shutil
+import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any, TypeVar
@@ -157,6 +157,7 @@ class CandidateJournal:
             raise ValueError("retry_skipped only applies to a resumed run (--resume)")
         self.out_dir = out_dir
         self.path = journal_path(out_dir)
+        self.resume = resume
         self.retry_skipped = retry_skipped
         self.resumed = 0
         self.resumed_emitted = 0
@@ -240,20 +241,22 @@ class CandidateJournal:
             return None
         return self.out_dir / name
 
-    def _discard(self, entry: dict[str, Any] | None) -> None:
-        """Remove an emitted task that no longer verifies, before its candidate is redone.
+    def _preserve_previous(self, expected_name: str) -> None:
+        """Move stale output aside without following links or deleting user edits.
 
-        The emitter writes over an existing directory, so a leftover file would end
-        up in the new task, and the old task would stay if the candidate is now
-        skipped. A symlink is unlinked, never followed.
+        Only use the candidate's independently computed destination. A journal
+        entry must never choose which directory to move.
         """
-        task = self._child(entry.get("task")) if entry and entry["outcome"] == "emit" else None
+        task = self._child(expected_name)
         if task is None:
+            raise JournalMismatchError("expected a direct child of the task output directory")
+        if not task.is_symlink() and not task.exists():
             return
-        if task.is_symlink():
-            task.unlink()
-        elif task.is_dir():
-            shutil.rmtree(task)
+        backup = Path(
+            tempfile.mkdtemp(prefix=f".{self.out_dir.name}.previous-", dir=self.out_dir.parent)
+        )
+        task.rename(backup / task.name)
+        logger.info("preserved previous %s under %s", task.name, backup)
 
     def emitted(self, task_name: str) -> None:
         """Mark the candidate being processed as written to `task_name`."""
@@ -283,6 +286,8 @@ class CandidateJournal:
         candidates: Iterable[T],
         key: Callable[[T], str],
         skip_reasons: dict[str, int],
+        *,
+        task_name: Callable[[T], str],
     ) -> Iterator[T]:
         """Yield the candidates still to process and record each one's outcome.
 
@@ -295,7 +300,10 @@ class CandidateJournal:
         save_record(self.path, self.record)
         for candidate in candidates:
             cid = key(candidate)
+            expected = task_name(candidate)
             entry = self.record["candidates"].get(cid)
+            if entry and entry["outcome"] == "emit" and entry.get("task") != expected:
+                entry = None
             if self._reusable(cid, entry):
                 self.resumed += 1
                 if entry["outcome"] == "emit":
@@ -303,7 +311,8 @@ class CandidateJournal:
                 else:
                     skip_reasons[entry["reason"]] = skip_reasons.get(entry["reason"], 0) + 1
                 continue
-            self._discard(entry)
+            if self.resume:
+                self._preserve_previous(expected)
             before = dict(skip_reasons)
             self._emitted_task = None
             yield candidate

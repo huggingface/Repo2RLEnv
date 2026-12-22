@@ -398,3 +398,14 @@ def test_an_emitted_task_can_be_inspected_under_any_umask(tmp_path, umask):
 
     assert inspect_bundle(path)["bundle_hash"].startswith("sha256:")
     assert os.access(path / "tests" / "test.sh", os.X_OK)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")
+def test_reemitting_preserves_unrelated_file_modes(tmp_path: Path):
+    task = _make_task()
+    out = write_harbor_task(task, tmp_path)
+    notes = out / "notes"
+    notes.write_text("private", encoding="utf-8")
+    notes.chmod(0o600)
+    write_harbor_task(task, tmp_path)
+    assert notes.stat().st_mode & 0o777 == 0o600
