@@ -1,11 +1,21 @@
 ---
 title: "Remote execution"
-description: "Set up Modal or Daytona credentials, a campaign budget, a runtime wheel and a worker, so research recipes, Tasksmith and the quality loop can run target code remotely."
+description: "Choose HF Jobs for remote Dockerfile builds or set up Modal and Daytona workers for research recipes, Tasksmith and the quality loop."
 ---
 
 [Research recipes](../concepts/glossary.mdx#research-recipe), [Tasksmith](../concepts/glossary.mdx#tasksmith) and the quality loop never run target code on your machine. Your machine is the controller: it calls models, keeps the accounts and assembles task files, while every build, test and model-written program runs on a remote Modal or Daytona worker. This guide sets up what those three share: provider credentials, a [campaign](../concepts/glossary.mdx#campaign) budget, a runtime wheel and a worker.
 
-Native pipelines don't need any of this: they run on your machine with local Docker.
+### Choose where to run
+
+| Goal | Backend | What you need |
+|---|---|---|
+| Build a trusted Dockerfile and optionally test the published image | [HF Jobs](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs) | A Hub account with Jobs billing, private buckets and Container Repos |
+| Let an agent figure out a build, or validate native pipeline candidates | Docker | A Docker daemon on the machine running the command |
+| Run research recipes, Tasksmith or quality reviews | Modal or Daytona | Follow the worker setup below |
+
+`repo2rlenv bootstrap --provider hf-jobs` submits a build directly to the Hub. It skips the worker setup below. A smoke command starts a second paid Job. Neither Job runs Harbor trials.
+
+### How remote workers run
 
 ```mermaid
 flowchart LR

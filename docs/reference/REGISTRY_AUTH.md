@@ -27,8 +27,9 @@ existing container's visibility or silently switches registries. Container
 storage and egress count toward the owner's [Hub usage](https://huggingface.co/docs/hub/containers#pricing).
 
 To use a different container repo, create it first and pass its full path.
-The same option publishes a standalone bootstrap build. Without it, standalone
-bootstrap keeps the image local.
+With Docker, standalone bootstrap keeps images local unless you pass
+`--image-registry`. [HF Jobs](./BOOTSTRAP.md#build-on-hugging-face-jobs)
+always publishes the image and creates a private container repo by default.
 
 ```bash
 repo2rlenv push ./tasks my-org/my-dataset --image-registry cr.hf.co/my-org/shared-images

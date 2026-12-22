@@ -385,7 +385,6 @@ def _publish_container(container: ContainerRepo, tag: str) -> str:
 def _bootstrap_from_user_dockerfile(
     repo: RepoSpec,
     spec: BootstrapSpec,
-    llm: LLMSpec,
     token: str | None,
     *,
     force: bool,
@@ -472,7 +471,7 @@ def _bootstrap_from_user_dockerfile(
             smoke_passed=True,  # no agent ran a smoke; trust the user
             iterations=0,
             build_time_sec=round(time.monotonic() - start, 2),
-            llm_provider=llm.qualified_name,
+            llm_provider="none",
             llm_cost_estimate_usd=0.0,
             dockerfile_reconstruction=dockerfile.read_text(encoding="utf-8"),
             pushed_to_registry=pushed,
@@ -515,7 +514,7 @@ def _reconstruct_dockerfile(base_image: str, turns: list) -> str:
 def ensure_bootstrap(
     repo: RepoSpec,
     spec: BootstrapSpec,
-    llm: LLMSpec,
+    llm: LLMSpec | None = None,
     auth: AuthSpec | None = None,
     *,
     force: bool = False,
@@ -527,7 +526,7 @@ def ensure_bootstrap(
     """Return a working bootstrap image for (repo, ref). Cached after first call.
 
     Resolution order:
-      1. If `spec.user_dockerfile` is set → build it directly, no agent loop
+      1. Build a supplied Dockerfile on the selected provider, reusing its cache
       2. If cache hit at (repo, ref) → return cached result
       3. Else → run the agent loop in a fresh Docker sandbox
 
@@ -535,13 +534,19 @@ def ensure_bootstrap(
     """
     if not spec.enabled:
         raise BootstrapError("bootstrap is disabled (spec.enabled=False)")
+    auth = auth or AuthSpec()
+    if spec.provider == "hf-jobs":
+        from repo2rlenv.bootstrap.hf_jobs import build_on_hf
+
+        return build_on_hf(repo, spec, auth, force=force, on_phase=on_phase)
+    if llm is None and spec.user_dockerfile is None:
+        raise BootstrapError("Agent bootstrap requires an LLM or a supplied Dockerfile")
     if not is_docker_available():
         raise BootstrapError(
             "Docker daemon is not running. Start Docker Desktop / dockerd, "
             "or run bootstrap inside a sandbox that has Docker available."
         )
 
-    auth = auth or AuthSpec()
     token = resolve_repo_token(repo, auth)
     if repo.access == "private" and not token:
         raise BootstrapError(
@@ -571,9 +576,7 @@ def ensure_bootstrap(
 
     # Honor user_dockerfile override — skip agent loop entirely
     if spec.user_dockerfile is not None:
-        return _bootstrap_from_user_dockerfile(
-            repo, spec, llm, token, force=force, container=container
-        )
+        return _bootstrap_from_user_dockerfile(repo, spec, token, force=force, container=container)
 
     def _emit(phase: str, details: dict | None = None) -> None:
         if on_phase is not None:

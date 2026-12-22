@@ -152,6 +152,18 @@ tar -xzf ./hf-ml-tasksmith/tasks.tar.gz -C ./hf-ml-tasksmith
 repo2rlenv tasks list ./hf-ml-tasksmith/tasks
 ```
 
+## Build remotely with Hugging Face Jobs
+
+Have a trusted Dockerfile? Build it against a Git commit without a local Docker
+daemon or a model key. This starts a **paid** Job and publishes a private image.
+
+```bash
+repo2rlenv bootstrap --provider hf-jobs --repo my-org/my-repo --dockerfile ./Dockerfile
+```
+
+[HF Jobs setup and smoke tests](docs/reference/BOOTSTRAP.md#build-on-hugging-face-jobs)
+cover permissions, costs and reuse. Native candidate validation still uses Docker.
+
 ## Publish native tasks
 
 ```bash

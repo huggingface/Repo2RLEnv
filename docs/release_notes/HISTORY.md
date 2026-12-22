@@ -9,6 +9,11 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 The next minor release is **0.10.0**.
 
+- **Build on [Hugging Face Jobs](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs).**
+  Run `repo2rlenv bootstrap --provider hf-jobs --repo owner/repo --dockerfile ./Dockerfile`
+  to build a trusted commit remotely and pin the published image by digest.
+  Add `--smoke-command` to test it in a second paid Job. Native candidate validation still uses Docker.
+
 - **Publish bootstrap images alongside datasets.** By default, `repo2rlenv push`
   uses the matching [HF Container Repo](../reference/REGISTRY_AUTH.md).
   Enable Container Repos and grant write access before publishing. To keep using

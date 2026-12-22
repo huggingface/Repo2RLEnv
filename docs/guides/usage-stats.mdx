@@ -56,7 +56,7 @@ when it finishes or raises an exception. A run that considers 10 candidates and 
 | Question | Allowed information |
 | --- | --- |
 | Which features get used? | Built-in pipeline or recipe, Tasksmith run or batch, or CLI tool (`validate`, `quality`, `bootstrap`, `push`). CLI or Python entry point and input category. |
-| What runs where? | Package release, Python minor version, OS family, selected sandbox backend, CPU or GPU when requested, Pi or OpenCode for Tasksmith. |
+| What runs where? | Package release, Python minor version, OS family, selected backend (including `hf-jobs` for remote bootstrap), CPU or GPU when requested, Pi or OpenCode for Tasksmith. |
 | Where does generation stall? | Duration band, result category, input and output bands, yield band and the most frequent skip reason from a short fixed list. |
 
 Unknown names fall into a fixed category or the report is discarded. Explicitly private repository and output settings suppress reports, including `--access private`, `--visibility private` and `push --private`. Automatic access detection, local inputs and Tasksmith runs do not guarantee suppression. Set `REPO2RLENV_USAGE=0` for sensitive workloads.

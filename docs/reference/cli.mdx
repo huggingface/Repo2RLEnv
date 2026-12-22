@@ -50,7 +50,7 @@ repo2rlenv generate [--config FILE] [--repo REPO] [--pipeline NAME] [--recipe NA
 `generate` routes on `--recipe`:
 
 - **Native repository pipelines** run on your machine. `pr_diff` only mines and
-  packages; runtime pipelines need Docker and a bootstrap model unless reusing a build.
+  packages; native runtime validation needs Docker. Supply a bootstrap model or a trusted Dockerfile.
 - **Trajectory generation** uses `--config examples/trajectory-to-env.yaml` and
   Docker. Repair replays a recorded fix without a model; build, extend and QA
   require one. This path does not use the shared repository bootstrap.
@@ -199,10 +199,13 @@ repo2rlenv pull FineEnvs/repo2rlenv-pr-runtime ./pr-runtime --task encode__httpx
 
 ## bootstrap
 
-Build and cache a working Docker image for a repository with an LLM agent, without generating tasks. A later `generate` against the same repository and commit reuses the cached image.
+Build and cache an image for a Git ref. Choose a Docker agent, a Dockerfile on
+the current host, or a [remote HF Jobs build](BOOTSTRAP.md#build-on-hugging-face-jobs).
 
 ```bash
-repo2rlenv bootstrap --repo REPO --llm PROVIDER/MODEL [--ref REF] [--max-spend-usd N] ...
+repo2rlenv bootstrap --repo REPO --llm PROVIDER/MODEL
+repo2rlenv bootstrap --repo REPO --dockerfile PATH
+repo2rlenv bootstrap --repo REPO --provider hf-jobs --dockerfile PATH [--smoke-command CMD]
 ```
 
 | Flag | Default | Description |
@@ -210,17 +213,22 @@ repo2rlenv bootstrap --repo REPO --llm PROVIDER/MODEL [--ref REF] [--max-spend-u
 | `--repo REPO` | required | GitHub `owner/name` or URL. |
 | `--ref REF` | `HEAD` | Branch, tag or commit. |
 | `--access` | `auto` | `public`, `private` or `auto`. |
-| `--llm PROVIDER/MODEL` | required | Model that drives the build agent. |
+| `--provider` | `docker` | `docker` or `hf-jobs`. HF Jobs uses paid remote compute and publishes the result. |
+| `--dockerfile PATH` | none | Trusted local Dockerfile to use with the selected commit. Required for HF Jobs. |
+| `--hf-namespace NAME` | signed-in user | Account billed for HF Jobs and temporary bucket storage. |
+| `--hf-flavor NAME` | `cpu-basic` | Hardware for build and optional smoke Jobs. |
+| `--smoke-command CMD` | none | Run `/bin/sh -ec CMD` in a second HF Job from the image digest. |
+| `--llm PROVIDER/MODEL` | none | Model for the Docker build agent. Omit when using a Dockerfile. |
 | `--llm-endpoint URL` | none | Self-hosted OpenAI-compatible server for `--llm`. |
 | `--llm-key-env VAR` | provider default | Environment variable that holds the API key. |
 | `--max-iterations N` | `25` | Maximum agent turns. |
 | `--max-seconds N` | `1800` | Wall-clock limit. |
 | `--cache-dir DIR` | `$R2E_CACHE_DIR`, else `./workspace/bootstrap` | Image cache root. |
-| `--image-registry PREFIX` | none | Publish the image to an existing `cr.hf.co/owner/name` or another registry prefix. |
-| `--platform` | `linux/amd64` | `linux/amd64` or `linux/arm64`. |
+| `--image-registry PREFIX` | provider-specific | HF Jobs defaults to a private container and accepts an existing `cr.hf.co/owner/name`. Docker defaults to local and also accepts other registry prefixes. |
+| `--platform` | `linux/amd64` | Docker also supports `linux/arm64`. HF Jobs builds require `linux/amd64`. |
 | `--language LANG` | auto-detect | `python`, `node`, `go`, `rust`, `java` or `c_cpp`. |
 | `--base-image IMAGE` | per language | Base image, such as `ubuntu:24.04`. |
-| `--max-spend-usd N` | `5.0` | Abort when cumulative LLM cost passes this; `0` removes the cap. |
+| `--max-spend-usd N` | `5.0` | Agent LLM limit. HF Jobs uses `--max-seconds` and rejects this flag. |
 | `--force` | off | Ignore the cache and rebuild. |
 
 The agent's turn limit comes from `--max-iterations` here. Inside `generate`, it comes from the bootstrap spec (default `20`; set it with `--bootstrap-opt max_iterations=N`). [Bootstrap](BOOTSTRAP.md) explains the cache and the agent loop.

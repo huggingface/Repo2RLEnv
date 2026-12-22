@@ -90,7 +90,7 @@ def _send(event: dict[str, str]) -> None:
 def worker_backend(provider: str) -> None:
     """Record only the worker type that the controller actually selected."""
     current = _current.get()
-    if current is not None and provider in ("modal", "daytona"):
+    if current is not None and provider in ("modal", "daytona", "hf-jobs"):
         current["backend"] = provider
 
 

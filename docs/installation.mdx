@@ -125,7 +125,8 @@ Prefer a fresh, supported installation when upgrading.
 | Hugging Face | `hf auth login` or `HF_TOKEN` | Hub downloads and publication; writes need permission |
 | Modal | `uv run modal setup`, or `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` | Modal workers and trials |
 | Daytona | `DAYTONA_API_KEY` | Daytona workers and trials |
-| Container registry | GHCR or Docker Hub credentials | Distribution of native bootstrap images |
+| [HF Container Repos](reference/REGISTRY_AUTH.md) | `hf auth login` or `HF_TOKEN` with container write access | Default registry for local bootstrap images when publishing |
+| [HF Jobs](reference/BOOTSTRAP.md#build-on-hugging-face-jobs) | The same Hub login, private bucket access and Jobs billing | Remote Dockerfile builds and optional smoke tests |
 
 Model selection is explicit through `--llm provider/model` or workflow options.
 `--llm-key-env` selects a credential variable and `--llm-endpoint` supports a

@@ -258,28 +258,31 @@ The diff-similarity reward function lives in [`src/repo2rlenv/reward.py:calculat
 
 ## Image distribution (v0.2.0+)
 
-Sandbox-required tasks (`pr_runtime`, `commit_runtime`, …) ship an `environment/Dockerfile` whose `FROM <ref>` line points at the *bootstrap image*, the working Docker environment for the source repo. At generate time the ref is `local/r2e-bootstrap/...`, which no other machine can pull. `repo2rlenv push` rewrites it in place to one of two reproducible forms:
+Native runtime tasks use a bootstrap image in `environment/Dockerfile`.
+`repo2rlenv push` records the publication mode under
+`[metadata.repo2env.reproducibility]` in `task.toml`.
 
-| Mode | `FROM` ref | Reproducibility |
-|---|---|---|
-| `registry` | `ghcr.io/<owner>/r2e-bootstrap-<slug>@sha256:...` (or ECR / ACR / GCP AR / Docker Hub equivalent) | **Bit-exact**: the registry digest is immutable |
-| `inline_dockerfile` | full apt-get / pip / ... recipe baked into `environment/Dockerfile`, no `FROM <registry>` reference | **Recipe-level**: assumes mirrors stay stable; rebuilds from scratch on every `harbor run` |
-
-The mode that was chosen is recorded in `[metadata.repo2env.reproducibility]` (see the `task.toml` example above), along with `pushed_at`, `pushed_by` and, for inline mode, `inline_recipe_source` ∈ `{user_dockerfile, agent_replay}`.
-
-`repo2rlenv push` decides which mode to use by running the **OCI Distribution Spec L1–L4 probe protocol** against every registry it finds credentials for in `~/.docker/config.json`. The probe never pushes anything to your registry. It confirms reachability, auth, read and write access by starting a blob-upload session and cancelling it straight away. Run `repo2rlenv push --check-auth` to see the probe output for your machine.
-
-Push flags:
-
-| Flag | Behaviour |
+| Mode | How another machine runs the task |
 |---|---|
-| (default) | Auto-detect a verified registry; fall back to inline-Dockerfile mode with a warning if none |
-| `--image-registry <prefix>` | Force a specific registry (e.g. `ghcr.io/myorg`); probed for write access before push |
-| `--inline-dockerfile` | Skip image push; bake the recipe into each task. Recipe-level reproducibility. |
-| `--require-registry` | Hard-fail if no verified registry is available (CI / launch mode). No silent fallback. |
-| `--skip-image-push` | Rewrite tasks against a remote ref that already exists at the registry. No `docker push`. |
-| `--image-visibility public\|private\|inherit` | Visibility for the pushed image (GHCR auto-flips via the GitHub API). Default: match dataset. |
-| `--check-auth` | Probe every detected registry and exit. `--fast` skips L3/L4; `--json` for CI. |
+| `registry` | Pull a pinned image such as `cr.hf.co/my-org/my-dataset@sha256:…`. Private images require pull access. |
+| `inline_dockerfile` | Rebuild from the recorded recipe. Results depend on the availability of dependencies and mirrors. |
+
+Local bootstrap images go to the HF Container Repo matching the dataset by
+default. [HF Jobs builds](./BOOTSTRAP.md#build-on-hugging-face-jobs) already
+have a digest. Publication verifies it in the original container repo.
+An access or visibility mismatch stops HF publication.
+
+| Push option | Effect |
+|---|---|
+| `--check-auth . my-org/my-dataset` | Check the HF destination before publishing. Add `--json` for CI. |
+| `--image-registry PREFIX` | Select another existing HF container repo or an explicit registry such as `ghcr.io/my-org`. |
+| `--image-visibility public\|private\|inherit` | Choose visibility. The default follows the dataset. Existing HF repos keep their visibility. |
+| `--skip-image-push` | Resolve existing registry images without uploading them. |
+| `--require-registry` | Require a registry digest when an alternative registry would otherwise fall back to a recipe. |
+| `--inline-dockerfile` | Ship a rebuild recipe for a local bootstrap image when its build steps are available. |
+
+See [registry authentication](./REGISTRY_AUTH.md) and the
+[publishing guide](../guides/publishing.mdx) for setup and examples.
 
 ## Conformance
 

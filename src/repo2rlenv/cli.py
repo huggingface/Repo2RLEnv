@@ -75,23 +75,23 @@ def _parse_pipeline_opts(
 
 
 def _apply_bootstrap_opts(bspec: BootstrapSpec, items: list[str] | None) -> BootstrapSpec:
-    """Apply repeated --bootstrap-opt key=value overrides to a BootstrapSpec.
-
-    Each update is re-validated so values are converted to the field's type
-    (str -> Path for cache_dir, etc.); `model_copy(update=...)` would skip that.
-    """
+    """Validate related overrides together so the order of flags does not matter."""
     from pydantic import ValidationError
 
     from repo2rlenv.spec.input import BootstrapSpec
 
-    for k, v in _parse_pipeline_opts(items, flag="--bootstrap-opt").items():
+    values = _parse_pipeline_opts(items, flag="--bootstrap-opt")
+    for k in values:
         if k not in BootstrapSpec.model_fields:
             raise SystemExit(f"--bootstrap-opt: unknown BootstrapSpec field {k!r}")
-        try:
-            bspec = BootstrapSpec.model_validate({**bspec.model_dump(), k: v})
-        except ValidationError as exc:
-            raise SystemExit(f"--bootstrap-opt {k}={v!r}: {exc}") from exc
-    return bspec
+    try:
+        return BootstrapSpec.model_validate({**bspec.model_dump(), **values})
+    except ValidationError as exc:
+        raise SystemExit(f"--bootstrap-opt: {exc}") from exc
+
+
+def _hf_build_phase(phase: str, details: dict) -> None:
+    console.info(f"HF Jobs · {phase}  {details.get('detail', '')}")
 
 
 def _split_provider_model(value: str, flag: str) -> tuple[str, str]:
@@ -348,23 +348,11 @@ def cmd_generate(args: argparse.Namespace) -> int:
     # Auto-trigger bootstrap for sandbox-required pipelines (requires_bootstrap=True).
     # Cache hit ⇒ instant; cache miss ⇒ full LLM-agent run with the live UI.
     bootstrap_result = None
-    if getattr(pipeline_cls, "requires_bootstrap", False) and gen_input.llm is None:
-        console.error(
-            f"pipeline {gen_input.pipeline.name.value!r} requires --llm "
-            f"(bootstrap needs an LLM to build the sandbox image)"
-        )
-        return 2
     if getattr(pipeline_cls, "requires_bootstrap", False):
         from repo2rlenv.bootstrap import LanguageHint, ensure_bootstrap
         from repo2rlenv.bootstrap.runner import BootstrapError
         from repo2rlenv.llm import check_provider
         from repo2rlenv.ui.views.bootstrap import bootstrap_view_or_plain
-
-        try:
-            check_provider(gen_input.llm)
-        except RuntimeError as exc:
-            console.error(str(exc))
-            return 2
 
         # Mutate spec with CLI overrides (language / base-image / budget / force / --bootstrap-opt)
         bspec = gen_input.bootstrap.model_copy(deep=True)
@@ -381,6 +369,27 @@ def cmd_generate(args: argparse.Namespace) -> int:
         # Generic --bootstrap-opt key=value for any other BootstrapSpec field
         # (cache_dir / max_iterations / max_seconds / image_registry / platform / ...)
         bspec = _apply_bootstrap_opts(bspec, getattr(args, "bootstrap_opt", None))
+        gen_input = gen_input.model_copy(update={"bootstrap": bspec})
+        needs_synthesis = gen_input.pipeline.name.value in {"code_instruct", "equivalence_tests"}
+        if gen_input.llm is None and (needs_synthesis or bspec.user_dockerfile is None):
+            reason = "synthesis" if needs_synthesis else "agent bootstrap"
+            console.error(f"pipeline {gen_input.pipeline.name.value!r} requires --llm for {reason}")
+            return 2
+        if gen_input.llm is not None:
+            try:
+                check_provider(gen_input.llm)
+            except RuntimeError as exc:
+                console.error(str(exc))
+                return 2
+        if bspec.provider == "hf-jobs":
+            from repo2rlenv.bootstrap.docker import is_docker_available
+
+            if not is_docker_available():
+                console.error(
+                    "Native generation needs Docker for candidate validation. "
+                    "Use bootstrap --provider hf-jobs for a remote build only."
+                )
+                return 2
         with bootstrap_view_or_plain(
             repo=gen_input.repo.url,
             ref=gen_input.repo.ref,
@@ -388,7 +397,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             max_iterations=bspec.max_iterations,
             language=(bspec.languages_hint[0] if bspec.languages_hint else "unknown"),
             base_image=bspec.base_image or "(auto-detect)",
-            force_plain=args.no_ui,
+            force_plain=args.no_ui or bspec.provider == "hf-jobs",
         ) as bs_view:
             try:
                 bootstrap_result = ensure_bootstrap(
@@ -400,7 +409,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
                     on_turn=bs_view.on_turn if bs_view else None,
                     on_thinking=bs_view.on_thinking if bs_view else None,
                     on_executing=bs_view.on_executing if bs_view else None,
-                    on_phase=bs_view.on_phase if bs_view else None,
+                    on_phase=_hf_build_phase
+                    if bspec.provider == "hf-jobs"
+                    else (bs_view.on_phase if bs_view else None),
                 )
             except BootstrapError as exc:
                 if bs_view is not None:
@@ -986,7 +997,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
 
 
 def cmd_bootstrap(args: argparse.Namespace) -> int:
-    """Build a working Docker image for (repo, ref) via an LLM agent loop."""
+    """Build a repository image from an agent session or an explicit Dockerfile."""
     from repo2rlenv.bootstrap import LanguageHint, ensure_bootstrap
     from repo2rlenv.bootstrap.language import base_image_for
     from repo2rlenv.bootstrap.runner import BootstrapError
@@ -994,18 +1005,32 @@ def cmd_bootstrap(args: argparse.Namespace) -> int:
     from repo2rlenv.spec.input import AuthSpec, BootstrapSpec, LLMSpec, RepoSpec
     from repo2rlenv.ui.views.bootstrap import bootstrap_view_or_plain
 
-    if not args.llm:
-        raise SystemExit("--llm is required as provider/model (e.g. anthropic/claude-sonnet-4-6)")
-    llm = LLMSpec.model_validate(_llm_overrides(args))
-    try:
-        check_provider(llm)
-    except RuntimeError as exc:
-        raise SystemExit(str(exc)) from exc
+    llm = None
+    if not args.dockerfile:
+        if args.provider == "hf-jobs":
+            raise SystemExit("--provider hf-jobs requires --dockerfile PATH")
+        if not args.llm:
+            raise SystemExit("Supply --llm provider/model or --dockerfile PATH")
+        llm = LLMSpec.model_validate(_llm_overrides(args))
+        try:
+            check_provider(llm)
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+    elif args.llm:
+        raise SystemExit("Choose either --dockerfile or --llm")
+    if args.provider == "hf-jobs" and args.max_spend_usd is not None:
+        raise SystemExit("--max-spend-usd limits LLM usage only. Use --max-seconds for HF Jobs.")
 
     repo = RepoSpec(url=args.repo, ref=args.ref, access=args.access)
     # --max-spend-usd=0 means "no cap"; map to None so the agent loop skips the check
-    spend_cap = args.max_spend_usd if args.max_spend_usd and args.max_spend_usd > 0 else None
+    spend = 5.0 if args.max_spend_usd is None else args.max_spend_usd
+    spend_cap = spend if spend > 0 else None
     spec = BootstrapSpec(
+        provider=args.provider,
+        user_dockerfile=args.dockerfile,
+        hf_namespace=args.hf_namespace,
+        hf_flavor=args.hf_flavor,
+        smoke_command=args.smoke_command,
         max_iterations=args.max_iterations,
         max_seconds=args.max_seconds,
         cache_dir=Path(args.cache_dir),
@@ -1030,11 +1055,11 @@ def cmd_bootstrap(args: argparse.Namespace) -> int:
     with bootstrap_view_or_plain(
         repo=args.repo,
         ref=args.ref,
-        model=args.llm,
+        model=args.llm or "Dockerfile",
         max_iterations=args.max_iterations,
         language=guessed_lang,
         base_image=guessed_base,
-        force_plain=args.no_ui,
+        force_plain=args.no_ui or spec.provider == "hf-jobs",
     ) as view:
         on_turn = view.on_turn if view is not None else None
         on_thinking = view.on_thinking if view is not None else None
@@ -1050,14 +1075,14 @@ def cmd_bootstrap(args: argparse.Namespace) -> int:
                 on_turn=on_turn,
                 on_thinking=on_thinking,
                 on_executing=on_executing,
-                on_phase=on_phase,
+                on_phase=_hf_build_phase if spec.provider == "hf-jobs" else on_phase,
             )
         except BootstrapError as exc:
             # When the user didn't pin the language or base, the failure is
             # most likely because auto-detection picked the wrong one. Surface
             # actionable hints instead of just dumping the agent's last error.
             reason = str(exc)
-            if not args.language and not args.base_image:
+            if not args.dockerfile and not args.language and not args.base_image:
                 reason += (
                     "\n\nhint: language was auto-detected. If this repo is polyglot or has "
                     "unusual markers, retry with --language <python|node|go|rust|java|c_cpp> "
@@ -1087,7 +1112,14 @@ def cmd_bootstrap(args: argparse.Namespace) -> int:
                 "image_tag": result.image_tag,
                 "iterations": result.iterations,
                 "build_time": f"{result.build_time_sec:.1f}s",
-                "smoke_passed": result.smoke_passed,
+                "smoke_passed": "not run"
+                if spec.provider == "hf-jobs" and not spec.smoke_command
+                else result.smoke_passed,
+                **(
+                    {"provider": spec.provider, "build_job": result.extra.get("build_job")}
+                    if spec.provider == "hf-jobs"
+                    else {}
+                ),
                 "pushed": result.pushed_to_registry,
             },
             title="Bootstrap result",
@@ -1360,11 +1392,32 @@ def _dispatch(argv: list[str]) -> int:
     pl.set_defaults(func=cmd_pull)
 
     # bootstrap
-    bs = sub.add_parser("bootstrap", help="Build a working Docker image for a repo (v0.2)")
+    bs = sub.add_parser("bootstrap", help="Build a repository image with Docker or HF Jobs")
     bs.add_argument("--repo", required=True, help="GitHub repo (owner/name or URL)")
     bs.add_argument("--ref", default="HEAD", help="branch/tag/commit (default: HEAD)")
     bs.add_argument("--access", choices=["public", "private", "auto"], default="auto")
-    _add_llm_args(bs, required=True, fallback=False)
+    _add_llm_args(bs, required=False, fallback=False)
+    bs.add_argument(
+        "--provider",
+        choices=("docker", "hf-jobs"),
+        default="docker",
+        help="build on the current Docker host or run a paid HF Job",
+    )
+    bs.add_argument(
+        "--dockerfile",
+        type=Path,
+        help="trusted Dockerfile to build against the selected Git ref without an LLM",
+    )
+    bs.add_argument(
+        "--hf-namespace",
+        help="account billed for Jobs and temporary storage (default: signed-in user)",
+    )
+    bs.add_argument(
+        "--hf-flavor", help="HF Jobs hardware for build and smoke test (default: cpu-basic)"
+    )
+    bs.add_argument(
+        "--smoke-command", help="run a second HF Job against the image digest with /bin/sh -ec"
+    )
     bs.add_argument("--max-iterations", type=int, default=25)
     bs.add_argument("--max-seconds", type=int, default=1800)
     bs.add_argument(
@@ -1385,8 +1438,8 @@ def _dispatch(argv: list[str]) -> int:
     bs.add_argument(
         "--max-spend-usd",
         type=float,
-        default=5.0,
-        help="abort if cumulative LLM cost exceeds this (default 5.0; 0 = unlimited)",
+        default=None,
+        help="agent LLM cost limit (default 5.0, 0 = unlimited). Does not cover Jobs.",
     )
     bs.add_argument("--force", action="store_true", help="ignore cache, rebuild from scratch")
     bs.set_defaults(func=cmd_bootstrap)

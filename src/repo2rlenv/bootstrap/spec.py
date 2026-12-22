@@ -46,3 +46,8 @@ class BootstrapResult:
     # Pinned `pkg==version` constraints captured from the committed Python test environment
     python_constraints: list[str] = field(default_factory=list)
     extra: dict = field(default_factory=dict)
+
+
+def runtime_image(result: BootstrapResult) -> str:
+    """Use the same pinned registry image or local tag for validation and emission."""
+    return result.image_digest if result.pushed_to_registry else result.image_tag

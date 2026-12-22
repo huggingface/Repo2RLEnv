@@ -38,7 +38,7 @@ FIELDS = {
     "python": ("3.12", "3.13", "3.14", "other"),
     "platform": ("linux", "macos", "windows", "other"),
     "source": ("repository", "pr", "task", "seeds", "recording", "trajectory", "family", "unknown"),
-    "backend": ("modal", "daytona", "local", "e2b", "runloop", "unknown"),
+    "backend": ("modal", "daytona", "hf-jobs", "local", "e2b", "runloop", "unknown"),
     "compute": ("cpu", "gpu", "unknown"),
     "author": ("pi", "opencode", "unknown"),
     "top_skip": (

@@ -52,7 +52,7 @@ from typing import ClassVar
 from repo2rlenv import github
 from repo2rlenv.auth import resolve_repo_token
 from repo2rlenv.bootstrap.docker import DockerError
-from repo2rlenv.bootstrap.spec import BootstrapResult
+from repo2rlenv.bootstrap.spec import BootstrapResult, runtime_image
 from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
 from repo2rlenv.github import GitHubError, PullRequestSummary
 from repo2rlenv.gitlab import GitLabError
@@ -1750,9 +1750,9 @@ class PRRuntimePipeline:
 
         marker = Path(tempfile.mkdtemp(prefix="r2e-pr-runtime-"))
         (marker / ".keep").write_text("")  # docker cp <src>/. <dst> works on any non-empty dir
-        # Pull just the tag, don't re-copy the repo (image already has it)
+        # The image already contains the repository.
         sandbox = DockerSandbox.start(
-            base_image=self.bootstrap.image_tag,
+            base_image=runtime_image(self.bootstrap),
             repo_dir=marker,
             platform=self.input.bootstrap.platform,
         )
@@ -1797,11 +1797,7 @@ class PRRuntimePipeline:
         # Use image_tag for local-only bootstraps (Docker can resolve locally),
         # image_digest only when the image is in a registry that BuildKit can
         # actually pull from.
-        image_ref = (
-            self.bootstrap.image_digest
-            if self.bootstrap.pushed_to_registry
-            else self.bootstrap.image_tag
-        )
+        image_ref = runtime_image(self.bootstrap)
         dockerfile = build_environment_dockerfile(
             bootstrap_image=image_ref,
             base_commit=pr.base_sha,

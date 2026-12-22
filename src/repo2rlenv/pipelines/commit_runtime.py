@@ -43,7 +43,7 @@ from typing import ClassVar
 
 from repo2rlenv.auth import resolve_repo_token
 from repo2rlenv.bootstrap.runner import _shallow_clone_at_ref
-from repo2rlenv.bootstrap.spec import BootstrapResult
+from repo2rlenv.bootstrap.spec import BootstrapResult, runtime_image
 from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
 from repo2rlenv.git_local import CommitInfo, GitError, list_commits, show_diff
 from repo2rlenv.llm import complete
@@ -564,7 +564,7 @@ class CommitRuntimePipeline:
         marker = Path(tempfile.mkdtemp(prefix="r2e-commit-runtime-"))
         (marker / ".keep").write_text("")
         sandbox = DockerSandbox.start(
-            base_image=self.bootstrap.image_tag,
+            base_image=runtime_image(self.bootstrap),
             repo_dir=marker,
             platform=self.input.bootstrap.platform,
         )
@@ -620,11 +620,7 @@ class CommitRuntimePipeline:
             mutants=mutants,
             max_submission_bytes=self.options.max_submission_bytes,
         )
-        image_ref = (
-            self.bootstrap.image_digest
-            if self.bootstrap.pushed_to_registry
-            else self.bootstrap.image_tag
-        )
+        image_ref = runtime_image(self.bootstrap)
         dockerfile = build_environment_dockerfile(
             bootstrap_image=image_ref,
             base_commit=commit.parent_sha,

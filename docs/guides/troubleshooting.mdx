@@ -61,15 +61,26 @@ The native repository runtime pipelines bootstrap a Docker image and cache it. T
 
 ### `Docker daemon is not running`
 
-**Cause.** Bootstrap builds images locally, and Docker isn't reachable.
+**Cause.** The Docker build backend and native candidate validation need a reachable Docker daemon.
 
 **Fix.** Start Docker Desktop or `dockerd` and retry. `pr_diff` generation needs no Docker.
 
-### `pipeline '…' requires --llm (bootstrap needs an LLM to build the sandbox image)`
+### HF Jobs bootstrap stopped before returning an image
+
+Check the Job URL or local `hf-*.json` receipt. If a Job may still be running,
+check its status and cancel it if needed before using `--force`. A retry can
+incur another charge. If the receipt says `cleanup_pending`, check the
+temporary bucket and delete it after the build stops.
+
+For access errors, verify the billing namespace, private bucket permissions and
+container visibility. A private image also needs pull credentials on the Docker
+host used for validation. See the [HF Jobs guide](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs).
+
+### `pipeline '…' requires --llm`
 
 **Cause.** This repository pipeline needs a bootstrap model and no reusable build was supplied.
 
-**Fix.** Add `--llm provider/model`, such as `--llm anthropic/claude-sonnet-4-6`, and set that provider's key.
+**Fix.** Add `--llm provider/model`, such as `--llm anthropic/claude-sonnet-4-6`, and set that provider's key. A trusted `--bootstrap-opt user_dockerfile=./Dockerfile` skips the bootstrap model. Pipelines that author tasks with a model still require `--llm`.
 
 ### Bootstrap fails, or stops with `cost budget exceeded`
 

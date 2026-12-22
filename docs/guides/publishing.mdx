@@ -37,7 +37,9 @@ Generate to a local directory and push it as a separate step. `generate --out hf
 
 ### Container images
 
-Test-based native tasks (`pr_runtime`, `commit_runtime`, …) start from a bootstrap image that exists only on the machine that generated them. `push` makes each such task reproducible elsewhere, and records the result in its `[metadata.repo2env.reproducibility]` table:
+Test-based native tasks such as `pr_runtime` and `commit_runtime` use a bootstrap image. `push` records how to reproduce that image in `[metadata.repo2env.reproducibility]`.
+
+[HF Jobs builds](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs) already have a registry digest. `push` verifies the digest in the original container repo and reuses it. For the default private image, use `push --private` and give runners pull access. To share publicly, build into a public container repo with public source and check that the image is safe to distribute.
 
 | Mode | How the task gets its image | Reproducibility |
 |---|---|---|
