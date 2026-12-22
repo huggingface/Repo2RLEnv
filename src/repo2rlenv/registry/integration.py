@@ -689,6 +689,12 @@ def _build_clean_recipe(owner: str, name: str, data: dict) -> str | None:
         data.get("language"), data.get("test_cmds") or [], rebuild
     )
     use_constraints = bool(constraints and is_python_recipe)
+    if is_python_recipe and not constraints:
+        logger.warning(
+            "%s/%s: no reliable Python package snapshot; inline installs stay unpinned",
+            owner,
+            name,
+        )
     qpath = shlex.quote(PYTHON_CONSTRAINTS_PATH)
     if use_constraints:
         write_cmd = format_constraints_write_command(constraints, PYTHON_CONSTRAINTS_PATH)
@@ -758,7 +764,7 @@ def _maybe_capture_local_constraints(local_ref: str, data: dict) -> list[str]:
         return []
     from repo2rlenv.bootstrap.runner import _capture_python_constraints
 
-    return _capture_python_constraints(local_ref, test_cmds, rebuild_cmds=rebuild_cmds)
+    return _capture_python_constraints(local_ref, test_cmds)
 
 
 def _load_bootstrap_recipe(

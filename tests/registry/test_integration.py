@@ -516,6 +516,38 @@ class TestInlineRecipePinning:
         quoted_cmd = "python3 -c \"print('pip install pytest')\""
         assert pin_python_installs(quoted_cmd) == quoted_cmd
 
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "printf '%s' ';' pip install requests",
+            "cat > setup.sh <<'EOF'\npip install requests\nEOF",
+            'bash -c "pip install requests"',
+            "echo $(pip install requests)",
+            "true # && pip install requests",
+        ],
+    )
+    def test_ambiguous_installs_stay_verbatim_and_are_reported(
+        self, cmd: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from repo2rlenv.bootstrap.python_pins import pin_python_installs
+
+        assert pin_python_installs(cmd) == cmd
+        assert "left pip install text unpinned" in caplog.text
+
+    def test_build_clean_recipe_without_snapshot_is_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        data = {
+            "language": "python",
+            "rebuild_cmds": ["pip install -e ."],
+            "test_cmds": ["make test"],
+        }
+        recipe = integ._build_clean_recipe("acme", "demo", data)
+        assert recipe is not None
+        assert "RUN pip install -e ." in recipe
+        assert "r2e-constraints.txt" not in recipe
+        assert "no reliable Python package snapshot" in caplog.text
+
     def test_build_clean_recipe_pins_python_and_defensive_installs(self) -> None:
         data = {
             "ref": "954f5684e4841aad84a8eec7ace7b81a0d3f6831",

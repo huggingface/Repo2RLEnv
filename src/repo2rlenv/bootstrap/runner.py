@@ -306,12 +306,18 @@ def _capture_python_constraints(
     tag: str,
     test_cmds: list[str] | tuple[str, ...],
     *,
-    rebuild_cmds: list[str] | tuple[str, ...] = (),
     platform: str | None = None,
     timeout: int = 60,
 ) -> list[str]:
-    """Snapshot `pkg==version` constraints from the committed Python container."""
-    script = python_probe_shell_command(test_cmds, rebuild_cmds)
+    """Snapshot test-interpreter pins from the committed image, or [] if unreliable."""
+    script = python_probe_shell_command(test_cmds)
+    if script is None:
+        logger.warning(
+            "no Python package snapshot for %s: cannot identify the test interpreter from %s",
+            tag,
+            list(test_cmds),
+        )
+        return []
     args = ["docker", "run", "--rm"]
     if platform:
         args.extend(["--platform", platform])
@@ -325,7 +331,16 @@ def _capture_python_constraints(
             (r.stderr or r.stdout)[-200:].strip(),
         )
         return []
-    return sanitize_python_constraints(r.stdout)
+    pins = sanitize_python_constraints(r.stdout)
+    # `uv run pytest` can fall back to a pytest outside the project environment.
+    if any("pytest" in cmd for cmd in test_cmds) and not any(
+        pin.lower().startswith("pytest==") for pin in pins
+    ):
+        logger.warning(
+            "no Python package snapshot for %s: the probed interpreter has no pytest", tag
+        )
+        return []
+    return pins
 
 
 def _resolve_repo_digest(tag: str) -> str | None:
@@ -730,7 +745,6 @@ def ensure_bootstrap(
                 python_constraints = _capture_python_constraints(
                     tag,
                     outcome.test_cmds,
-                    rebuild_cmds=outcome.rebuild_cmds,
                     platform=spec.platform,
                 )
 

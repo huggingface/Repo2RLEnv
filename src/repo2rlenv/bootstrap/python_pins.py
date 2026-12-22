@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import shlex
 from collections.abc import Sequence
+from typing import NamedTuple
+
+logger = logging.getLogger(__name__)
 
 PYTHON_CONSTRAINTS_PATH = "/tmp/r2e-constraints.txt"
 
@@ -15,24 +19,45 @@ _PEP440_VERSION_RE = re.compile(
     re.IGNORECASE,
 )
 _PIN_LINE_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;#]+)$")
-_ACTIVATE_RE = re.compile(r"(?:^|[;&|(\s])(?:\.|source)\s+([^\s;&|]+/bin/activate)(?=$|[;&|\s])")
-_VENV_BIN_RE = re.compile(
-    r"(?:^|[;&|(\s])([^\s;&|]+/bin)/(?:python(?:3(?:\.\d+)?)?|pytest)(?=$|[;&|\s])"
-)
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PIP_NAME_RE = re.compile(r"^(?:.+/)?pip(?:3(?:\.\d+)?)?$")
 _PYTHON_NAME_RE = re.compile(r"^(?:.+/)?python(?:3(?:\.\d+)?)?$")
+_PYTEST_NAME_RE = re.compile(r"^(?:.+/)?(?:pytest|py\.test)$")
 _UV_NAME_RE = re.compile(r"^(?:.+/)?uv$")
+_INSTALL_TEXT_RE = re.compile(r"\bpip(?:3(?:\.\d+)?)?\s+install\b")
+
+# One shell word. Command substitution, heredocs, and ANSI-C quoting never match.
+_WORD_RE = re.compile(
+    r"""(?:
+        \\.                                   # escaped character
+      | '[^']*'                               # single-quoted text
+      | "(?:\\.|[^"\\`$]|\$(?!\())*"         # double-quoted text, plain expansions only
+      | \$(?!['"(])                           # start of a plain expansion
+      | >&                                    # descriptor redirect, e.g. 2>&1
+      | <(?![<(])                             # input redirect
+      | [^\s\\'"`$;|&()<]
+    )+""",
+    re.VERBOSE | re.DOTALL,
+)
+_UV_RUN_FLAGS = {"--active", "--all-extras", "--all-groups", "--dev", "--frozen", "--locked"}
+_UV_RUN_VALUE_FLAGS = {"--directory", "--extra", "--group", "--project", "--python", "-p"}
 
 # Inline stdlib-only probe executed inside the committed Python container.
 _PROBE_PYTHON_SCRIPT = (
-    "import importlib.metadata as m, json, re\n"
+    "import importlib.metadata as m, json, re, sys\n"
+    # Drop the working directory `-c` adds, so a checkout's own egg-info is not a pin.
+    "sys.path[:] = [p for p in sys.path if p]\n"
     f"ver_re = re.compile({_PEP440_VERSION_RE.pattern!r}, re.IGNORECASE)\n"
-    "pkgs = {}\n"
+    "pkgs, seen = {}, set()\n"
     "for d in m.distributions():\n"
     "    name = (d.metadata.get('Name') or '').strip()\n"
     "    ver = (d.version or '').strip()\n"
-    "    if not name or not ver or not ver_re.match(ver):\n"
+    "    key = re.sub(r'[-_.]+', '-', name).lower()\n"
+    # The first match on sys.path is the one the interpreter imports.
+    "    if not name or key in seen:\n"
+    "        continue\n"
+    "    seen.add(key)\n"
+    "    if not ver_re.match(ver):\n"
     "        continue\n"
     "    try:\n"
     "        du = d.read_text('direct_url.json')\n"
@@ -54,7 +79,6 @@ _PROBE_PYTHON_SCRIPT = (
     "    loc = str(getattr(d, '_path', '') or '')\n"
     "    if '/dist-packages/' in loc and installer not in ('pip', 'uv', 'poetry', 'pdm'):\n"
     "        continue\n"
-    "    key = re.sub(r'[-_.]+', '-', name).lower()\n"
     "    if key == 'pip':\n"
     "        continue\n"
     "    pkgs[key] = f'{name}=={ver}'\n"
@@ -107,179 +131,150 @@ def uses_python_environment(
     return bool(re.search(r"\b(?:pytest|python(?:3(?:\.\d+)?)?|pip(?:3)?)\b", joined))
 
 
-def extract_python_env_prefix(
-    test_cmds: Sequence[object] = (),
-    rebuild_cmds: Sequence[object] = (),
-) -> str:
-    """Extract any virtualenv activation or bin-PATH prefix used by `test_cmds`."""
-    for cmd in (*test_cmds, *rebuild_cmds):
-        text = str(cmd)
-        if m := _ACTIVATE_RE.search(text):
-            target = m.group(1)
-            quoted = target if target.startswith(("$", "~")) else shlex.quote(target)
-            return f". {quoted} && "
-    for cmd in (*test_cmds, *rebuild_cmds):
-        text = str(cmd)
-        if m := _VENV_BIN_RE.search(text):
-            bin_dir = m.group(1)
-            if bin_dir in ("/usr/bin", "/usr/local/bin", "/bin"):
-                continue
-            quoted = bin_dir if bin_dir.startswith(("$", "~")) else shlex.quote(bin_dir)
-            return f'export PATH={quoted}:"$PATH" && '
-    return ""
+class _Word(NamedTuple):
+    text: str  # value after quote removal
+    raw: str  # source text
+    end: int  # offset just past the word
 
 
-def python_probe_shell_command(
-    test_cmds: Sequence[object] = (),
-    rebuild_cmds: Sequence[object] = (),
-) -> str:
-    """Build a shell command that prints sorted `name==version` constraints inside Docker."""
-    prefix = extract_python_env_prefix(test_cmds, rebuild_cmds)
-    quoted_script = shlex.quote(_PROBE_PYTHON_SCRIPT)
-    return (
-        f"{prefix}"
-        "if command -v python >/dev/null 2>&1; then py=python; "
-        "elif command -v python3 >/dev/null 2>&1; then py=python3; "
-        "else exit 0; fi; "
-        f'"$py" -c {quoted_script}'
-    )
+def _split_commands(script: str) -> list[tuple[str, list[_Word]]] | None:
+    """Split `script` into (preceding operator, words) simple commands.
 
-
-def _scan_shell_tokens(cmd: str) -> list[tuple[str, int, int]]:
-    """Lex shell command separators and words outside quotes with original spans."""
-    tokens: list[tuple[str, int, int]] = []
-    n = len(cmd)
+    Return None for syntax this lexer does not model (heredocs, substitutions,
+    subshells, comments, background jobs, multi-line scripts).
+    """
+    commands: list[tuple[str, list[_Word]]] = [("", [])]
     i = 0
-    while i < n:
-        if cmd[i] == "\\" and i + 1 < n and cmd[i + 1] == "\n":
+    while i < len(script):
+        if script.startswith("\\\n", i):
             i += 2
-            continue
-        if cmd[i].isspace():
-            if cmd[i] == "\n":
-                tokens.append(("\n", i, i + 1))
+        elif script[i] in " \t":
             i += 1
-            continue
-        if cmd[i : i + 2] in ("&&", "||"):
-            tokens.append((cmd[i : i + 2], i, i + 2))
+        elif script.startswith(("&&", "||"), i):
+            commands.append((script[i : i + 2], []))
             i += 2
-            continue
-        if cmd[i] in ";|&(){}":
-            tokens.append((cmd[i], i, i + 1))
+        elif script[i] in ";|":
+            commands.append((script[i], []))
             i += 1
-            continue
-
-        start = i
-        chars: list[str] = []
-        in_single = False
-        in_double = False
-        while i < n:
-            ch = cmd[i]
-            if in_single:
-                if ch == "'":
-                    in_single = False
-                else:
-                    chars.append(ch)
-                i += 1
-            elif in_double:
-                if ch == "\\" and i + 1 < n:
-                    chars.append(cmd[i + 1])
-                    i += 2
-                elif ch == '"':
-                    in_double = False
-                    i += 1
-                else:
-                    chars.append(ch)
-                    i += 1
-            else:
-                if ch == "\\" and i + 1 < n:
-                    if cmd[i + 1] == "\n":
-                        i += 2
-                        continue
-                    chars.append(cmd[i + 1])
-                    i += 2
-                elif ch == "'":
-                    in_single = True
-                    i += 1
-                elif ch == '"':
-                    in_double = True
-                    i += 1
-                elif ch.isspace() or ch in ";|&(){}":
-                    break
-                else:
-                    chars.append(ch)
-                    i += 1
-        tokens.append(("".join(chars), start, i))
-    return tokens
+        else:
+            m = _WORD_RE.match(script, i)
+            if m is None or script[i] == "#":
+                return None
+            raw = m.group()
+            text = "".join(shlex.split(raw.replace("\\\n", "")))
+            commands[-1][1].append(_Word(text, raw, m.end()))
+            i = m.end()
+    return [(op, words) for op, words in commands if words]
 
 
-def _find_install_token_index(words: list[tuple[str, int, int]]) -> int | None:
-    """If a simple command runs `pip install` / `python -m pip install` / `uv pip install`,
-    return the index of its `install` token in `words`."""
+def _split_assignments(words: list[_Word]) -> tuple[list[_Word], list[_Word]]:
+    """Separate leading `NAME=value` words from the command they apply to."""
     idx = 0
-    while idx < len(words):
-        text = words[idx][0]
-        if text in ("then", "do", "else", "elif", "!") or _ENV_ASSIGN_RE.match(text):
-            idx += 1
-            continue
-        break
-    if idx >= len(words):
-        return None
+    while idx < len(words) and _ENV_ASSIGN_RE.match(words[idx].raw):
+        idx += 1
+    return words[:idx], words[idx:]
 
-    exe = words[idx][0]
-    rest = [w[0] for w in words[idx + 1 :]]
-    if _PIP_NAME_RE.match(exe) and len(rest) >= 1 and rest[0] == "install":
-        return idx + 1
-    if _PYTHON_NAME_RE.match(exe):
-        # Allow Python interpreter flags without arguments (-u, -E, -s, -I, -O) before `-m`.
-        j = idx + 1
-        while j < len(words) and words[j][0].startswith("-") and words[j][0] != "-m":
-            j += 1
-        if (
-            j + 2 < len(words)
-            and words[j][0] == "-m"
-            and words[j + 1][0] == "pip"
-            and words[j + 2][0] == "install"
+
+def _interpreter_probe(words: list[_Word]) -> str | None:
+    """Return a command running the probe in the interpreter behind a test command."""
+    script = shlex.quote(_PROBE_PYTHON_SCRIPT)
+    exe = words[0]
+    if _PYTHON_NAME_RE.match(exe.text):
+        return f"{exe.raw} -c {script}"
+    if _PYTEST_NAME_RE.match(exe.text):
+        # A console script names its interpreter in the shebang; PATH may hold another.
+        return (
+            f'r2e_exe=$(command -v {exe.raw}) && IFS= read -r r2e_line < "$r2e_exe" && '
+            f'case "$r2e_line" in \'#!\'*python*) "${{r2e_line#??}}" -c {script} ;; '
+            '*) echo "no Python shebang in $r2e_exe" >&2; exit 3 ;; esac'
+        )
+    if _UV_NAME_RE.match(exe.text) and len(words) > 2 and words[1].text == "run":
+        idx = 2
+        while idx < len(words) and words[idx].text.startswith("-"):
+            flag = words[idx].text
+            if flag in _UV_RUN_VALUE_FLAGS:
+                idx += 2
+            elif flag in _UV_RUN_FLAGS or flag == "--no-sync":
+                idx += 1
+            else:
+                return None
+        if idx < len(words) and (
+            _PYTHON_NAME_RE.match(words[idx].text) or _PYTEST_NAME_RE.match(words[idx].text)
         ):
-            return j + 2
-    if _UV_NAME_RE.match(exe) and len(rest) >= 2 and rest[0] == "pip" and rest[1] == "install":
-        return idx + 2
+            # --no-sync reads the validated environment instead of updating it.
+            flags = [w.raw for w in words[2:idx] if w.text != "--no-sync"]
+            return " ".join([exe.raw, "run", "--no-sync", *flags, "python", "-c", script])
     return None
 
 
-def pin_python_installs(cmd: str, constraint_path: str = PYTHON_CONSTRAINTS_PATH) -> str:
-    """Insert `-c <constraint_path>` after every `pip install` / `uv pip install` invocation."""
-    tokens = _scan_shell_tokens(cmd)
-    separators = {"&&", "||", ";", "|", "&", "\n", "(", ")", "{", "}"}
+def python_probe_shell_command(test_cmds: Sequence[object] = ()) -> str | None:
+    """Build a command printing `name==version` pins from the test interpreter.
 
-    segments: list[list[tuple[str, int, int]]] = []
-    cur: list[tuple[str, int, int]] = []
-    for tok in tokens:
-        if tok[0] in separators:
-            if cur:
-                segments.append(cur)
-                cur = []
+    The working directory, exports, and activation that precede the test runner are
+    replayed. Return None unless every test command uses one identifiable interpreter.
+    """
+    # Bootstrap verification joins test_cmds the same way, so state carries across entries.
+    commands = _split_commands(" && ".join(str(c) for c in test_cmds))
+    if commands is None:
+        return None
+    setup: list[str] = []
+    probes: set[str] = set()
+    for idx, (op, words) in enumerate(commands):
+        if op == "|" and probes:
+            continue  # output filter, e.g. `pytest | tail`
+        next_op = commands[idx + 1][0] if idx + 1 < len(commands) else ""
+        assignments, command = _split_assignments(words)
+        exports = [f"export {word.raw}" for word in assignments]
+        if not command or command[0].text in ("cd", ".", "source", "export"):
+            if op == "||" or next_op in ("|", "||") or (assignments and command):
+                return None
+            if probes:
+                return None  # a later test command may run in a different environment
+            setup.extend(exports or [" ".join(word.raw for word in command)])
+        elif probes and command[0].text in ("true", ":", "echo"):
+            continue
         else:
-            cur.append(tok)
-    if cur:
-        segments.append(cur)
+            probe = _interpreter_probe(command)
+            if probe is None:
+                return None
+            probes.add(" && ".join([*exports, probe]))
+    if len(probes) != 1:
+        return None
+    return " && ".join([*setup, probes.pop()])
 
-    insert_offsets: list[int] = []
-    for words in segments:
-        inst_idx = _find_install_token_index(words)
-        if inst_idx is None:
-            continue
-        tail = [w[0] for w in words[inst_idx + 1 :]]
-        if constraint_path in tail or any(arg in ("-h", "--help") for arg in tail):
-            continue
-        insert_offsets.append(words[inst_idx][2])
 
-    if not insert_offsets:
-        return cmd
+def _install_word(words: list[_Word]) -> _Word | None:
+    """Return the `install` word of a pip, `python -m pip`, or `uv pip` command."""
+    _, command = _split_assignments(words)
+    texts = [word.text for word in command]
+    idx = 0
+    if texts and _PYTHON_NAME_RE.match(texts[0]):
+        idx = 1
+        while idx < len(texts) and texts[idx].startswith("-") and texts[idx] != "-m":
+            idx += 1
+        if texts[idx : idx + 2] != ["-m", "pip"]:
+            return None
+        idx += 1
+    elif texts and _UV_NAME_RE.match(texts[0]):
+        if texts[1:2] != ["pip"]:
+            return None
+        idx = 1
+    elif not texts or not _PIP_NAME_RE.match(texts[0]):
+        return None
+    return command[idx + 1] if texts[idx + 1 : idx + 2] == ["install"] else None
 
-    flag = f" -c {shlex.quote(constraint_path)}"
+
+def pin_python_installs(cmd: str, constraint_path: str = PYTHON_CONSTRAINTS_PATH) -> str:
+    """Insert `-c <constraint_path>` after each unambiguous pip install invocation.
+
+    Commands using unsupported shell syntax are returned verbatim.
+    """
+    installs = [word for _, words in _split_commands(cmd) or [] if (word := _install_word(words))]
     out = cmd
-    for offset in reversed(insert_offsets):
-        out = out[:offset] + flag + out[offset:]
+    for word in reversed(installs):
+        out = f"{out[: word.end]} -c {shlex.quote(constraint_path)}{out[word.end :]}"
+    if len(_INSTALL_TEXT_RE.findall(cmd)) > len(installs):
+        logger.warning("left pip install text unpinned in rebuild command: %s", cmd[:200])
     return out
 
 
