@@ -71,6 +71,8 @@ def native_environment(tmp_path, monkeypatch):
     "override",
     [
         {"stream": True},
+        {"enable_ssh": True},
+        {"sidecars": [{"name": "service", "command": ["sleep", "10"]}]},
         {"modal_sandbox_v2": True},
         {"secrets": ["controller-secret"]},
         {"registry_secret": "controller-registry"},
@@ -142,8 +144,8 @@ async def test_real_native_constructor_keeps_offline_allocation_and_cleanup_cont
 
     construct, ledger = native_environment
     env = construct()
-    assert env.capabilities.gpus and not env.capabilities.stream
-    assert not env.stream_enabled and not env.receipt.exists()
+    assert env.capabilities.gpus and not env.capabilities.ssh
+    assert not env.ssh_enabled and not env.receipt.exists()
     env._app, env._image = object(), SimpleNamespace(object_id="image-test")
     calls = []
 

@@ -63,12 +63,12 @@ def test_adapter_refuses_local_execution_before_touching_docker(monkeypatch):
         OfflineDockerEnvironment()
 
 
-def test_offline_adapter_refuses_ssh_streaming(tmp_path, monkeypatch):
+def test_offline_adapter_refuses_ssh(tmp_path, monkeypatch):
     monkeypatch.setenv("REPO2RLENV_REMOTE_WORKER", "1")
     environment_dir = tmp_path / "environment"
     environment_dir.mkdir()
     (environment_dir / "Dockerfile").write_text("FROM python:3.12-slim\n")
-    with pytest.raises(ValueError, match="stream mode"):
+    with pytest.raises(ValueError, match="does not support SSH"):
         OfflineDockerEnvironment(
             environment_dir=environment_dir,
             environment_name="offline-contract",
@@ -76,7 +76,7 @@ def test_offline_adapter_refuses_ssh_streaming(tmp_path, monkeypatch):
             trial_paths=TrialPaths(trial_dir=tmp_path / "trial"),
             task_env_config=EnvironmentConfig(),
             network_policy=NetworkPolicy(network_mode="no-network"),
-            stream=True,
+            enable_ssh=True,
         )
 
 

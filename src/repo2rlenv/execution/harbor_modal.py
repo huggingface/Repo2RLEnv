@@ -81,9 +81,8 @@ def compute_estimate(record: dict) -> dict:
 class MeteredModalEnvironment(ModalEnvironment):
     @property
     def capabilities(self) -> EnvironmentCapabilities:
-        # Harbor 0.24 adds SSH streaming to Modal. The metered offline profile
-        # does not expose ports or allow an external execution channel.
-        return super().capabilities.model_copy(update={"stream": False})
+        # The metered offline profile must not expose ports or a second execution channel.
+        return super().capabilities.model_copy(update={"ssh": False})
 
     async def _sdk_upload_dir(self, source_dir: Path | str, target_dir: str) -> None:
         from repo2rlenv.execution.modal_transfer import upload_directory
@@ -91,10 +90,12 @@ class MeteredModalEnvironment(ModalEnvironment):
         await upload_directory(self, source_dir, target_dir)
 
     def __init__(self, *args, **kwargs):
-        if version("harbor") != "0.27.0":
-            raise RuntimeError("Native GPU execution requires the tested Harbor 0.27.0 contract")
+        if version("harbor") != "0.28.0":
+            raise RuntimeError("Native GPU execution requires the tested Harbor 0.28.0 contract")
         if "modal_sandbox_v2" in kwargs:
             raise ValueError("Harbor 0.24 removed the modal_sandbox_v2 option")
+        if kwargs.get("sidecars"):
+            raise ValueError("GPU trials do not support additional Modal sidecars")
         self.accounting = ACCOUNTING.get()
         if self.accounting is None:
             raise ValueError("Native GPU execution requires a controller budget context")
