@@ -337,15 +337,6 @@ LOG_CAP = 16 * 1024 * 1024
 _LOG_MARKER = b"\n[R2E: test output truncated at %d bytes]\n"
 
 
-def _cap_log(descriptor: int, cap: int = LOG_CAP) -> None:
-    """Cut the log behind `descriptor` (opened by root before the fork) to `cap`."""
-    if os.fstat(descriptor).st_size <= cap:
-        return
-    os.ftruncate(descriptor, cap)
-    os.lseek(descriptor, 0, os.SEEK_END)
-    os.write(descriptor, _LOG_MARKER % cap)
-
-
 def _copy_to_log(pipe, descriptor: int, cap: int = LOG_CAP) -> None:
     """Drain the child's output pipe into `descriptor`, keeping at most `cap` bytes."""
     written = 0
@@ -612,6 +603,18 @@ def run(
         _fresh_copy(spec, home, env)
     descriptor = _open_log(log)
     drainer: threading.Thread | None = None
+    log_errors: list[Exception] = []
+
+    def drain(pipe) -> None:
+        # Once the thread starts it owns the descriptor, even if cleanup times out.
+        try:
+            try:
+                _copy_to_log(pipe, descriptor)
+            finally:
+                os.close(descriptor)
+        except Exception as exc:
+            log_errors.append(exc)
+
     # Detached descendants are reparented here, not to the container's init,
     # which may never reap them.
     _prctl(36, 1)  # PR_SET_CHILD_SUBREAPER
@@ -635,10 +638,9 @@ def run(
             start_new_session=True,
             close_fds=True,
         )
-        drainer = threading.Thread(
-            target=_copy_to_log, args=(process.stdout, descriptor), daemon=True
-        )
-        drainer.start()
+        thread = threading.Thread(target=drain, args=(process.stdout,), daemon=True)
+        thread.start()
+        drainer = thread
         try:
             code = process.wait(timeout=scaled_timeout(timeout))
         except subprocess.TimeoutExpired:
@@ -647,24 +649,24 @@ def run(
             code = process.wait()
     finally:
         seconds = time.monotonic() - started
+        cleanup_error = None
         try:
-            cleanup_error = None
-            try:
-                _cleanup(UID, writable, purge_deadline)
-            except Exception as exc:
-                cleanup_error = exc
-            if drainer is not None:
-                drainer.join(timeout=5.0 if cleanup_error is not None else None)
-            # Whatever happened, the kept log is bounded: Harbor downloads it.
-            if drainer is None or not drainer.is_alive():
-                _cap_log(descriptor)
-        finally:
-            if drainer is None or not drainer.is_alive():
-                os.close(descriptor)
+            _cleanup(UID, writable, purge_deadline)
+        except Exception as exc:
+            cleanup_error = exc
+        if drainer is None:
+            os.close(descriptor)
+        else:
+            drainer.join(timeout=5.0)
         if cleanup_error is not None:
             raise CleanupFailed(
                 f"{type(cleanup_error).__name__}: {cleanup_error}"
             ) from cleanup_error
+        # A partial log cannot be used as evidence of a successful test run.
+        if drainer is not None and drainer.is_alive():
+            raise CleanupFailed("timed out draining test output")
+        if log_errors:
+            raise CleanupFailed(f"failed to record test output: {log_errors[0]}") from log_errors[0]
     return (code if code >= 0 else 128 - code), timed_out, seconds
 
 

@@ -193,27 +193,13 @@ def test_a_writable_ancestor_without_the_sticky_bit_is_unsafe(tmp_path):
     assert launcher.unsafe_image_paths(OTHER, [str(stdlib)], [str(bin_dir)]) == []
 
 
-def test_a_log_over_the_cap_is_cut_with_a_marker(tmp_path):
+def test_copy_to_log_keeps_small_outputs_intact(tmp_path):
     log = tmp_path / "out.log"
-    descriptor = os.open(log, os.O_WRONLY | os.O_CREAT, 0o600)
-    try:
-        os.write(descriptor, b"x" * 5000)
-        launcher._cap_log(descriptor, cap=1000)
-    finally:
-        os.close(descriptor)
-    data = log.read_bytes()
-    assert (
-        data.startswith(b"x" * 1000)
-        and data[1000:] == b"\n[R2E: test output truncated at 1000 bytes]\n"
-    )
-    small = tmp_path / "small.log"
-    small.write_bytes(b"ok\n")
-    descriptor = os.open(small, os.O_WRONLY)
-    try:
-        launcher._cap_log(descriptor, cap=1000)
-    finally:
-        os.close(descriptor)
-    assert small.read_bytes() == b"ok\n"
+    with (tmp_path / "in.log").open("w+b") as source, log.open("wb") as target:
+        source.write(b"ok\n")
+        source.seek(0)
+        launcher._copy_to_log(source, target.fileno(), cap=1000)
+    assert log.read_bytes() == b"ok\n"
 
 
 def test_copy_to_log_caps_output_without_blocking(tmp_path):
@@ -236,13 +222,15 @@ def test_copy_to_log_caps_output_without_blocking(tmp_path):
     )
 
 
-def test_child_cannot_truncate_earlier_log_output(tmp_path, monkeypatch):
-    log = tmp_path / "output.log"
+@pytest.fixture
+def unprivileged_launcher(tmp_path, monkeypatch):
     real_popen, real_open = subprocess.Popen, os.open
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(os, "chown", lambda *a: None)
     monkeypatch.setattr(launcher, "unsafe_image_paths", lambda *a: [])
     monkeypatch.setattr(launcher, "_ensure_account", lambda: None)
+    monkeypatch.setattr(launcher, "_allow_traversal", lambda *a: None)
+    monkeypatch.setattr(launcher.tempfile, "mkdtemp", lambda **kw: str(tmp_path))
     monkeypatch.setattr(launcher, "_cleanup", lambda *a: None)
     monkeypatch.setattr(launcher, "_prctl", lambda *a: None)
     monkeypatch.setattr(
@@ -262,20 +250,34 @@ def test_child_cannot_truncate_earlier_log_output(tmp_path, monkeypatch):
             },
         ),
     )
+    return dict(
+        log=str(tmp_path / "output.log"),
+        cwd=str(tmp_path),
+        path=os.environ.get("PATH", "/bin"),
+        writable=[],
+        timeout=10.0,
+    )
+
+
+def test_incomplete_log_cannot_be_graded(unprivileged_launcher, monkeypatch):
+    def fail_copy(pipe, descriptor):
+        pipe.close()
+        raise OSError("disk full")
+
+    monkeypatch.setattr(launcher, "_copy_to_log", fail_copy)
+    with pytest.raises(launcher.CleanupFailed, match="disk full"):
+        launcher.run("true", **unprivileged_launcher)
+
+
+def test_child_cannot_truncate_earlier_log_output(tmp_path, unprivileged_launcher):
+    log = tmp_path / "output.log"
     cmd = (
         f"{sys.executable} -c 'import os; "
         'print("t.py::test_a FAILED", flush=True); '
         'exec("try:\\n os.ftruncate(1, 0); os.lseek(1, 0, 0)\\nexcept OSError:\\n pass"); '
         'print("t.py::test_a PASSED")\''
     )
-    code, timed_out, _ = launcher.run(
-        cmd,
-        log=str(log),
-        cwd=str(tmp_path),
-        path=os.environ.get("PATH", "/bin"),
-        writable=[],
-        timeout=10.0,
-    )
+    code, timed_out, _ = launcher.run(cmd, **unprivileged_launcher)
     assert (code, timed_out) == (0, False)
     text = log.read_text(encoding="utf-8")
     assert "t.py::test_a FAILED\n" in text and "t.py::test_a PASSED\n" in text
