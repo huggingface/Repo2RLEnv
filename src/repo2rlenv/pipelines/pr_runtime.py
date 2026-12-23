@@ -1643,6 +1643,7 @@ class PRRuntimePipeline:
             if sandbox is not None:
                 sandbox.cleanup()
 
+        journal.export()
         return PipelineResult(
             candidates=len(prs),
             emitted=emitted + journal.resumed_emitted,

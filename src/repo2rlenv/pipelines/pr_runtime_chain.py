@@ -11,6 +11,7 @@ from pathlib import Path
 from repo2rlenv.emitter.harbor import HarborStep, write_harbor_task
 from repo2rlenv.log_parsers import _detect_runner, parse_logs
 from repo2rlenv.log_parsers.pytest_parser import _verbose_match
+from repo2rlenv.pipelines._run_journal import export_candidates
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.pipelines.pr_chain import ChainRejected, ChainRound, iter_chain
 from repo2rlenv.pipelines.pr_runtime import (
@@ -55,7 +56,21 @@ def _statuses(log, commands, language, *, reference):
     return statuses
 
 
-def _build_chain(pipeline: PRRuntimePipeline, rounds: list[ChainRound], sandbox):
+def _rejection(stage: str, number: int, exc: ChainRejected) -> dict:
+    detail = str(exc)
+    # Git failures can contain remote URLs and credential-bearing stderr.
+    if " in checkout:" in detail:
+        detail = "checkout command failed"
+    reason = detail if re.fullmatch(r"[a-z][a-z0-9_]*", detail) else f"{stage}_failed"
+    return {"stage": stage, "pr": number, "reason": reason, "detail": detail}
+
+
+def _build_chain(
+    pipeline: PRRuntimePipeline,
+    rounds: list[ChainRound],
+    sandbox,
+    rejections: list[dict],
+):
     base = rounds[0].pr.base_sha
     language = pipeline.bootstrap.language.value
     steps = []
@@ -132,6 +147,7 @@ def _build_chain(pipeline: PRRuntimePipeline, rounds: list[ChainRound], sandbox)
             previous = item.solution
 
     except ChainRejected as exc:
+        rejections.append(_rejection("validation", item.pr.number, exc))
         if len(steps) < 2:
             raise
         pipeline._emit_progress(f"PR #{item.pr.number}", "skip", str(exc))
@@ -170,50 +186,78 @@ def _build_chain(pipeline: PRRuntimePipeline, rounds: list[ChainRound], sandbox)
     )
 
 
+def _validated_prefix(pipeline: PRRuntimePipeline, rejections: list[dict]):
+    chain = pipeline.options.chain
+    rounds = []
+    try:
+        candidates = iter_chain(
+            chain.checkout,
+            *pipeline.input.repo.owner_name,
+            chain.numbers,
+            token=pipeline._token,
+        )
+        previous_files = set()
+        for item in candidates:
+            test_files = set(_files_in_patch(item.own_tests))
+            for block in _diff_blocks(item.own_tests):
+                if previous_files.intersection(_files_in_patch(block)):
+                    hunks = block.partition("\n@@ ")[2]
+                    if not hunks or "\n-" in hunks:
+                        raise ChainRejected("prior hidden test edited")
+            previous_files.update(test_files)
+            reason = (
+                pipeline._pre_filter(item.pr)
+                or pipeline._structural_quality_filter(item.patch, item.own_tests)
+                or pipeline._lite_filter(item.pr, item.patch)
+            )
+            if reason:
+                raise ChainRejected(reason)
+            rounds.append(item)
+    except ChainRejected as exc:
+        rejections.append(_rejection("replay", chain.numbers[len(rounds)], exc))
+        if len(rounds) < 2:
+            raise
+        pipeline._emit_progress(f"PR #{chain.numbers[len(rounds)]}", "skip", str(exc))
+    sandbox = pipeline._start_validation_sandbox()
+    try:
+        return _build_chain(pipeline, rounds, sandbox, rejections)
+    finally:
+        sandbox.cleanup()
+
+
 def run_chain(pipeline: PRRuntimePipeline, out_dir: Path) -> PipelineResult:
     chain = pipeline.options.chain
     if pipeline.options.skip_validation or pipeline.input.repo.source_kind != "github":
         raise ValueError("PR chains require GitHub and runtime validation")
+    cid = "chain:" + "-".join(map(str, chain.numbers))
+    rejections = []
     try:
-        rounds = []
-        try:
-            candidates = iter_chain(
-                chain.checkout,
-                *pipeline.input.repo.owner_name,
-                chain.numbers,
-                token=pipeline._token,
-            )
-            previous_files = set()
-            for item in candidates:
-                test_files = set(_files_in_patch(item.own_tests))
-                for block in _diff_blocks(item.own_tests):
-                    if previous_files.intersection(_files_in_patch(block)):
-                        hunks = block.partition("\n@@ ")[2]
-                        if not hunks or "\n-" in hunks:
-                            raise ChainRejected("prior hidden test edited")
-                previous_files.update(test_files)
-                reason = (
-                    pipeline._pre_filter(item.pr)
-                    or pipeline._structural_quality_filter(item.patch, item.own_tests)
-                    or pipeline._lite_filter(item.pr, item.patch)
-                )
-                if reason:
-                    raise ChainRejected(reason)
-                rounds.append(item)
-        except ChainRejected as exc:
-            if len(rounds) < 2:
-                raise
-            pipeline._emit_progress(f"PR #{chain.numbers[len(rounds)]}", "skip", str(exc))
-        sandbox = pipeline._start_validation_sandbox()
-        try:
-            task = _build_chain(pipeline, rounds, sandbox)
-        finally:
-            sandbox.cleanup()
+        task = _validated_prefix(pipeline, rejections)
+        write_harbor_task(task, out_dir)
     except ChainRejected as exc:
+        entry = {"outcome": "skip", "rejections": rejections, "reason": rejections[-1]["reason"]}
+        export_candidates(out_dir, "pr_runtime", {cid: entry})
         pipeline._emit_progress("chain", "skip", str(exc))
         return PipelineResult(
             candidates=1, emitted=0, skipped=1, out_dir=out_dir, skip_reasons={str(exc): 1}
         )
-    write_harbor_task(task, out_dir)
+    except Exception as exc:
+        # Keep the original failure visible without publishing raw command output.
+        entry = {
+            "outcome": "error",
+            "reason": "chain_error",
+            "detail": type(exc).__name__,
+            "rejections": rejections,
+        }
+        export_candidates(out_dir, "pr_runtime", {cid: entry})
+        raise
+    entry = {
+        "outcome": "emit",
+        "task": task.name,
+        "chain_sha256": task.repo2env["pr_runtime"]["chain_sha256"],
+        "rounds": chain.numbers[: len(task.steps)],
+        "rejections": rejections,
+    }
+    export_candidates(out_dir, "pr_runtime", {cid: entry})
     pipeline._emit_progress(task.name, "emit")
     return PipelineResult(candidates=1, emitted=1, skipped=0, out_dir=out_dir, skip_reasons={})

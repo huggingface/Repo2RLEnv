@@ -492,6 +492,7 @@ class CommitRuntimePipeline:
                 # objects don't keep ref to the clone
                 shutil.rmtree(clone_dir, ignore_errors=True)
 
+        journal.export()
         return PipelineResult(
             candidates=len(candidates),
             emitted=emitted + journal.resumed_emitted,
