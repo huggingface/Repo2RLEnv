@@ -247,6 +247,9 @@ def add_quality_parser(subparsers):
     )
     coverage.add_argument("task", type=Path)
     coverage.add_argument("mapping", type=Path, help="JSON requirement and test mapping")
+    coverage.add_argument(
+        "--results", type=Path, help="JSON outcomes of mandatory requirement tests by step"
+    )
     coverage.set_defaults(func=cmd_step_coverage)
 
 
@@ -254,9 +257,9 @@ def cmd_step_coverage(args: argparse.Namespace) -> int:
     from repo2rlenv.quality.step_coverage import step_coverage
 
     try:
-        report = step_coverage(args.task, args.mapping)
+        report = step_coverage(args.task, args.mapping, results=args.results)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         console.json({"problems": [str(exc)]})
         return 1
     console.json(report)
-    return 1 if report["problems"] else 0
+    return 1 if report["problems"] or report.get("first_failures") else 0
