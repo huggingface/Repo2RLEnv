@@ -10,6 +10,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,7 @@ from repo2rlenv.git_local import (
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git CLI not available")
 
 
-def _git(*args: str, cwd: Path) -> None:
+def _git(*args: str, cwd: Path, committed_at: str | None = None) -> None:
     """Helper to run git with sensible defaults for tests."""
     env = {
         "GIT_AUTHOR_NAME": "Test",
@@ -36,6 +37,8 @@ def _git(*args: str, cwd: Path) -> None:
         "HOME": str(cwd),  # avoid user's ~/.gitconfig
         "PATH": "/usr/bin:/usr/local/bin:/bin",
     }
+    if committed_at:
+        env |= {"GIT_AUTHOR_DATE": committed_at, "GIT_COMMITTER_DATE": committed_at}
     r = subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -144,10 +147,38 @@ def test_list_commits_is_merge_detection(tmp_path: Path):
 
 
 def test_list_commits_empty_when_outside_range(tiny_repo: Path):
-    from datetime import date
-
     commits = list_commits(tiny_repo, since=date(2030, 1, 1), limit=10)
     assert commits == []
+
+
+def test_list_commits_includes_the_whole_since_and_until_days(tmp_path: Path):
+    repo = tmp_path / "dated"
+    repo.mkdir()
+    _git("init", "-q", "-b", "main", cwd=repo)
+    for committed_at in (
+        "2026-02-28T23:59:59Z",
+        "2026-03-01T00:00:00Z",
+        "2026-03-01T23:59:59Z",
+        "2026-03-02T00:00:00Z",
+    ):
+        _git(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            committed_at,
+            cwd=repo,
+            committed_at=committed_at,
+        )
+
+    day = date(2026, 3, 1)
+
+    def subjects(**window: date) -> list[str]:
+        return [c.subject for c in list_commits(repo, **window)]
+
+    assert subjects(since=day, until=day) == ["2026-03-01T23:59:59Z", "2026-03-01T00:00:00Z"]
+    assert subjects(since=day)[-1] == "2026-03-01T00:00:00Z"
+    assert subjects(until=day)[0] == "2026-03-01T23:59:59Z"
 
 
 # -------------------------- show_diff -----------------------------------------
