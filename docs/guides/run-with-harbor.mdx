@@ -76,6 +76,16 @@ repo2rlenv quality controls ./pr-runtime --oracle jobs/oracle-run --nop jobs/nop
 
 The command reads local results and emits JSON with `total`, `failed` and a row per task. Each task needs at least one completed trial from each agent matching its full name and current Harbor checksum. Every attempt must finish cleanly and score exactly 1 for oracle or 0 for nop. A failing task sets the exit code to 1 and reports the first reason, such as `oracle_checksum_mismatch` or `nop_unexpected_reward`. Supply fresh jobs for the revision you want to check.
 
+A task can reward an unrelated change even when both controls pass. To test that distinction, run alternative agents on the **same task revision**, then add their jobs with one `--control LABEL AGENT EXPECTED JOB` each:
+
+```bash
+repo2rlenv quality controls ./one-task --oracle jobs/oracle --nop jobs/nop \
+  --control error-only probes:Wrap 0 jobs/wrap \
+  --control optimization probes:Optimize 1 jobs/optimize
+```
+
+Here the requested change is an optimization. The author expects error handling alone to score 0 and the optimization alone to score 1. Use the Harbor agent name or custom import path from the trial config. Each unique label applies to every task in the supplied directory. With extra controls each row includes all `failures`, including expected and actual rewards for mismatches. These expectations are supplied by the author. The command only reads completed jobs.
+
 ## Run a real agent
 
 This runs Claude Code with Sonnet, capped at $2 of agent spend per task:

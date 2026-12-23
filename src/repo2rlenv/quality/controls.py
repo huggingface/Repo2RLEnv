@@ -28,7 +28,8 @@ def _trials(job: Path) -> dict[str, list[tuple[Path, dict]]]:
 
 def _problem(result: Path, trial: dict, checksum: str, agent: str, expected: int) -> str | None:
     try:
-        if trial["config"]["agent"]["name"] != agent:
+        config = trial["config"]["agent"]
+        if (config.get("import_path") or config.get("name")) != agent:
             return "wrong_agent"
         if trial.get("task_checksum") != checksum:
             return "checksum_mismatch"
@@ -51,9 +52,17 @@ def _problem(result: Path, trial: dict, checksum: str, agent: str, expected: int
     return None
 
 
-def control_report(dataset: Path, oracle: Path, nop: Path) -> dict:
+def control_report(
+    dataset: Path, oracle: Path, nop: Path, *, extra: list[list[str]] | None = None
+) -> dict:
     """Require all attempts in each supplied job to pass the binary control."""
-    controls = [("oracle", _trials(oracle), 1), ("nop", _trials(nop), 0)]
+    controls = {"oracle": ("oracle", _trials(oracle), 1), "nop": ("nop", _trials(nop), 0)}
+    for label, agent, reward, job in extra or []:
+        if not label.strip() or label in controls or not agent.strip() or reward not in {"0", "1"}:
+            raise ValueError(
+                "Use a unique control label, agent, binary reward (0 or 1) and job directory"
+            )
+        controls[label] = (agent, _trials(Path(job)), int(reward))
     tasks = []
     seen = set()
     for config in sorted(dataset.rglob("task.toml")):
@@ -63,18 +72,24 @@ def control_report(dataset: Path, oracle: Path, nop: Path) -> dict:
         seen.add(task.name)
         checksum = task.checksum
         row = {"task": task.name, "checksum": checksum, "reason": None}
-        for agent, trials, expected in controls:
+        failures = []
+        for label, (agent, trials, expected) in controls.items():
             if task.name not in trials:
-                row["reason"] = f"{agent}_missing"
-                break
+                failures.append({"reason": f"{label}_missing"})
+                continue
             for result, trial in trials[task.name]:
                 problem = _problem(result, trial, checksum, agent, expected)
                 if problem:
-                    row["reason"] = f"{agent}_{problem}"
-                    row["trial"] = result.parent.name
-                    break
-            if row["reason"]:
-                break
+                    failure = {"reason": f"{label}_{problem}", "trial": result.parent.name}
+                    if extra and problem == "unexpected_reward":
+                        failure.update(
+                            expected=expected, actual=trial["verifier_result"]["rewards"]["reward"]
+                        )
+                    failures.append(failure)
+        if failures:
+            row.update(failures[0])
+        if extra:
+            row["failures"] = failures
         tasks.append(row)
     if not tasks:
         raise ValueError(f"No task.toml files under {dataset}")

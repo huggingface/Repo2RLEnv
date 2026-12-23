@@ -142,7 +142,11 @@ def cmd_quality(args) -> int:
 def cmd_controls(args: argparse.Namespace) -> int:
     from repo2rlenv.quality.controls import control_report
 
-    report = control_report(args.dataset, args.oracle, args.nop)
+    try:
+        report = control_report(args.dataset, args.oracle, args.nop, extra=args.control)
+    except (OSError, ValueError) as exc:
+        console.json({"error": str(exc)})
+        return 1
     console.json(report)
     return 1 if report["failed"] else 0
 
@@ -160,6 +164,13 @@ def add_quality_parser(subparsers):
     controls.add_argument("dataset", type=Path)
     controls.add_argument("--oracle", required=True, type=Path, help="Harbor oracle job directory")
     controls.add_argument("--nop", required=True, type=Path, help="Harbor nop job directory")
+    controls.add_argument(
+        "--control",
+        action="append",
+        nargs=4,
+        metavar=("LABEL", "AGENT", "EXPECTED", "JOB"),
+        help="Additional binary control for every task (repeatable)",
+    )
     controls.set_defaults(func=cmd_controls)
 
     show = actions.add_parser("show", help="Read a completed quality report without paid calls")

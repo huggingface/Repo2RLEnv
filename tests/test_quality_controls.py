@@ -79,3 +79,47 @@ def test_failing_controls(controls, agent, change, reason):
     report = control_report(task, oracle, nop)
     assert report["failed"] == 1
     assert report["tasks"][0]["reason"] == f"{agent}_{reason}"
+
+
+def test_alternative_controls_report_both_mismatches(controls, capsys):
+    task, oracle, nop = controls
+    for job, agent in [(oracle, "probes:Wrap"), (nop, "probes:Optimize")]:
+        path = job / "trial/result.json"
+        trial = json.loads(path.read_text())
+        trial["config"]["agent"] = {"name": None, "import_path": agent}
+        directory = job.parent / agent.split(":")[1] / "trial"
+        directory.mkdir(parents=True)
+        (directory / "result.json").write_text(json.dumps(trial))
+    argv = [
+        "quality",
+        "controls",
+        str(task),
+        "--oracle",
+        str(oracle),
+        "--nop",
+        str(nop),
+        "--control",
+        "error-only",
+        "probes:Wrap",
+        "0",
+        str(oracle.parent / "Wrap"),
+        "--control",
+        "optimization",
+        "probes:Optimize",
+        "1",
+        str(oracle.parent / "Optimize"),
+    ]
+    assert main(argv) == 1
+    row = json.loads(capsys.readouterr().out)["tasks"][0]
+    assert row["failures"] == [
+        {"reason": "error-only_unexpected_reward", "trial": "trial", "expected": 0, "actual": 1},
+        {"reason": "optimization_unexpected_reward", "trial": "trial", "expected": 1, "actual": 0},
+    ]
+    argv[10], argv[15] = "1", "0"
+    assert main(argv) == 0
+
+
+@pytest.mark.parametrize(("label", "expected"), [("oracle", "1"), ("probe", "0.5")])
+def test_invalid_extra_control(controls, label, expected):
+    with pytest.raises(ValueError, match="unique control"):
+        control_report(*controls, extra=[[label, "agent", expected, "job"]])
