@@ -13,6 +13,29 @@ Hidden tests replay events and check whether two providers can use the same ID
 without losing a payment. A private rubric guides review of the agent's work.
 See the [100-task results](skill2env_results.md) for more examples, yield and costs.
 
+## Try a published task
+
+Browse [100 Skill2Env tasks](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env)
+or download the archive to preserve executable permissions. You can run the
+published tasks without installing the generator or calling an author model.
+
+```bash
+hf download FineEnvs/repo2rlenv-skill2env tasks.tar.gz --repo-type dataset \
+  --revision e352b67174e48ad215408373b491a2d0754ecb66 --local-dir ./dataset
+tar -xzf ./dataset/tasks.tar.gz -C ./dataset
+```
+
+With Harbor and Daytona credentials configured, run one reference solution.
+This step starts a paid remote sandbox.
+
+```bash
+harbor run --path ./dataset/tasks/skill2env-007c59c7ef49101b --agent oracle --env daytona
+```
+
+Keep the solution and tests out of the learner's input. All 100 tasks passed
+the untouched and reference checks. They remain `unverified` pending review of
+grader isolation, coverage and difficulty.
+
 ## From skill to task
 
 ```mermaid
@@ -39,7 +62,8 @@ the response and writes the Harbor files. All executable checks run remotely.
 
 ## Run one task
 
-Use a checkout with the recipe installed and follow the
+To generate a new task, [install from a checkout](../installation.mdx#from-a-checkout)
+and follow the
 [remote execution setup](../guides/remote-execution.mdx). The example needs
 Daytona and OpenAI credentials. Starting a worker and calling the author model
 cost money. The campaign ledger reserves funds before dispatch.

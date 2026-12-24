@@ -164,6 +164,7 @@ export const pipelines: Pipeline[] = [
     reward: 'All hidden tests pass (0/1)',
     runs: 'remote',
     status: 'experimental',
+    dataset: { label: '100 tasks · review pending', href: hub('FineEnvs/repo2rlenv-skill2env') },
   },
   {
     id: 'programgen',

@@ -9,7 +9,8 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 - **[Skill2Env](../pipelines/skill2env.md)** turns reviewed agent skills into offline
   terminal tasks with hidden tests, a reference solution and a behavioral rubric.
-  The [100-task results](../pipelines/skill2env_results.md) include costs and failure modes.
+  [100 tasks are available on the Hub](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env).
+  See the [results](../pipelines/skill2env_results.md) for validation scope, costs and failure modes.
 
 ## v0.10.0 — Hugging Face Jobs and Container Repos
 

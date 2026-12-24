@@ -241,20 +241,26 @@ Linux Dockerfile tasks that stay offline in every phase, using Docker's
 services defined by the task. Other task shapes need another verified runtime
 route.
 
-The published research cohort has 14 recipes: [SWE-smith](repo_mutate.md),
+The September 2026 research datasets cover 14 recipes, including [SWE-smith](repo_mutate.md),
 [SETA Seed2Synth](terminal_synth.md), [SETA Evol](task_evolve.md),
 [SWE-gen](pr_to_env.md), [SWE-Flow](repo_reconstruct.md), [R2E](r2e.md),
 [TMax](tmax.md), [Endless Terminals](endless_terminals.md),
 [TerminalWorld](terminalworld.md), [CLI-Gym](env_repair.md),
 [DataArc](dataarc.md), [SWE-Next](swe_next.md), [R2E-Gym](r2e_gym.md), and
 [SCALER](scaler.md), which adds algorithmic reasoning instances from released
-families. [CodeMidas](codemidas.md) adds source-driven reconstruction in a
+families.
+
+In December we published [101 ProgramGen tasks](programgen_results.md) and
+[100 Skill2Env tasks](skill2env_results.md). The [dataset inventory](releases.md)
+lists their review status separately from the September totals.
+
+[CodeMidas](codemidas.md) adds source-driven reconstruction in a
 separate local campaign using Sol/Luna and Daytona. SEC-bench is still deferred
 and isn't an implemented recipe.
 
 ## Contract references
 
-- [Harbor tasks](https://www.harborframework.com/docs/tasks), validated against the installed 0.27.0 task models and trial implementation.
+- [Harbor tasks](https://www.harborframework.com/docs/tasks), validated against the installed 0.28.0 task models and trial implementation.
 - [Modal VM sandboxes](https://modal.com/docs/guide/vm-sandboxes).
 - [Daytona sandbox management](https://www.daytona.io/docs/en/sandbox-management/).
 - [LiteLLM structured outputs](https://docs.litellm.ai/docs/completion/json_mode) and [Anthropic mapping](https://docs.litellm.ai/docs/providers/anthropic).

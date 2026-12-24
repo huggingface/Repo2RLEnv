@@ -3,8 +3,8 @@ title: "Skill2Env reproduction results"
 description: "What passed, what failed and what it cost to generate 100 offline Harbor environments from agent skills."
 ---
 
-On December 22, 2026, [Skill2Env](skill2env.md) produced **100 distinct Harbor tasks**
-from **122 distinct skills**. Each untouched environment scored **0** and each
+On December 22, 2026, [Skill2Env](skill2env.md) tried **122 distinct skills** and
+produced **100 Harbor tasks**, each from a different skill. Each untouched environment scored **0** and each
 reference solution scored **1** in a fresh Harbor trial. Estimated cost was
 **$18.40**, or **$0.184 per export**, including the pilot and failed attempts.
 
@@ -12,6 +12,18 @@ These are construction results. All tasks retain the `unverified` evaluation
 label. Three blind examples informed a verifier review. The campaign covers
 environment generation only. It cannot establish a solve rate for the collection
 or reproduce NVIDIA's training and benchmark results.
+
+## Published dataset
+
+The [FineEnvs dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env)
+contains all 100 tasks, source notices and the control evidence for each task.
+The [manifest](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env/resolve/e352b67174e48ad215408373b491a2d0754ecb66/manifest.json)
+records the bundle hashes. The [Harbor registry](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env/resolve/b7c849d193e9d52eae2f9e73a03ba3155bc2d316/registry.json)
+pins each task to the same dataset revision.
+
+On December 24 we downloaded the archive anonymously and checked all 100
+bundle hashes, Harbor checksums and executable entry points against the
+publication records. [Run one published task](skill2env.md#try-a-published-task).
 
 ## Three examples
 

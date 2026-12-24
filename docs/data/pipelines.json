@@ -1123,5 +1123,18 @@
     "archive_sha256": "aa9cabd9fe5f359dae4c28e8b64669cd28ec45447af6d847c2284b1f95d4036d",
     "original_construction_payloads_reconstructed": 101,
     "license_notices_in_archive": 4
+  },
+  "skill2env_release": {
+    "published_on": "2026-12-24",
+    "repo_id": "FineEnvs/repo2rlenv-skill2env",
+    "artifact_commit": "e352b67174e48ad215408373b491a2d0754ecb66",
+    "registry_commit": "b7c849d193e9d52eae2f9e73a03ba3155bc2d316",
+    "published_tasks": 100,
+    "quality_counts": {
+      "unverified": 100
+    },
+    "archive_sha256": "6b34bf9a6b6b500caf39133acc8b2c2d62dc919ec3a36b8f45fe71e16110d9af",
+    "remote_file_identities_checked": 1710,
+    "license_notices_in_archive": 36
   }
 }
