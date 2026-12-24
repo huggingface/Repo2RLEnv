@@ -199,8 +199,14 @@ and `repo2rlenv push` refuses these tasks. The bootstrap image is pushed only if
 refused if its bootstrap image declares volumes, has settings that an export
 cannot keep (such as a health check), or holds a second copy of the clone.
 
-The check for copies looks for Git data. It does not find source that bootstrap
-installed or built outside Git, for example a non-editable `pip install .`.
+Validation and the image build also refuse a bootstrap image that keeps project code
+from a commit other than the base outside the checkout: an exact copy of a source file
+that differs at the base commit, or a non-editable install such as `pip install .`. Use
+an editable install instead. `target` and `.next` are removed, because they hold output
+built from the bootstrap commit.
+
+These checks do not find code that was compiled, bundled or packed into an archive
+outside those directories, such as a binary in `/usr/local/bin`.
 
 ## Options
 

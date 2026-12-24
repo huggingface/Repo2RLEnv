@@ -550,11 +550,90 @@ def test_private_task_is_offline_and_holds_no_clone(
         _docker("image", "rm", "-f", task_image, private_image, check=False)
 
 
+SITE_PACKAGES = "/usr/local/lib/python3.12/site-packages"
+PYPROJECT = (
+    r'[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
+    r'[project]\nname = "app"\nversion = "1"\n[tool.setuptools]\npy-modules = ["app"]\n'
+)
+
+
+@needs_docker
+@pytest.mark.parametrize("name", ["commit_runtime", "pr_runtime"])
+@pytest.mark.parametrize(
+    ("extra", "stale"),
+    [
+        (f"RUN cp app.py {SITE_PACKAGES}/app.py", f"{SITE_PACKAGES}/app.py"),
+        ("RUN cp app.py .venv/app.py", "/workspace/.venv/app.py"),
+        # An install whose files differ from the source, as a build step can leave.
+        (
+            f"RUN printf '{PYPROJECT}' > pyproject.toml && pip install -q . "
+            f"&& echo '# built' >> {SITE_PACKAGES}/app.py",
+            f"{SITE_PACKAGES}/app-1.dist-info/direct_url.json",
+        ),
+        (f"RUN printf '{PYPROJECT}' > pyproject.toml && pip install -q -e .", None),
+        ("RUN mkdir -p target .next && cp app.py target/ && cp app.py .next/", None),
+    ],
+)
+def test_project_code_from_the_newer_commit_is_not_kept(
+    tmp_path: Path, private_repo, monkeypatch: pytest.MonkeyPatch, extra: str, stale, name: str
+):
+    context = tmp_path / "context"
+    context.mkdir()
+    authed = f"http://x-access-token:{TOKEN}@{private_repo.host}/private.git"
+    runner._shallow_clone_at_ref(authed, "HEAD", None, context / "repo")
+    (context / "Dockerfile").write_text(BOOTSTRAP_DOCKERFILE + extra + "\n")
+    boot = f"local/r2e-test-bootstrap:{uuid.uuid4().hex[:8]}"
+    _docker("build", "-q", "--platform", _platform(), "-t", boot, str(context))
+    pipeline_class, options = {
+        "commit_runtime": (CommitRuntimePipeline, CommitRuntimeOptions(limit=1)),
+        "pr_runtime": (PRRuntimePipeline, PRRuntimeOptions(limit=1)),
+    }[name]
+    out = tmp_path / "out"
+    pipeline = pipeline_class(
+        *_pipeline_input(name, options, out), bootstrap=_bootstrap(boot, private_repo.fix)
+    )
+    task_id = f"r2e-test-{uuid.uuid4().hex[:8]}"
+    arguments = {
+        "repo_url": private_repo.url,
+        "base_commit": private_repo.base,
+        "token": TOKEN,
+        "timeout": 120,
+    }
+
+    def build() -> str:
+        return _private_base.build_private_task_image(
+            boot, task_id=task_id, platform=_platform(), **arguments
+        )
+
+    try:
+        with pipeline._start_validation_sandbox() as sandbox:
+            # Twice: the sandbox is reused, and the clone is gone the second time.
+            for _ in range(2):
+                if stale is None:
+                    _private_base.install_private_base(sandbox, **arguments)
+                    assert not sandbox.exec(f"grep -r {FIX_MARKER} /workspace").stdout
+                else:
+                    with pytest.raises(RuntimeError, match=stale):
+                        _private_base.install_private_base(sandbox, **arguments)
+        if stale is not None:
+            with pytest.raises(RuntimeError, match=stale):
+                build()
+        else:
+            image = build().split("FROM ", 1)[1].split()[0]
+            exported = _read_image(image, tmp_path, [FIX_MARKER, private_repo.fix])
+            assert exported.secrets == set()
+    finally:
+        _docker("image", "rm", "-f", boot, check=False)
+        listed = _docker("images", "-q", f"{PRIVATE_IMAGE_PREFIX}{task_id}").stdout.split()
+        if listed:
+            _docker("image", "rm", "-f", *listed, check=False)
+
+
 @needs_docker
 @pytest.mark.parametrize(
     ("extra", "message"),
     [
-        ("RUN cp -r /workspace /srv/copy", "another copy of the clone"),
+        ("RUN cp -r /workspace /srv/copy", "another copy of the project's code"),
         ("RUN git clone -q --bare file:///workspace /srv/copy.git", "another copy of the clone"),
         ("VOLUME /data", "declares volumes"),
         ("HEALTHCHECK CMD true", "settings not preserved"),
