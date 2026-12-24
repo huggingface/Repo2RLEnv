@@ -213,6 +213,29 @@ def test_reject_inconclusive_or_independent_pair(tmp_path, stack, monkeypatch, s
     pipeline = _runtime(monkeypatch, tmp_path, scenario)
     result = pipeline.run(tmp_path / "out")
     assert result.skipped == 1 and not result.emitted
+    report = json.loads((tmp_path / "out.candidates.json").read_text())
+    entry = report["candidates"]["chain:1-2"]
+    assert entry["outcome"] == "skip"
+    assert entry["rejections"][0]["pr"] == 2
+
+
+def test_partial_chain_report(tmp_path, stack, monkeypatch):
+    pipeline = _runtime(monkeypatch, tmp_path, "regression")
+    pipeline.options.chain.numbers = [1, 2, 3]
+    assert pipeline.run(tmp_path / "out").emitted == 1
+    report = json.loads((tmp_path / "out.candidates.json").read_text())
+    entry = report["candidates"]["chain:1-2-3"]
+    assert entry["task"].endswith("pr1-2")
+    assert entry["rounds"] == [1, 2]
+    assert len(entry["chain_sha256"]) == 64
+    assert entry["rejections"] == [
+        {
+            "stage": "validation",
+            "pr": 3,
+            "reason": "validation_failed",
+            "detail": "inconclusive runtime control",
+        }
+    ]
 
 
 def test_late_regression(tmp_path, stack, monkeypatch):
@@ -220,7 +243,7 @@ def test_late_regression(tmp_path, stack, monkeypatch):
 
     pipeline = _runtime(monkeypatch, tmp_path, "regression")
     rounds = replay_chain(tmp_path, "example", "project", [1, 2, 3])
-    task = _build_chain(pipeline, rounds, None)
+    task = _build_chain(pipeline, rounds, None, [])
     assert len(task.steps) == 2
     assert task.name.endswith("pr1-2")
     assert task.repo2env["pr_runtime"]["split_keys"] == ["huggingface/trl#1", "huggingface/trl#2"]
@@ -231,7 +254,7 @@ def test_six_steps_apply_to_one_workspace(tmp_path, stack, monkeypatch):
 
     pipeline = _runtime(monkeypatch, tmp_path)
     rounds = replay_chain(tmp_path, "example", "project", list(range(1, 7)))
-    task = _build_chain(pipeline, rounds, None)
+    task = _build_chain(pipeline, rounds, None, [])
     workspace = tmp_path / "work"
     subprocess.run(
         ["git", "worktree", "add", "--detach", str(workspace), rounds[0].pr.base_sha],
@@ -257,6 +280,9 @@ def test_gap_keeps_valid_prefix(tmp_path, stack, monkeypatch):
     out = tmp_path / "out"
     assert pipeline.run(out).emitted == 1
     assert next(out.glob("*/task.toml")).parent.name.endswith("pr1-2")
+    entry = json.loads((tmp_path / "out.candidates.json").read_text())["candidates"]["chain:1-2-4"]
+    assert entry["rejections"][0]["stage"] == "replay"
+    assert entry["rejections"][0]["pr"] == 4
 
 
 @pytest.mark.parametrize("replace_previous", [True, False])
@@ -280,12 +306,33 @@ def test_reusing_a_hidden_file(tmp_path, stack, monkeypatch, replace_previous):
     pipeline.options.chain.numbers = [6, 7]
     from repo2rlenv.pipelines import pr_runtime_chain
 
-    def build(_pipeline, rounds, _sandbox):
+    def build(_pipeline, rounds, _sandbox, _rejections):
         assert "def test_part6" in rounds[1].cumulative_tests
         assert "def test_another" in rounds[1].cumulative_tests
+        _rejections.append(
+            pr_runtime_chain._rejection("validation", 7, ChainRejected("reached validation"))
+        )
         raise ChainRejected("reached validation")
 
     monkeypatch.setattr(pr_runtime_chain, "_build_chain", build)
     result = pipeline.run(tmp_path / "out")
     expected = "prior hidden test edited" if replace_previous else "reached validation"
     assert result.skip_reasons == {expected: 1}
+
+
+def test_chain_error_records_type_and_propagates(tmp_path, stack, monkeypatch):
+    pipeline = _runtime(monkeypatch, tmp_path)
+
+    def unavailable():
+        raise RuntimeError("private command output")
+
+    monkeypatch.setattr(pipeline, "_start_validation_sandbox", unavailable)
+    with pytest.raises(RuntimeError, match="private command output"):
+        pipeline.run(tmp_path / "out")
+    report = json.loads((tmp_path / "out.candidates.json").read_text())
+    assert report["candidates"]["chain:1-2"] == {
+        "outcome": "error",
+        "reason": "chain_error",
+        "detail": "RuntimeError",
+        "rejections": [],
+    }

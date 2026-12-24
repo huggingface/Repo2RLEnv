@@ -326,3 +326,19 @@ def test_an_unreadable_journal_is_refused(out, damage):
     journal_path(out).write_text(damage(_journal(out)))
     with pytest.raises(JournalMismatchError, match="not a journal this version can resume"):
         CandidateJournal(out, "pr_runtime", _fingerprint(), resume=True)
+
+
+def test_export_includes_only_current_selection(out):
+    _run(out, {"old": "draft", "keep": "emit"})
+    journal, _, _ = _run(
+        out, {"keep": "emit", "skip": "draft", "error": "infra_error"}, resume=True
+    )
+    journal.export()
+    report = json.loads((out.parent / "dataset.candidates.json").read_text())
+    entries = report["candidates"]
+    assert set(entries) == {"keep", "skip", "error"}
+    assert entries["keep"]["resumed"] is True
+    assert entries["keep"]["task"] == "task-keep"
+    assert entries["skip"] == {"outcome": "skip", "reason": "draft"}
+    assert entries["error"] == {"outcome": "error", "reason": "infra_error"}
+    assert "old" in _journal(out)["candidates"]

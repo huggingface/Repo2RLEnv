@@ -141,6 +141,19 @@ def open_journal(
     )
 
 
+def export_candidates(out_dir: Path, pipeline: str, candidates: dict) -> None:
+    """Publish only this invocation's settled candidates, separately from resume state."""
+    save_record(
+        out_dir.with_name(f"{out_dir.name}.candidates.json"),
+        {
+            "schema": "repo2rlenv.runtime-candidates",
+            "schema_version": 1,
+            "pipeline": pipeline,
+            "candidates": candidates,
+        },
+    )
+
+
 class CandidateJournal:
     """Records each candidate's outcome as it settles; skips settled ones on resume."""
 
@@ -159,6 +172,7 @@ class CandidateJournal:
         self.path = journal_path(out_dir)
         self.resume = resume
         self.retry_skipped = retry_skipped
+        self.results: dict[str, dict] = {}
         self.resumed = 0
         self.resumed_emitted = 0
         self._emitted_task: str | None = None
@@ -278,8 +292,12 @@ class CandidateJournal:
                 return
             outcome = "error" if grown[0] in ERROR_REASONS else "skip"
             entry = {"outcome": outcome, "reason": grown[0]}
+        self.results[cid] = entry
         self.record["candidates"][cid] = entry
         save_record(self.path, self.record)
+
+    def export(self) -> None:
+        export_candidates(self.out_dir, self.record["pipeline"], self.results)
 
     def walk(
         self,
@@ -305,6 +323,7 @@ class CandidateJournal:
             if entry and entry["outcome"] == "emit" and entry.get("task") != expected:
                 entry = None
             if self._reusable(cid, entry):
+                self.results[cid] = {**entry, "resumed": True}
                 self.resumed += 1
                 if entry["outcome"] == "emit":
                     self.resumed_emitted += 1

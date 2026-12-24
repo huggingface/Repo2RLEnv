@@ -169,6 +169,20 @@ also extend a dataset. Any other change is refused, naming the changed fields. I
 the branch has moved, pass the revision from the error as `--ref`.
 Without `--resume`, a run starts a new journal.
 
+### Candidate results
+
+A completed runtime run writes `<out>.candidates.json` beside the dataset. Its
+`candidates` object maps each settled ID in this selection to its journal outcome
+(`emit` with task name and bundle hash, or `skip` / `error` with a reason).
+Reused entries include `resumed: true`. Older candidates outside this selection
+stay in the journal. Use the journal for recovery.
+
+A PR chain has one entry for the requested sequence, e.g. `chain:1-2-3`. An
+emission includes the actual PR numbers in `rounds` and the task's `chain_sha256`.
+Check `rejections` even on success. For example, a chain can emit rounds 1 and 2
+after PR 3 fails validation. Each rejection gives the PR number, stage, reason
+code and diagnostic detail. If the chain raises an unexpected error, the report records the exception type and generation still raises the error.
+
 ## Options
 
 Pass each option with `--pipeline-opt key=value`.

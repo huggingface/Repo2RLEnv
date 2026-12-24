@@ -139,6 +139,8 @@ pallets__click-<sha12>
     └── p2p.json
 ```
 
+A completed run writes [per-commit results](pr_runtime.md#candidate-results) to `<out>.candidates.json`.
+
 The files match [`pr_runtime`'s output](pr_runtime.md#output): an environment
 `FROM` the bootstrap image at the parent commit with history scrubbed and an
 egress guard, the commit's source changes as `solution/patch.diff`, and the hidden
