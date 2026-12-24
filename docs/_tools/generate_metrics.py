@@ -254,6 +254,29 @@ def programgen_release(row: dict | None) -> list[str]:
     ]
 
 
+def skill2env_release(row: dict | None) -> list[str]:
+    if row is None:
+        return []
+    count = row["published_tasks"]
+    if count <= 0 or row["quality_counts"] != {"unverified": count}:
+        raise ValueError("Skill2Env release counts disagree")
+    url = "https://huggingface.co/datasets/" + row["repo_id"]
+    return [
+        "## Skill2Env, December 2026",
+        "",
+        f"Published [**{count} Harbor tasks**]({url}) on {row['published_on']}. "
+        "Every untouched task scored 0 and every reference solution scored 1. "
+        "All remain `unverified` pending independent quality review.",
+        "",
+        f"We checked {row['remote_file_identities_checked']:,} remote file identities and verified "
+        "the downloaded bundles against the original control evidence. "
+        f"[Manifest]({url}/resolve/{row['artifact_commit']}/manifest.json) · "
+        f"[Registry]({url}/resolve/{row['registry_commit']}/registry.json) · "
+        "[Run a task](skill2env.md#try-a-published-task) · [Results and costs](skill2env_results.md)",
+        "",
+    ]
+
+
 def render(data: dict, frontiersmith: dict, audit: dict) -> dict[str, str]:
     rows = data["pipelines"]
     by_name = {row["recipe"]: row for row in rows}
@@ -301,10 +324,11 @@ def render(data: dict, frontiersmith: dict, audit: dict) -> dict[str, str]:
     releases += [
         "",
         *programgen_release(data.get("programgen_release")),
+        *skill2env_release(data.get("skill2env_release")),
         *local_releases,
         "## What the labels establish",
         "",
-        f"The September Tasksmith and research-recipe cohort contains **{labels_total['verified']:,} verified, {labels_total['needs_repair']:,} needing repair and {labels_total['unverified']:,} unverified** tasks. These totals exclude the historical native inventories and the December ProgramGen release above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.",
+        f"The September Tasksmith and research-recipe cohort contains **{labels_total['verified']:,} verified, {labels_total['needs_repair']:,} needing repair and {labels_total['unverified']:,} unverified** tasks. These totals exclude the historical native inventories and the December ProgramGen and Skill2Env datasets above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.",
         "",
         "Publication checks for those 15 datasets compared 214,097 file identities and parsed every selected task with Harbor. This establishes artifact integrity and format, not semantic quality of every task. See [evaluation labels](task_evaluation_labels.md), [yield and cost](economics.md), and [how to publish](dataset_release.md).",
         "",

@@ -22,6 +22,7 @@ license-files = [
     "src/repo2rlenv/pipelines/recipes/swe_next/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/swe_smith/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/terminalworld/UPSTREAM_LICENSE",
+    "src/repo2rlenv/pipelines/recipes/skill2env/UPSTREAM_LICENSE",
     "src/repo2rlenv/pipelines/recipes/tmax/UPSTREAM_LICENSE",
 ]
 authors = [

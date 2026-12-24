@@ -36,6 +36,7 @@ ASSEMBLY = {
     ],
     "codemidas": ["codemidas/models.py", "codemidas/pipeline.py", "codemidas/audit.py"],
     "swe_smith": ["swe_smith/issue.py"],
+    "skill2env": ["skill2env/recipe.py", "skill2env/axes.py"],
     "seta_seed2synth": ["seta_seed2synth/recipe.py"],
     "seta_evol": ["seta_evol/recipe.py"],
     "swe_gen": ["swe_gen/instruction.py"],
@@ -55,6 +56,7 @@ GUIDES = {
     "frontiersmith": "frontiersmith",
     "codemidas": "codemidas",
     "swe_smith": "repo_mutate",
+    "skill2env": "skill2env",
     "seta_seed2synth": "terminal_synth",
     "seta_evol": "task_evolve",
     "swe_gen": "pr_to_env",
@@ -69,7 +71,15 @@ GUIDES = {
     "r2e_gym": "r2e_gym",
     "scaler": "scaler",
 }
-TERMINAL = {"seta_seed2synth", "seta_evol", "tmax", "endless_terminals", "terminalworld", "dataarc"}
+TERMINAL = {
+    "skill2env",
+    "seta_seed2synth",
+    "seta_evol",
+    "tmax",
+    "endless_terminals",
+    "terminalworld",
+    "dataarc",
+}
 
 
 def block(path: Path, text: str | None = None, *, label: str | None = None) -> str:
@@ -97,6 +107,8 @@ def block(path: Path, text: str | None = None, *, label: str | None = None) -> s
 def prompt_files(recipe: str) -> list[Path]:
     directory = RECIPES / recipe
     paths = list(directory.glob("*prompt.md")) + list(directory.glob("strategies/*.md"))
+    if recipe == "skill2env":
+        paths.extend(directory / name for name in ("planner.md", "creator.md"))
     if recipe == "programgen":
         paths.extend(directory.glob("engine/resources/prompts/*.txt"))
     if recipe == "codemidas":

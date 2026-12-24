@@ -29,6 +29,7 @@ flowchart TD
   R --> CG["CLI-Gym: damage the environment"]
   P --> SG["SWE-gen: reverse supplied PR changes"]
   P --> HG["SWE-Next / R2E-Gym: mine historical changes"]
+  I --> SK["Agent skill folder"] --> S2E["Skill2Env"]
   S --> SE["SETA: synthesize from a question or evolve a parent"]
   S --> DA["DataArc: augment Harbor seeds"]
   S --> TW["TerminalWorld: reconstruct a recording"]
@@ -48,6 +49,7 @@ flowchart TD
 | [SWE-Next](swe_next.md) | `pr_runtime / swe_next` | Repository PR history | Post-change source at merge revision |
 | [R2E-Gym](r2e_gym.md) | `commit_runtime / r2e_gym` | First-parent history | Post-change source |
 | [CLI-Gym](env_repair.md) | `env_repair / cli_gym` | Healthy development environment | Generated, execution-checked recovery |
+| [Skill2Env](skill2env.md) | `terminal_synth / skill2env` | Agent skill folders | Reference script, hidden tests and a private rubric |
 | [SETA Seed2Synth](terminal_synth.md) | `terminal_synth / seta_seed2synth` | Question/answer records | Generated shell reference |
 | [SETA Evol](task_evolve.md) | `task_evolve / seta_evol` | Owned Harbor parents | Generated child reference |
 | [DataArc](dataarc.md) | `terminal_synth / dataarc` | Harbor seed tasks | Generated strategy-specific reference |
@@ -147,7 +149,7 @@ generation traces stay outside the bundle.
 | Verification shape | Recipes | Current reward |
 |---|---|---|
 | Collect allowed source into a separate verifier | SWE-smith, SWE-gen, SWE-Flow, R2E, SWE-Next, R2E-Gym | Required tests pass with expected nonempty identities; binary 0/1 |
-| Inspect terminal state with generated pytest tests | SETA, DataArc, TMax, Endless Terminals, TerminalWorld | All required tests pass; binary 0/1. Recorded weights don't make the current grader fractional. |
+| Inspect terminal state with generated pytest tests | Skill2Env, SETA, DataArc, TMax, Endless Terminals, TerminalWorld | All required tests pass; binary 0/1. Recorded weights don't make the current grader fractional. |
 | Check environment restoration | CLI-Gym | Healthy tests restored and protected source preserved; binary 0/1 |
 | Collect answer file into a separate verifier | SCALER | Native answer equivalence; −1/+1 |
 
@@ -231,7 +233,7 @@ solver failing on a task doesn't, by itself, make the task invalid. These audits
 are still being collected, so the tasks the recipes generate are labelled
 **exported**.
 
-Harbor 0.27.0 parses the schema 1.3 tasks the recipes emit. Some worker kernels
+Harbor 0.28.0 parses the schema 1.3 tasks the recipes emit. Some worker kernels
 don't support Harbor's nftables-based dynamic firewall. The owned
 `repo2rlenv.execution.harbor_offline:OfflineDockerEnvironment` adapter handles
 Linux Dockerfile tasks that stay offline in every phase, using Docker's
@@ -239,20 +241,26 @@ Linux Dockerfile tasks that stay offline in every phase, using Docker's
 services defined by the task. Other task shapes need another verified runtime
 route.
 
-The published research cohort has 14 recipes: [SWE-smith](repo_mutate.md),
+The September 2026 research datasets cover 14 recipes, including [SWE-smith](repo_mutate.md),
 [SETA Seed2Synth](terminal_synth.md), [SETA Evol](task_evolve.md),
 [SWE-gen](pr_to_env.md), [SWE-Flow](repo_reconstruct.md), [R2E](r2e.md),
 [TMax](tmax.md), [Endless Terminals](endless_terminals.md),
 [TerminalWorld](terminalworld.md), [CLI-Gym](env_repair.md),
 [DataArc](dataarc.md), [SWE-Next](swe_next.md), [R2E-Gym](r2e_gym.md), and
 [SCALER](scaler.md), which adds algorithmic reasoning instances from released
-families. [CodeMidas](codemidas.md) adds source-driven reconstruction in a
+families.
+
+In December we published [101 ProgramGen tasks](programgen_results.md) and
+[100 Skill2Env tasks](skill2env_results.md). The [dataset inventory](releases.md)
+lists their review status separately from the September totals.
+
+[CodeMidas](codemidas.md) adds source-driven reconstruction in a
 separate local campaign using Sol/Luna and Daytona. SEC-bench is still deferred
 and isn't an implemented recipe.
 
 ## Contract references
 
-- [Harbor tasks](https://www.harborframework.com/docs/tasks), validated against the installed 0.27.0 task models and trial implementation.
+- [Harbor tasks](https://www.harborframework.com/docs/tasks), validated against the installed 0.28.0 task models and trial implementation.
 - [Modal VM sandboxes](https://modal.com/docs/guide/vm-sandboxes).
 - [Daytona sandbox management](https://www.daytona.io/docs/en/sandbox-management/).
 - [LiteLLM structured outputs](https://docs.litellm.ai/docs/completion/json_mode) and [Anthropic mapping](https://docs.litellm.ai/docs/providers/anthropic).

@@ -7,7 +7,14 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 ## Unreleased
 
-The next minor release is **0.10.0**.
+- **[Skill2Env](../pipelines/skill2env.md)** turns reviewed agent skills into offline
+  terminal tasks with hidden tests, a reference solution and a behavioral rubric.
+  [100 tasks are available on the Hub](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env).
+  See the [results](../pipelines/skill2env_results.md) for validation scope, costs and failure modes.
+
+## v0.10.0 — Hugging Face Jobs and Container Repos
+
+[Released December 22, 2026](https://github.com/huggingface/Repo2RLEnv/releases/tag/v0.10.0).
 
 - **Build on [Hugging Face Jobs](../reference/BOOTSTRAP.md#build-on-hugging-face-jobs).**
   Run `repo2rlenv bootstrap --provider hf-jobs --repo owner/repo --dockerfile ./Dockerfile`

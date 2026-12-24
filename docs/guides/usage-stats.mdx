@@ -59,6 +59,8 @@ when it finishes or raises an exception. A run that considers 10 candidates and 
 | What runs where? | Package release, Python minor version, OS family, selected backend (including `hf-jobs` for remote bootstrap), CPU or GPU when requested, Pi or OpenCode for Tasksmith. |
 | Where does generation stall? | Duration band, result category, input and output bands, yield band and the most frequent skip reason from a short fixed list. |
 
+For Skill2Env the fixed recipe and input categories are `skill2env` and `skills`. Skill paths, file contents and sampled preferences stay out of reports.
+
 Unknown names fall into a fixed category or the report is discarded. Explicitly private repository and output settings suppress reports, including `--access private`, `--visibility private` and `push --private`. Automatic access detection, local inputs and Tasksmith runs do not guarantee suppression. Set `REPO2RLENV_USAGE=0` for sensitive workloads.
 
 The reporter never includes repository or dataset names, paths, URLs, commands, prompts, code, model names, task IDs, tokens, error text, exact times, costs or persistent identifiers. It sends no login credentials or cookies. As with any HTTPS request, the network provider and hosting infrastructure can observe connection metadata such as IP address and time. The application does not log requests or save IP addresses.

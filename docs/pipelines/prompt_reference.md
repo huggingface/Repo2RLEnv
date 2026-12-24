@@ -77,6 +77,7 @@ The complete references below contain:
 | Recipe | Prompt sequence on the first successful attempt | Full reference |
 |---|---|---|
 | SWE-smith | Issue from failed-test evidence | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/swe_smith/) |
+| Skill2Env | Workflow planning → sampled task form → task, verifier and private rubric | [Templates and assembly](prompts/skill2env.md) |
 | SETA Seed2Synth | Capability/design → complete task builder | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/seta_seed2synth/) |
 | SETA Evol | Strategy-specific child design → child builder | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/seta_evol/) |
 | SWE-gen | Substantiality and instruction in one call | [Templates and assembly](https://huggingface.github.io/Repo2RLEnv/pipelines/prompts/swe_gen/) |

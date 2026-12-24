@@ -52,6 +52,12 @@ These tasks have **historical evidence scopes**, not retrospectively assigned `v
 
 Publication changes only task metadata and retains each original configuration alongside its certificate. Forward tasks retain a shared-runtime reward-forging defect; jq needs broader independent review. The new private-verifier implementation does not retroactively repair these artifacts. See [results, limitations and costs](programgen_results.md).
 
+## Skill2Env, December 2026
+
+Published [**100 Harbor tasks**](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env) on 2026-12-24. Every untouched task scored 0 and every reference solution scored 1. All remain `unverified` pending independent quality review.
+
+We checked 1,710 remote file identities and verified the downloaded bundles against the original control evidence. [Manifest](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env/resolve/e352b67174e48ad215408373b491a2d0754ecb66/manifest.json) · [Registry](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env/resolve/b7c849d193e9d52eae2f9e73a03ba3155bc2d316/registry.json) · [Run a task](skill2env.md#try-a-published-task) · [Results and costs](skill2env_results.md)
+
 ## Local collections awaiting publication
 
 [CodeMidas](codemidas.md) has **100 staged Harbor tasks**, separate from the published totals above. The 2026-09-25 campaign generated 128 exports; 101 passed ordinary solver review, 26 had demonstrated verifier/instruction defects and 1 remained unresolved.
@@ -62,7 +68,7 @@ The curated collection has **200 baseline failures and 400 oracle passes**, plus
 
 ## What the labels establish
 
-The September Tasksmith and research-recipe cohort contains **50 verified, 5 needing repair and 1,275 unverified** tasks. These totals exclude the historical native inventories and the December ProgramGen release above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.
+The September Tasksmith and research-recipe cohort contains **50 verified, 5 needing repair and 1,275 unverified** tasks. These totals exclude the historical native inventories and the December ProgramGen and Skill2Env datasets above. Tasksmith's verified cohort came from an assisted campaign; this does not claim unattended conversion. Two SWE-flow instruction issues and three TerminalWorld verifier gaps remain explicitly diagnosed. Each dataset manifest supplies task-level labels, diagnostics and evidence scope.
 
 Publication checks for those 15 datasets compared 214,097 file identities and parsed every selected task with Harbor. This establishes artifact integrity and format, not semantic quality of every task. See [evaluation labels](task_evaluation_labels.md), [yield and cost](economics.md), and [how to publish](dataset_release.md).
 

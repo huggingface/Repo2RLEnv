@@ -379,5 +379,29 @@
     },
     "rfc": "0036-programgen-reconstruction.md",
     "target": 100
+  },
+  {
+    "id": "skill2env",
+    "recipe_version": "1",
+    "title": "Skill2Env",
+    "pipeline": "terminal_synth",
+    "source_kinds": [
+      "skills"
+    ],
+    "summary": "Turn agent skill directories into offline Harbor tasks with behavioral rubrics and executable checks.",
+    "upstream": {
+      "repository": "https://github.com/NVlabs/Skill2Env",
+      "commit": "a99ad513b438021ed384c60b0a6bdf650afe0a2a",
+      "license": "Apache-2.0",
+      "source_paths": [
+        "skill2env/axes.py",
+        "skill2env/prompts.py",
+        "skill2env/pipeline.py",
+        "skill2env/validation.py"
+      ],
+      "paper": "https://arxiv.org/abs/2612.31936"
+    },
+    "rfc": "0037-skill2env.md",
+    "target": 100
   }
 ]

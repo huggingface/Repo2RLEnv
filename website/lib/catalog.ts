@@ -154,6 +154,19 @@ export const pipelines: Pipeline[] = [
   },
   // ---- implementation and reconstruction ----
   {
+    id: 'skill2env',
+    page: 'skill2env',
+    group: 'terminal',
+    kind: 'recipe',
+    family: 'terminal_synth',
+    method: 'Skill2Env',
+    shape: 'Turn a documented agent skill into an offline terminal task with fixtures and a private rubric',
+    reward: 'All hidden tests pass (0/1)',
+    runs: 'remote',
+    status: 'experimental',
+    dataset: { label: '100 tasks · review pending', href: hub('FineEnvs/repo2rlenv-skill2env') },
+  },
+  {
     id: 'programgen',
     page: 'programgen',
     group: 'implementation',
