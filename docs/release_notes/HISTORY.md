@@ -11,6 +11,18 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   terminal tasks with hidden tests, a reference solution and a behavioral rubric.
   [100 tasks are available on the Hub](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env).
   See the [results](../pipelines/skill2env_results.md) for validation scope, costs and failure modes.
+- **Repository selection.** GitLab projects keep their full parent groups.
+  SWE-gen resolves issue links against the source PR. Commit runtime includes
+  both boundary dates as full UTC days. Thanks to @therajchhetri, @Pybsama and
+  @whoashish115 ([#363](https://github.com/huggingface/Repo2RLEnv/pull/363),
+  [#364](https://github.com/huggingface/Repo2RLEnv/pull/364),
+  [#368](https://github.com/huggingface/Repo2RLEnv/pull/368)).
+- **Runtime diagnostics.** Inspect [candidate outcomes](../pipelines/pr_runtime.md#candidate-results),
+  [test alternative controls](../guides/run-with-harbor.mdx#audit-completed-jobs)
+  and [locate the first failing step](../guides/run-with-harbor.mdx#locate-the-first-failure-of-each-requirement).
+  Thanks to @aminsamir45 ([#365](https://github.com/huggingface/Repo2RLEnv/pull/365),
+  [#366](https://github.com/huggingface/Repo2RLEnv/pull/366),
+  [#367](https://github.com/huggingface/Repo2RLEnv/pull/367)).
 
 ## v0.10.0 — Hugging Face Jobs and Container Repos
 

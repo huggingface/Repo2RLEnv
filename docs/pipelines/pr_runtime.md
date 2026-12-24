@@ -10,6 +10,11 @@ until verification, decide the reward. The pipeline runs every candidate's tests
 twice in a Docker image built for the repository and keeps a PR only if some tests
 fail before the fix and pass after it.
 
+Using the [published 100-task dataset](https://huggingface.co/datasets/FineEnvs/repo2rlenv-pr-runtime)?
+Check its [known limitations](releases.md#using-older-datasets) before comparing
+models. A reference solution can pass even when the verifier rewards a change
+the instruction never requested.
+
 ## At a glance
 
 | | |
