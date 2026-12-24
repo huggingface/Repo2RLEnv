@@ -543,13 +543,22 @@ def cmd_validate(args: argparse.Namespace) -> int:
                 continue
 
             t = data["task"]
+            if not isinstance(t, dict):
+                console.error(escape(f"{tf.relative_to(dataset_dir)}: [task] must be a table"))
+                failures += 1
+                continue
             if "name" not in t:
                 console.error(escape(f"{tf.relative_to(dataset_dir)}: [task] missing name"))
                 failures += 1
                 continue
 
             # escape(): TOML table names like [metadata.repo2env] are Rich markup.
-            r2e = data.get("metadata", {}).get("repo2env")
+            metadata = data.get("metadata", {})
+            if not isinstance(metadata, dict):
+                console.error(escape(f"{tf.relative_to(dataset_dir)}: [metadata] must be a table"))
+                failures += 1
+                continue
+            r2e = metadata.get("repo2env")
             if r2e is None:
                 console.warn(escape(f"{t['name']}: missing [metadata.repo2env] — non-r2e task"))
             if deep:
