@@ -578,6 +578,32 @@ repo2rlenv release publish workspace/releases/swe-smith \
 
 Review a Harbor task against evidence, and optionally run controls, probes and a blind solver remotely and repair the task. See [Review and repair](../pipelines/quality_loop.md).
 
+### quality controls
+
+Check completed Harbor jobs against a directory of binary tasks. This only
+reads local files.
+
+```bash
+repo2rlenv quality controls ./tasks --oracle jobs/oracle --nop jobs/nop
+```
+
+Every task needs a matching checksum and clean trials scoring 1 for the
+reference and 0 for the untouched task. Repeat
+`--control LABEL AGENT EXPECTED JOB` to check additional agent jobs against
+a 0 or 1 expectation. The command reports mismatches as JSON and exits 1 if
+any control fails. See the [worked example](../guides/run-with-harbor.mdx#audit-completed-jobs).
+
+### quality step-coverage
+
+```bash
+repo2rlenv quality step-coverage ./task coverage.json --results results.json
+```
+
+Omit `--results` to check the mapping from requirements to mandatory tests.
+Include it to find the first step where each requirement failed and whether
+it previously passed. Supply the steps in task order. See the
+[input formats](../guides/run-with-harbor.mdx#check-requirement-coverage-across-steps).
+
 ### quality run
 
 ```bash
