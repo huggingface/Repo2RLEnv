@@ -34,6 +34,8 @@ def command(args) -> int:
             task = write_labeled_copy(args.task, args.out, label)
             rows = [{"task": str(task), **read_evaluation(task).toml_metadata()}]
         else:
+            if args.tasks_action == "list" and not args.path.is_dir():
+                raise ValueError(f"Expected a dataset directory, got {args.path}")
             tasks = (
                 [args.path]
                 if args.tasks_action == "show"

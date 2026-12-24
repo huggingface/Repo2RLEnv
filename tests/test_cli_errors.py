@@ -22,6 +22,7 @@ def no_dotenv(monkeypatch):
         ["tasksmith", "show", "missing.json"],
         ["quality", "show", "missing.json"],
         ["tasks", "show", "missing-task"],
+        ["tasks", "list", "missing-dataset"],
         ["generate", "--pipeline-opt", "invalid"],
         ["generate", "--max-spend-usd", "invalid"],
         ["pipelines", "describe", "terminal_synth", "--recipe", "missing"],
@@ -57,6 +58,18 @@ def test_human_error_does_not_pollute_stdout(monkeypatch, capsys, tmp_path):
     result = capsys.readouterr()
     assert result.out == ""
     assert "FileNotFoundError" in result.err
+
+
+def test_tasks_list_rejects_a_file(tmp_path, capsys):
+    manifest = tmp_path / "task.toml"
+    manifest.touch()
+    assert main(["tasks", "list", str(manifest), "--json"]) == 2
+    assert str(manifest) in json.loads(capsys.readouterr().out)["message"]
+
+
+def test_tasks_list_accepts_an_empty_directory(tmp_path, capsys):
+    assert main(["tasks", "list", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
 
 
 def test_logs_stay_out_of_json_stream(monkeypatch, capsys):
