@@ -49,7 +49,7 @@ def fetch_source(url: str, options) -> dict:
             selected.append(block)
     if len(selected) != len(source_files):
         raise ValueError("Cannot map the complete source diff to the supported file profile")
-    linked = _linked_issue_number(pull.get("body") or "")
+    linked = _linked_issue_number(pull.get("body") or "", pr_url=url)
     issue = fetch_issue(owner, name, linked) if linked else None
     identity = {"url": url, "head": pull["head"]["sha"], "source_diff": "".join(selected)}
     return {
