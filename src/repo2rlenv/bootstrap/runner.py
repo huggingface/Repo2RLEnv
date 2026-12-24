@@ -35,6 +35,7 @@ from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
 from repo2rlenv.registry.huggingface import ContainerRepo, container_id, image_tag
 from repo2rlenv.registry.probe import ProbeError
 from repo2rlenv.registry.push import PushError
+from repo2rlenv.sources import SourceKind
 from repo2rlenv.spec.input import AuthSpec, BootstrapSpec, LLMSpec, RepoSpec, repo_slug
 
 logger = logging.getLogger(__name__)
@@ -63,14 +64,19 @@ def _scrub_token(text: str, token: str | None) -> str:
     return text.replace(token, "***") if token else text
 
 
-def _cache_options(spec: BootstrapSpec) -> dict[str, object]:
+def _cache_options(spec: BootstrapSpec, repo: RepoSpec) -> dict[str, object]:
     """Stable, image-identity-affecting subset of the spec for the cache key.
 
     Anything that would produce a *different* image must go here. We
     deliberately exclude max_iterations / max_seconds / max_llm_spend_usd /
     commit_timeout_sec since those bound the build process, not the result.
     """
+    # Keep existing GitHub cache keys. A GitLab mirror may have the same
+    # namespace and commit, but its inline recipe must clone a different URL.
     return {
+        "gitlab_project": "/".join(repo.owner_name)
+        if repo.source_kind == SourceKind.GITLAB
+        else None,
         "platform": spec.platform,
         "base_image": spec.base_image,
         "user_dockerfile": str(spec.user_dockerfile) if spec.user_dockerfile else None,
@@ -368,11 +374,13 @@ def _bootstrap_tag(
 ) -> str:
     owner, name = repo.owner_name
     slug = repo_slug(owner, name).lower()
+    tag = f"{slug}:{sha[:12]}"
+    if container or repo.source_kind == SourceKind.GITLAB:
+        tag += "__" + cache_mod._options_hash(_cache_options(spec, repo))
     if container:
-        options = cache_mod._options_hash(_cache_options(spec))
-        return image_tag(container.repo_id, f"{slug}:{sha[:12]}__{options}")
+        return image_tag(container.repo_id, tag)
     base = spec.image_registry or "local/r2e-bootstrap"
-    return f"{base}/{slug}:{sha[:12]}".lstrip("/")
+    return f"{base}/{tag}".lstrip("/")
 
 
 def _publish_container(container: ContainerRepo, tag: str) -> str:
@@ -410,7 +418,7 @@ def _bootstrap_from_user_dockerfile(
             _scrub_clone_credentials(clone_dir, repo.url)
         ref_sha = _resolve_head_sha(clone_dir)
         owner_name = "/".join(repo.owner_name)
-        cache_opts = _cache_options(spec)
+        cache_opts = _cache_options(spec, repo)
 
         if not force:
             cached = cache_mod.load(owner_name, ref_sha, spec.cache_dir, options=cache_opts)
@@ -605,7 +613,7 @@ def ensure_bootstrap(
 
         # Cache check (after we know the resolved SHA)
         owner_name = "/".join(repo.owner_name)
-        cache_opts = _cache_options(spec)
+        cache_opts = _cache_options(spec, repo)
         if not force:
             cached = cache_mod.load(owner_name, ref_sha, spec.cache_dir, options=cache_opts)
             if cached is not None and cached.image_digest:
@@ -836,6 +844,7 @@ def ensure_bootstrap(
             verify_passed=verify_ok,
             verify_detail=verify_detail,
             python_constraints=python_constraints,
+            extra={"source_kind": repo.source_kind.value},
         )
         cache_mod.save(result, spec.cache_dir, options=cache_opts)
 

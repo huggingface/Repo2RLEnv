@@ -492,6 +492,70 @@ class TestModeSelection:
 
 
 class TestInlineRecipePinning:
+    @pytest.mark.parametrize(
+        "url, project",
+        [
+            ("https://gitlab.com/Acme/Tool.git", "Acme/Tool"),
+            ("git@gitlab.com:Acme/Core/Tool.git", "Acme/Core/Tool"),
+            ("https://gitlab.com/acme/team__tool", "acme/team__tool"),
+        ],
+    )
+    def test_gitlab_inline_uses_original_project(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str, project: str
+    ) -> None:
+        import json
+
+        from repo2rlenv.bootstrap import cache, runner
+        from repo2rlenv.spec.input import BootstrapSpec, RepoSpec
+
+        monkeypatch.chdir(tmp_path)
+        repo = RepoSpec(url=url)
+        spec = BootstrapSpec()
+        sha = "a" * 40
+        tag = runner._bootstrap_tag(repo, spec, sha, None)
+        slot = cache.cache_key(
+            project, sha, Path("workspace/bootstrap"), options=runner._cache_options(spec, repo)
+        )
+        slot.mkdir(parents=True)
+        saved = {
+            "repo": project,
+            "extra": {"source_kind": "gitlab"},
+            "image_tag": tag,
+            "ref": sha,
+            "rebuild_cmds": ["make build"],
+            "python_constraints": [],
+        }
+        (slot / "bootstrap.json").write_text(json.dumps(saved))
+        recipe, source = integ._load_bootstrap_recipe(tag)
+        assert source == "agent_replay"
+        assert recipe is not None
+        assert f"https://gitlab.com/{project}.git /workspace" in recipe
+        assert "github.com" not in recipe
+
+        # The same flattened slug and SHA must not cross providers.
+        github = RepoSpec(url=project.lower().replace("/", "__", project.count("/") - 1))
+        other = runner._bootstrap_tag(github, spec, sha, None)
+        assert other == f"local/r2e-bootstrap/{project.lower().replace('/', '__')}:{sha[:12]}"
+        assert integ._load_bootstrap_recipe(other) == (None, None)
+        # Simulate an older cache with a GitHub mirror in the same directory.
+        stale = slot.with_name(sha[:12])
+        stale.mkdir()
+        (stale / "bootstrap.json").write_text(
+            json.dumps({"ref": sha, "image_tag": other, "rebuild_cmds": ["make stale"]})
+        )
+        assert integ._load_bootstrap_recipe(tag) == (recipe, source)
+
+    @pytest.mark.parametrize("project", ["other/tool", "acme/../tool", "acme/tool?secret", ""])
+    def test_mismatched_gitlab_cache_cannot_supply_a_clone_url(self, project: str) -> None:
+        assert (
+            integ._build_clean_recipe(
+                "acme",
+                "tool",
+                {"repo": project, "extra": {"source_kind": "gitlab"}, "rebuild_cmds": ["make"]},
+            )
+            is None
+        )
+
     def test_pin_python_installs_handles_compounds_and_ignores_quoted_strings(self) -> None:
         from repo2rlenv.bootstrap.python_pins import pin_python_installs
 
