@@ -551,10 +551,19 @@ def test_private_task_is_offline_and_holds_no_clone(
 
 
 SITE_PACKAGES = "/usr/local/lib/python3.12/site-packages"
-PYPROJECT = (
-    r'[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
-    r'[project]\nname = "app"\nversion = "1"\n[tool.setuptools]\npy-modules = ["app"]\n'
-)
+
+
+def _package(directory: str, name: str) -> str:
+    """A shell command that writes a package holding the module `name`."""
+    text = (
+        r'[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
+        rf'[project]\nname = "{name}"\nversion = "1"\n'
+        rf'[tool.setuptools]\npy-modules = ["{name}"]\n'
+    )
+    return f"mkdir -p {directory} && printf '{text}' > {directory}/pyproject.toml"
+
+
+COMMIT = "git add -A && git -c user.name=t -c user.email=t@example.com commit -qm packaging"
 
 
 @needs_docker
@@ -562,15 +571,30 @@ PYPROJECT = (
 @pytest.mark.parametrize(
     ("extra", "stale"),
     [
-        (f"RUN cp app.py {SITE_PACKAGES}/app.py", f"{SITE_PACKAGES}/app.py"),
-        ("RUN cp app.py .venv/app.py", "/workspace/.venv/app.py"),
+        (
+            f"RUN cp app.py {SITE_PACKAGES}/app.py",
+            rf"{SITE_PACKAGES}/app.py \(copy of 'app.py', which differs",
+        ),
+        ("RUN cp app.py .venv/app.py", r"/workspace/.venv/app.py \(copy of 'app.py'"),
         # An install whose files differ from the source, as a build step can leave.
         (
-            f"RUN printf '{PYPROJECT}' > pyproject.toml && pip install -q . "
+            f"RUN {_package('.', 'app')} && pip install -q . "
             f"&& echo '# built' >> {SITE_PACKAGES}/app.py",
-            f"{SITE_PACKAGES}/app-1.dist-info/direct_url.json",
+            r"direct_url.json \(non-editable install of app from /workspace;",
         ),
-        (f"RUN printf '{PYPROJECT}' > pyproject.toml && pip install -q -e .", None),
+        # The same project, installed from a wheel outside the checkout.
+        (
+            f"RUN {_package('.', 'app')} && {COMMIT} && pip wheel -q -w /tmp/wheels . "
+            f"&& pip install -q /tmp/wheels/*.whl && echo '# built' >> {SITE_PACKAGES}/app.py",
+            r"direct_url.json \(non-editable install of app from /workspace;",
+        ),
+        (f"RUN {_package('.', 'app')} && pip install -q -e .", None),
+        # A local dependency that is not the project.
+        (
+            f"RUN {_package('/srv/dep', 'dep')} && echo 'x = 1' > /srv/dep/dep.py "
+            "&& pip install -q /srv/dep",
+            None,
+        ),
         ("RUN mkdir -p target .next && cp app.py target/ && cp app.py .next/", None),
     ],
 )
@@ -612,6 +636,8 @@ def test_project_code_from_the_newer_commit_is_not_kept(
                 if stale is None:
                     _private_base.install_private_base(sandbox, **arguments)
                     assert not sandbox.exec(f"grep -r {FIX_MARKER} /workspace").stdout
+                    if "/srv/dep" in extra:
+                        assert sandbox.exec("python -c 'import dep'").ok
                 else:
                     with pytest.raises(RuntimeError, match=stale):
                         _private_base.install_private_base(sandbox, **arguments)
@@ -633,7 +659,7 @@ def test_project_code_from_the_newer_commit_is_not_kept(
 @pytest.mark.parametrize(
     ("extra", "message"),
     [
-        ("RUN cp -r /workspace /srv/copy", "another copy of the project's code"),
+        ("RUN cp -r /workspace /srv/copy", "keeps project code from another commit"),
         ("RUN git clone -q --bare file:///workspace /srv/copy.git", "another copy of the clone"),
         ("VOLUME /data", "declares volumes"),
         ("HEALTHCHECK CMD true", "settings not preserved"),

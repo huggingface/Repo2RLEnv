@@ -199,14 +199,26 @@ and `repo2rlenv push` refuses these tasks. The bootstrap image is pushed only if
 refused if its bootstrap image declares volumes, has settings that an export
 cannot keep (such as a health check), or holds a second copy of the clone.
 
-Validation and the image build also refuse a bootstrap image that keeps project code
-from a commit other than the base outside the checkout: an exact copy of a source file
-that differs at the base commit, or a non-editable install such as `pip install .`. Use
-an editable install instead. `target` and `.next` are removed, because they hold output
-built from the bootstrap commit.
+Use bootstrap images that you built yourself and trust. The checks below catch
+mistakes, not an image made to hide code.
 
-These checks do not find code that was compiled, bundled or packed into an archive
-outside those directories, such as a binary in `/usr/local/bin`.
+Bootstrap runs on a different commit from the tasks, so its image must not keep project
+code outside the checkout. Validation and the image build refuse, with the path and the
+reason:
+
+- an exact copy of a source file that differs at the base commit. Files under 16 bytes
+  are not checked, because they match unrelated files.
+- a non-editable install of a package whose source in the repository differs at the base
+  commit, such as `pip install .`. Use an editable install. Other local dependencies are
+  allowed.
+
+Images with project code installed outside the checkout in any other form, such as a
+compiled binary, a bundle, an archive or an edited copy, are unsupported, and these checks
+do not find them.
+
+`target` and `.next` are removed, because they hold output built from the bootstrap
+commit. Nothing rebuilds the project for you: if it needs a build, the test command must
+do it from the base tree, offline.
 
 ## Options
 
