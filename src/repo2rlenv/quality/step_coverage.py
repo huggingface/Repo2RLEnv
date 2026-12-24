@@ -46,7 +46,43 @@ class Coverage(Record):
     steps: list[Step]
 
 
-def step_coverage(task: Path, mapping: Path) -> dict:
+class StepResult(Record):
+    name: Text
+    tests: dict[str, Literal["PASSED", "FAILED", "ERROR", "SKIPPED"]]
+
+
+class Results(Record):
+    steps: list[StepResult]
+
+
+def _first_failures(rows: list[dict], results: Path) -> dict:
+    steps = Results.model_validate_json(results.read_bytes()).steps
+    if [step.name for step in steps] != [row["step"] for row in rows]:
+        raise ValueError("Results must list each named Harbor step once, in task order")
+
+    passed = set()
+    failures = {}
+    for row, step in zip(rows, steps, strict=True):
+        gates = {gate for ids in row["coverage"].values() for gate in ids}
+        if gates != set(step.tests):
+            raise ValueError(
+                f"{step.name}: missing results {sorted(gates - step.tests.keys())}, "
+                f"unexpected results {sorted(step.tests.keys() - gates)}"
+            )
+        for requirement, ids in row["coverage"].items():
+            failed = {gate: step.tests[gate] for gate in ids if step.tests[gate] != "PASSED"}
+            if not failed:
+                passed.add(requirement)
+            elif requirement not in failures:
+                failures[requirement] = {
+                    "step": step.name,
+                    "tests": failed,
+                    "regression": requirement in passed,
+                }
+    return failures
+
+
+def step_coverage(task: Path, mapping: Path, *, results: Path | None = None) -> dict:
     config = tomllib.loads((task / "task.toml").read_text(encoding="utf-8"))
     names = [step["name"] for step in config.get("steps", [])]
     steps = Coverage.model_validate_json(mapping.read_bytes()).steps
@@ -119,4 +155,7 @@ def step_coverage(task: Path, mapping: Path) -> dict:
                 "retired": [r.model_dump() for r in step.retired],
             }
         )
-    return {"requirements": requirements, "steps": rows, "problems": problems}
+    report = {"requirements": requirements, "steps": rows, "problems": problems}
+    if results is not None and not problems:
+        report["first_failures"] = _first_failures(rows, results)
+    return report

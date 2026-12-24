@@ -80,3 +80,59 @@ def test_test_declarations(tmp_path, capsys, steps, change, message):
 def test_step_declarations(tmp_path, capsys, steps, change, message):
     steps[1].update(change)
     assert message in str(_run(tmp_path, capsys, steps, 1)["problems"])
+
+
+def _run_results(tmp_path, capsys, steps, results, expected=1):
+    mapping = tmp_path / "mapping.json"
+    mapping.write_text(json.dumps({"steps": steps}))
+    outcomes = tmp_path / "results.json"
+    outcomes.write_text(json.dumps({"steps": results}))
+    assert (
+        main(["quality", "step-coverage", str(tmp_path), str(mapping), "--results", str(outcomes)])
+        == expected
+    )
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.fixture
+def results():
+    return [
+        {"name": "first", "tests": {"csv_test": "PASSED"}},
+        {"name": "second", "tests": {"csv_test": "PASSED", "json_test": "PASSED"}},
+    ]
+
+
+def test_first_failure_by_requirement(tmp_path, capsys, steps, results):
+    results[1]["tests"] = {"csv_test": "FAILED", "json_test": "ERROR"}
+    report = _run_results(tmp_path, capsys, steps, results)
+    assert report["first_failures"] == {
+        "csv": {"step": "second", "tests": {"csv_test": "FAILED"}, "regression": True},
+        "json": {"step": "second", "tests": {"json_test": "ERROR"}, "regression": False},
+    }
+    results[0]["tests"]["csv_test"] = "SKIPPED"
+    report = _run_results(tmp_path, capsys, steps, results)
+    assert report["first_failures"]["csv"] == {
+        "step": "first",
+        "tests": {"csv_test": "SKIPPED"},
+        "regression": False,
+    }
+
+
+def test_retired_gate_needs_no_result(tmp_path, capsys, steps, results):
+    steps[1].update(carry=[], retired=[{"requirement": "csv", "reason": "removed"}])
+    del results[1]["tests"]["csv_test"]
+    assert _run_results(tmp_path, capsys, steps, results, 0)["first_failures"] == {}
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"name": "other"}, "task order"),
+        ({"tests": {}}, "missing results ['csv_test']"),
+        ({"tests": {"csv_test": "PASSED", "other": "FAILED"}}, "unexpected results ['other']"),
+        ({"tests": {"csv_test": "UNKNOWN"}}, "csv_test"),
+    ],
+)
+def test_invalid_results(tmp_path, capsys, steps, results, change, message):
+    results[0].update(change)
+    assert message in _run_results(tmp_path, capsys, steps, results)["problems"][0]

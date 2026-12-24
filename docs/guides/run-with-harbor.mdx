@@ -260,3 +260,27 @@ Follow the order and names in `task.toml`. Introduce each requirement and test I
 `fail_to_pass` and `regression` tests must fail before the reference fix. `pass_to_pass` and `compatibility` tests must already pass. `integration` and `edge_case` allow either state. Only `pass_to_pass` can omit a requirement. Optional tests (`mandatory: false`) contribute no coverage.
 
 The command checks the declarations against the task's step order and emits JSON with the mandatory test IDs per requirement. It exits 1 for missing gates or inconsistent declarations. Use the Harbor controls to check actual verifier execution.
+
+### Locate the first failure of each requirement
+
+Pass an ordered JSON file of observed outcomes from one run with
+`repo2rlenv quality step-coverage ./export-task coverage.json --results results.json`.
+For the example above, the second step breaks CSV export while adding JSON.
+
+```json
+{
+  "steps": [
+    {"name": "round-1", "tests": {"test_csv": "PASSED"}},
+    {"name": "round-2", "tests": {"test_csv": "FAILED", "test_default": "PASSED"}}
+  ]
+}
+```
+
+Supply exactly the test IDs in each step's `coverage`, including carried tests.
+Use `PASSED`, `FAILED`, `ERROR` or `SKIPPED`. For parameterized tests, report
+`PASSED` only if every case passed. Missing and extra IDs are input errors.
+
+After validating coverage, the report lists each requirement's first non-passing
+step and affected tests under `first_failures`. It marks `regression: true` if
+the requirement passed earlier. Here `csv` first fails at `round-2` on `test_csv`.
+Any non-passing gate sets the audit exit code to 1. Harbor computes reward separately.
