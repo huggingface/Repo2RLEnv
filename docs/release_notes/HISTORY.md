@@ -7,6 +7,11 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 ## Unreleased
 
+- **[Private repositories](../pipelines/pr_runtime.md#private-repositories).**
+  `pr_runtime` and `commit_runtime` support offline tasks from trusted private
+  bootstrap images. The generated task images stay local. Hub pushes and
+  dataset releases reject them. Thanks to @omkarbhad
+  ([#360](https://github.com/huggingface/Repo2RLEnv/pull/360)).
 - **[Skill2Env](../pipelines/skill2env.md)** turns reviewed agent skills into offline
   terminal tasks with hidden tests, a reference solution and a behavioral rubric.
   [100 tasks are available on the Hub](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env).
@@ -38,11 +43,6 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   requested scope and match digests to the right repository
   ([#324](https://github.com/huggingface/Repo2RLEnv/pull/324),
   [#357](https://github.com/huggingface/Repo2RLEnv/pull/357)).
-- **Private repositories.** `pr_runtime` and `commit_runtime` build offline tasks
-  from private repositories. Their images hold no token, remote or bootstrap clone
-  and stay local. With `--access private`, bootstrap pushes its own image only to a
-  private HF Container Repo, never to another registry.
-  See [private repositories](../pipelines/pr_runtime.md#private-repositories).
 
 ## v0.9.9: Multi-step tasks and usage reporting
 

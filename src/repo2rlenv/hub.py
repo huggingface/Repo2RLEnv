@@ -442,8 +442,11 @@ def push_to_hub(
         _list_task_dirs,
         hub_image_target,
         prepare_dataset_for_push,
+        publishable_image_refs,
     )
 
+    # Even an empty remote dataset can reveal the project name.
+    publishable_image_refs(_list_task_dirs(local_dataset_dir))
     token = resolve_hf_token(auth)
     if not token:
         raise RuntimeError("no HF token resolved. Run `huggingface-cli login` or set HF_TOKEN.")

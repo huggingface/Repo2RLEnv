@@ -292,6 +292,26 @@ def test_bootstrap_never_pushes_a_private_repository_to_a_generic_registry(
     assert result.image_tag.startswith("local/") is (access == "private")
 
 
+def test_push_refuses_before_creating_a_hub_dataset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from unittest.mock import Mock
+
+    from repo2rlenv.hub import push_to_hub
+    from repo2rlenv.spec.input import AuthSpec
+
+    task = tmp_path / "tasks" / "example"
+    (task / "environment").mkdir(parents=True)
+    (task / "task.toml").touch()
+    (task / "environment/Dockerfile").write_text(f"FROM {PRIVATE_IMAGE_PREFIX}example:abc\n")
+    api = Mock()
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: api)
+    monkeypatch.setattr("repo2rlenv.hub.resolve_hf_token", lambda auth: TOKEN)
+    with pytest.raises(RuntimeError, match="private repository"):
+        push_to_hub(tmp_path, "acme/private", AuthSpec(), inline_dockerfile=True)
+    assert not api.mock_calls
+
+
 @pytest.mark.parametrize("inline_dockerfile", [False, True])
 @pytest.mark.parametrize("registry", ["ghcr.io/acme", f"{HF_REGISTRY}/acme/private"])
 def test_push_refuses_a_private_task(tmp_path: Path, registry: str, inline_dockerfile: bool):
