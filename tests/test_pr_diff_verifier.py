@@ -47,13 +47,26 @@ def test_file_paths_empty() -> None:
 def test_hunk_ranges_single_file() -> None:
     diff = "diff --git a/foo.py b/foo.py\n@@ -10,3 +10,5 @@\n@@ -100,1 +102,1 @@\n"
     out = hunk_ranges(diff)
-    assert out == {"foo.py": [(10, 14), (102, 102)]}
+    assert out == {"foo.py": [(10, 12), (100, 100)]}
 
 
 def test_hunk_ranges_no_count_default_one() -> None:
     """`@@ -10 +10 @@` (no comma-count) means 1 line."""
     diff = "diff --git a/x b/x\n@@ -10 +10 @@\n"
     assert hunk_ranges(diff) == {"x": [(10, 10)]}
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("@@ -10 +20,3 @@", (10, 10)),  # no count on the old side: one line
+        ("@@ -40,0 +41,3 @@", (40, 40)),  # pure insertion after line 40
+        ("@@ -0,0 +1,9 @@", (0, 0)),  # new file
+        ("@@ -1,80 +0,0 @@", (1, 80)),  # deleted file
+    ],
+)
+def test_hunk_ranges_uses_lines_before_the_change(header: str, expected: tuple[int, int]) -> None:
+    assert hunk_ranges(f"diff --git a/x b/x\n{header}\n") == {"x": [expected]}
 
 
 # ---------------------------------------------------------------------------
@@ -185,6 +198,69 @@ def test_region_overlap_one_of_two_hunks_matched() -> None:
     o = "diff --git a/x b/x\n@@ -10,1 +10,1 @@\n@@ -50,1 +50,1 @@\n"
     p = "diff --git a/x b/x\n@@ -10,1 +10,1 @@\n"
     assert region_overlap(o, p) == 0.5
+
+
+# The oracle adds 100 lines at the top and changes line 203 of the base file.
+_ORACLE_WITH_SHIFT = "diff --git a/x b/x\n@@ -1,6 +1,106 @@\n@@ -200,7 +300,7 @@\n"
+
+
+def test_region_overlap_same_fix_without_the_oracle_insertion() -> None:
+    """Lines 200-206 are one of the oracle's two regions."""
+    p = "diff --git a/x b/x\n@@ -200,7 +200,7 @@\n"
+    assert region_overlap(_ORACLE_WITH_SHIFT, p) == 0.5
+
+
+def test_region_overlap_edit_at_the_shifted_line_numbers_zero() -> None:
+    """Base lines 300-306 are far from both regions, 1-6 and 200-206."""
+    p = "diff --git a/x b/x\n@@ -300,7 +300,7 @@\n"
+    assert region_overlap(_ORACLE_WITH_SHIFT, p) == 0.0
+
+
+def test_region_overlap_oracle_deletion_above_the_fix() -> None:
+    o = "diff --git a/x b/x\n@@ -1,106 +1,6 @@\n@@ -200,7 +100,7 @@\n"
+    p = "diff --git a/x b/x\n@@ -200,7 +200,7 @@\n"
+    assert region_overlap(o, p) == 0.5
+
+
+def test_region_overlap_predicted_insertion_above_the_fix() -> None:
+    """The prediction shifts its own fix; it still edits base lines 200-206."""
+    o = "diff --git a/x b/x\n@@ -200,7 +200,7 @@\n"
+    p = "diff --git a/x b/x\n@@ -1,6 +1,106 @@\n@@ -200,7 +300,7 @@\n"
+    assert region_overlap(o, p) == 1.0
+
+
+@pytest.mark.parametrize(("line", "expected"), [(45, 1.0), (46, 0.0), (35, 1.0), (34, 0.0)])
+def test_region_overlap_slack_around_a_pure_insertion(line: int, expected: float) -> None:
+    """An insertion after line 40 matches edits up to five lines away."""
+    o = "diff --git a/x b/x\n@@ -40,0 +140,3 @@\n"
+    p = f"diff --git a/x b/x\n@@ -{line},1 +{line},1 @@\n"
+    assert region_overlap(o, p) == expected
+
+
+def test_region_overlap_new_file_one() -> None:
+    o = "diff --git a/x b/x\n@@ -0,0 +1,50 @@\n"
+    p = "diff --git a/x b/x\n@@ -0,0 +1,3 @@\n"
+    assert region_overlap(o, p) == 1.0
+
+
+def test_region_overlap_deleted_file_covers_all_its_lines() -> None:
+    deleted = "diff --git a/x b/x\n@@ -1,80 +0,0 @@\n"
+    edited = "diff --git a/x b/x\n@@ -40,7 +40,7 @@\n"
+    assert region_overlap(deleted, edited) == 1.0
+    assert region_overlap(edited, deleted) == 1.0
+
+
+def test_region_overlap_rename_is_keyed_by_the_new_path() -> None:
+    renamed = "diff --git a/old b/new\n@@ -10,3 +10,3 @@\n"
+    in_place = "diff --git a/old b/old\n@@ -10,3 +10,3 @@\n"
+    at_new_path = "diff --git a/new b/new\n@@ -10,3 +10,3 @@\n"
+    assert region_overlap(renamed, renamed) == 1.0
+    assert region_overlap(renamed, in_place) == 0.0
+    assert region_overlap(renamed, at_new_path) == 1.0
+
+
+def test_region_overlap_empty_prediction_zero() -> None:
+    assert region_overlap(_ORACLE_WITH_SHIFT, "") == 0.0
 
 
 # ---------------------------------------------------------------------------

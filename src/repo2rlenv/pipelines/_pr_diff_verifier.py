@@ -94,7 +94,11 @@ def file_paths(diff: str) -> set[str]:
 
 def hunk_ranges(diff: str) -> dict[str, list[tuple[int, int]]]:
     """For each touched file, return list of (start_line, end_line) ranges
-    on the **post-change** side (the ``+`` numbers in ``@@ -X +Y @@``).
+    on the **pre-change** side (the ``-`` numbers in ``@@ -X +Y @@``).
+
+    Two patches to the same base share only these numbers. The ``+`` numbers
+    also count the lines each patch added or removed further up the file.
+    A pure insertion (``-N,0``) is the single point ``(N, N)``.
     """
     out: dict[str, list[tuple[int, int]]] = {}
     current_file: str | None = None
@@ -106,10 +110,10 @@ def hunk_ranges(diff: str) -> dict[str, list[tuple[int, int]]]:
             continue
         m = _HUNK_HEADER_RE.match(line)
         if m and current_file is not None:
-            new_start = int(m.group(3))
-            new_count = int(m.group(4) or "1")
-            end = new_start + max(new_count - 1, 0)
-            out[current_file].append((new_start, end))
+            old_start = int(m.group(1))
+            old_count = int(m.group(2) or "1")
+            end = old_start + max(old_count - 1, 0)
+            out[current_file].append((old_start, end))
     return out
 
 
@@ -226,7 +230,8 @@ def region_overlap(oracle: str, predicted: str, *, slack_lines: int = 5) -> floa
     ``slack_lines`` of that hunk in the same file?
 
     Returns the fraction of oracle hunks that have at least one matching
-    predicted hunk. ``slack_lines`` tolerates slight line-number drift
+    predicted hunk, compared by line number before the change.
+    ``slack_lines`` tolerates slight line-number drift
     when git diff renders the predicted hunk at a different offset.
     """
     o_ranges = hunk_ranges(oracle)
