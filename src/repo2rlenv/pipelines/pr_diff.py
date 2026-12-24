@@ -110,6 +110,8 @@ _TRAILER_LINE_RE = re.compile(
     r"^(?:Co-authored-by|Signed-off-by|Reviewed-by|Acked-by):.*$",
     re.IGNORECASE | re.MULTILINE,
 )
+# PR templates keep their guidance for the author in hidden <!-- ... --> blocks.
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # Squash-merge suffix on titles. Two flavors:
 #   1. " (#1234)" — GitHub's default squash suffix
 #   2. " (fixes #1234)" — manual close-style marker
@@ -124,12 +126,13 @@ def _strip_info_leak(body: str) -> str:
 
     The goal: leave the natural-language problem description intact, but
     drop linkbacks (Closes/See/follow-up #N + bare GH URLs + squash suffixes
-    + commit trailers) that point to the answer.
+    + commit trailers) that point to the answer, and hidden PR template comments.
 
     Order matters: composite patterns (`Closes [#N](url)`, `[text](gh-url)`)
     are stripped BEFORE the piece-wise patterns so we don't leave orphaned
     `Closes ` keywords or empty `[text]()` markdown brackets behind.
     """
+    body = _HTML_COMMENT_RE.sub("", body)
     body = _CLOSES_MD_RE.sub("", body)
     body = _REFS_MD_RE.sub("", body)
     body = _MD_GH_URL_RE.sub("", body)

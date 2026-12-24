@@ -28,11 +28,13 @@ from repo2rlenv.pipelines.pr_diff import (
     _build_instruction,
     _harbor_content_hash,
     _pr_diff_aux_files,
+    _quality_filter,
     _strip_info_leak,
     build_pr_diff_environment_dockerfile,
     build_pr_diff_eval_script,
     migrate_pr_diff_task,
 )
+from repo2rlenv.spec.options import PRDiffOptions
 
 
 def _pr(*, title: str = "Fix the bug", body: str = "") -> PullRequestSummary:
@@ -230,6 +232,27 @@ def test_empty_body_emits_placeholder() -> None:
     pr = _pr(title="No description here", body="")
     instr = _build_instruction(pr)
     assert "(no description provided in source PR)" in instr
+
+
+_TEMPLATE_COMMENT = """<!--
+Before opening a PR, open a ticket describing the issue.
+
+fixes #<issue number>
+-->
+"""
+
+
+def test_strips_pr_template_comments() -> None:
+    out = _strip_info_leak(f"{_TEMPLATE_COMMENT}\nThe pager hangs.\n\n<!-- one --> <!-- two -->")
+    assert out == "The pager hangs."
+
+
+def test_pr_with_only_template_comments_has_no_description() -> None:
+    pr = _pr(title="Merge stable into main", body=_TEMPLATE_COMMENT)
+    assert "(no description provided in source PR)" in _build_instruction(pr)
+
+    diff = "diff --git a/a.py b/a.py\n@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n"
+    assert _quality_filter(pr, diff, PRDiffOptions()) == "instruction_too_thin"
 
 
 def test_body_only_links_collapses_to_placeholder() -> None:
