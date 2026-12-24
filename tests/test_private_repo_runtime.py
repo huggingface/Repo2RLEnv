@@ -45,6 +45,13 @@ needs_docker = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolated_git_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the machine's Git settings out, such as the macOS Keychain helper."""
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+
+
 class _GitAuthHandler(http.server.BaseHTTPRequestHandler):
     """Minimal Smart-HTTP git server requiring Basic Auth with FAKE_TOKEN."""
 

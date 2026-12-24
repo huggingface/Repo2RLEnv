@@ -245,6 +245,26 @@ jobs:
           uv run --all-extras --frozen pytest -q
           tests/test_egress_guard_overlay.py
 
+  private-runtime:
+    permissions:
+      contents: read
+    name: Private repository runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --group dev --all-extras --frozen
+      - name: Build and grade offline tasks from an authenticated local Git server
+        env:
+          R2E_DOCKER_TESTS: "1"
+        run: uv run --all-extras --frozen pytest -q tests/test_private_repo_runtime.py
+
   trajectory-controls:
     name: Trajectory lifecycle and Harbor controls
     runs-on: ubuntu-latest
@@ -268,7 +288,7 @@ jobs:
       contents: read
     name: Build sdist + wheel
     runs-on: ubuntu-latest
-    needs: [lint, test, owned-contracts, tasksmith-runtimes, windows, separate-verifier, trajectory-controls]
+    needs: [lint, test, owned-contracts, tasksmith-runtimes, windows, separate-verifier, private-runtime, trajectory-controls]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
