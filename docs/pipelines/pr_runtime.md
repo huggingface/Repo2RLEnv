@@ -188,6 +188,43 @@ Check `rejections` even on success. For example, a chain can emit rounds 1 and 2
 after PR 3 fails validation. Each rejection gives the PR number, stage, reason
 code and diagnostic detail. If the chain raises an unexpected error, the report records the exception type and generation still raises the error.
 
+### Private repositories
+
+With `--access private`, authentication happens only while tasks are generated:
+
+- The base commit is fetched on the host. The token never enters a container.
+- Each task gets its own image, `local/r2e-private/<task>:<base commit>`, holding
+  the dependencies, the base tree and a Git store with that one commit. It is
+  exported as a single layer, so the bootstrap clone is in no layer.
+- Building, solving and grading the task need no token, remote or network access.
+
+Task images stay on the machine that built them, even when `image_registry` is set,
+and `repo2rlenv push` refuses these tasks. The bootstrap image is pushed only if
+`image_registry` names a private HF Container Repo. `chain` is not supported. A task is also
+refused if its bootstrap image declares volumes, has settings that an export
+cannot keep (such as a health check), or holds a second copy of the clone.
+
+Use bootstrap images that you built yourself and trust. The checks below catch
+mistakes, not an image made to hide code.
+
+Bootstrap runs on a different commit from the tasks, so its image must not keep project
+code outside the checkout. Validation and the image build refuse, with the path and the
+reason:
+
+- an exact copy of a source file that differs at the base commit. Files under 16 bytes
+  are not checked, because they match unrelated files.
+- a non-editable install of a package whose source in the repository differs at the base
+  commit, such as `pip install .`. Use an editable install. Other local dependencies are
+  allowed.
+
+Images with project code installed outside the checkout in any other form, such as a
+compiled binary, a bundle, an archive or an edited copy, are unsupported, and these checks
+do not find them.
+
+`target` and `.next` are removed, because they hold output built from the bootstrap
+commit. Nothing rebuilds the project for you: if it needs a build, the test command must
+do it from the base tree, offline.
+
 ## Options
 
 Pass each option with `--pipeline-opt key=value`.

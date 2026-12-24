@@ -350,6 +350,15 @@ def _capture_python_constraints(
     return pins
 
 
+def _push_registry(repo: RepoSpec, spec: BootstrapSpec) -> str | None:
+    """The generic registry to push to.
+
+    None for a private repository: the image holds its source, and only the HF
+    container path checks that the destination is private.
+    """
+    return None if repo.access == "private" else spec.image_registry
+
+
 def _resolve_repo_digest(tag: str) -> str | None:
     """Return the pullable `repo@sha256:...` digest for a tagged image, if any.
 
@@ -379,7 +388,7 @@ def _bootstrap_tag(
         tag += "__" + cache_mod._options_hash(_cache_options(spec, repo))
     if container:
         return image_tag(container.repo_id, tag)
-    base = spec.image_registry or "local/r2e-bootstrap"
+    base = _push_registry(repo, spec) or "local/r2e-bootstrap"
     return f"{base}/{tag}".lstrip("/")
 
 
@@ -460,7 +469,7 @@ def _bootstrap_from_user_dockerfile(
         if container:
             image_digest = _publish_container(container, tag)
             pushed = True
-        elif spec.image_registry and "/" in spec.image_registry:
+        elif "/" in (_push_registry(repo, spec) or ""):
             push = _run(["docker", "push", tag], timeout=900)
             pushed = push.ok
             if pushed:
@@ -800,7 +809,7 @@ def ensure_bootstrap(
                 image_digest = _publish_container(container, tag)
                 pushed = True
                 _emit("push_done", {"detail": image_digest[-24:]})
-            elif spec.image_registry and "/" in spec.image_registry:
+            elif "/" in (_push_registry(repo, spec) or ""):
                 _emit("push_start", {"detail": tag})
                 pushed = sandbox.push(tag)
                 if pushed:
@@ -821,7 +830,14 @@ def ensure_bootstrap(
                 else:
                     _emit("push_failed", {"detail": "see logs"})
             else:
-                _emit("push_skipped", {"detail": "no --image-registry"})
+                _emit(
+                    "push_skipped",
+                    {
+                        "detail": "private repo: image stays local"
+                        if repo.access == "private"
+                        else "no --image-registry"
+                    },
+                )
 
         build_time = time.monotonic() - start
         dockerfile = _reconstruct_dockerfile(base_image, outcome.transcript)

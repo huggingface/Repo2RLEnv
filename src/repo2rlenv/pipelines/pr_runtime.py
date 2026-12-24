@@ -1469,6 +1469,8 @@ class PRRuntimePipeline:
 
         owner, name = self.input.repo.owner_name
         if self.options.chain:
+            if self.input.repo.access == "private":
+                raise RuntimeError("pr_runtime chains do not support private repositories yet")
             from repo2rlenv.pipelines.pr_runtime_chain import run_chain
 
             return run_chain(self, out_dir)
@@ -1563,6 +1565,16 @@ class PRRuntimePipeline:
                             normalize_test_cmds_for_runtime(self._test_cmds()),
                             _files_in_patch(test_patch),
                         )
+                        if self.input.repo.access == "private":
+                            from repo2rlenv.pipelines._private_base import install_private_base
+
+                            install_private_base(
+                                sandbox,
+                                repo_url=self.input.repo.url,
+                                base_commit=pr.base_sha,
+                                token=token,
+                                timeout=self.options.validation_timeout_sec,
+                            )
                         outcome = validate_pr(
                             stop_without_base_failure=(
                                 self.options.require_fail_to_pass
@@ -1799,10 +1811,23 @@ class PRRuntimePipeline:
         # image_digest only when the image is in a registry that BuildKit can
         # actually pull from.
         image_ref = runtime_image(self.bootstrap)
-        dockerfile = build_environment_dockerfile(
-            bootstrap_image=image_ref,
-            base_commit=pr.base_sha,
-        )
+        if self.input.repo.access == "private":
+            from repo2rlenv.pipelines._private_base import build_private_task_image
+
+            dockerfile = build_private_task_image(
+                image_ref,
+                repo_url=self.input.repo.url,
+                base_commit=pr.base_sha,
+                task_id=task_id,
+                platform=self.input.bootstrap.platform,
+                token=self._token,
+                timeout=self.options.validation_timeout_sec,
+            )
+        else:
+            dockerfile = build_environment_dockerfile(
+                bootstrap_image=image_ref,
+                base_commit=pr.base_sha,
+            )
 
         repo2env = {
             "pipeline": "pr_runtime",

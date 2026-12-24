@@ -67,6 +67,9 @@ class PrepareResult:
 # Inspecting the local dataset
 # --------------------------------------------------------------------------
 
+# Task images that hold a private repository's source. They stay on this machine.
+PRIVATE_IMAGE_PREFIX = "local/r2e-private/"
+
 # Match the first `^FROM ...` line (Docker is case-insensitive for FROM)
 _FROM_LINE_RE = re.compile(r"^(\s*FROM\s+)(\S+)", re.IGNORECASE | re.MULTILINE)
 
@@ -113,6 +116,17 @@ def _bootstrap_image_refs(task_dirs: list[Path]) -> list[tuple[str, Path]]:
         if m:
             out.append((m.group(2).strip(), df))
     return out
+
+
+def publishable_image_refs(task_dirs: list[Path]) -> list[tuple[str, Path]]:
+    """Reject local-only tasks before creating a Hub repo or a release archive."""
+    refs = _bootstrap_image_refs(task_dirs)
+    if any(ref.startswith(PRIVATE_IMAGE_PREFIX) for ref, _ in refs):
+        raise RuntimeError(
+            "This dataset includes tasks from a private repository. "
+            "Their images contain source code and must stay local."
+        )
+    return refs
 
 
 def _distinct_local_images(refs: list[tuple[str, Path]]) -> set[str]:
@@ -472,7 +486,7 @@ def prepare_dataset_for_push(
                 pass
 
     task_dirs = _list_task_dirs(local_dir)
-    refs = _bootstrap_image_refs(task_dirs)
+    refs = publishable_image_refs(task_dirs)
 
     if not refs:
         # Text-only dataset (pr_diff) — nothing to do at the image level.

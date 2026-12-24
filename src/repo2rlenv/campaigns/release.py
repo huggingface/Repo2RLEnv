@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from repo2rlenv.emitter.bundle import inspect_bundle
 from repo2rlenv.execution.lifecycle import now, save_record
+from repo2rlenv.registry.integration import _list_task_dirs, publishable_image_refs
 
 
 class ReleaseTask(BaseModel):
@@ -144,6 +145,7 @@ def stage_release(plan: ReleasePlan, destination: Path) -> dict:
     if destination.exists():
         raise FileExistsError("Release staging already exists; verify it instead of overwriting")
     sources = [task.path.resolve() for task in plan.tasks]
+    publishable_image_refs(sources)
     if any(destination.resolve().is_relative_to(source) for source in sources):
         raise ValueError("Release staging cannot be inside a selected task")
     names = [task.task_id or source.name for task, source in zip(plan.tasks, sources, strict=True)]
@@ -424,6 +426,9 @@ def verify_release(directory: Path) -> dict:
     actual.pop("release-files.json", None)
     if actual != expected["files"]:
         raise ValueError("Staged release changed; create a new immutable staging directory")
+    # Staging may have been performed with an earlier version. Both initial
+    # publication and upload recovery verify the on-disk snapshot here.
+    publishable_image_refs(_list_task_dirs(directory))
     return expected
 
 

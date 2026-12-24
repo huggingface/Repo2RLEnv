@@ -12,6 +12,7 @@ import logging
 import re
 import shlex
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -185,6 +186,48 @@ def pull_image_streaming(
     )
 
 
+_RUNTIME_SETTINGS = (
+    "Env",
+    "Entrypoint",
+    "Cmd",
+    "User",
+    "WorkingDir",
+    "ExposedPorts",
+    "StopSignal",
+    "Healthcheck",
+    "Shell",
+    "OnBuild",
+)
+
+
+def _image_config(image: str) -> dict:
+    r = _run(["docker", "image", "inspect", image, "--format", "{{json .Config}}"], timeout=30)
+    if not r.ok:
+        raise DockerError(f"cannot inspect {image}: {r.stderr.strip()[:400]}")
+    return json.loads(r.stdout) or {}
+
+
+def _config_changes(config: dict) -> list[str]:
+    """Dockerfile instructions for `docker import --change` that restore `config`."""
+    changes = []
+    for item in config.get("Env") or []:
+        name, _, value = item.partition("=")
+        changes.append(f'ENV {name}="{re.sub(r"([\\\"$])", r"\\\1", value)}"')
+    # ENTRYPOINT first: setting it clears CMD.
+    for key, instruction in (("Entrypoint", "ENTRYPOINT"), ("Cmd", "CMD")):
+        if config.get(key):
+            changes.append(f"{instruction} {json.dumps(config[key])}")
+    for key, instruction in (
+        ("User", "USER"),
+        ("WorkingDir", "WORKDIR"),
+        ("StopSignal", "STOPSIGNAL"),
+    ):
+        if config.get(key):
+            changes.append(f"{instruction} {config[key]}")
+    changes.extend(f"EXPOSE {port}" for port in config.get("ExposedPorts") or {})
+    return changes
+
+
 class DockerSandbox:
     """A long-lived Docker container the bootstrap agent runs commands in.
 
@@ -350,6 +393,41 @@ class DockerSandbox:
             except (json.JSONDecodeError, KeyError, IndexError):
                 pass
         return tag
+
+    def copy_in(self, source: Path, dest: str, *, timeout: int = 180) -> None:
+        """Copy a host directory to `dest`, which must not exist yet."""
+        r = _run(["docker", "cp", str(source), f"{self.container_id}:{dest}"], timeout=timeout)
+        if not r.ok:
+            raise DockerError(f"docker cp into container failed: {r.stderr.strip()[:400]}")
+
+    def flatten(self, tag: str, *, config_from: str, timeout: int = 1800) -> None:
+        """Save the container's filesystem as a one-layer image, with no parent layers.
+
+        The runtime settings come from the image `config_from`. Settings that
+        cannot be carried over raise instead of producing a different image.
+        """
+        config = _image_config(config_from)
+        if config.get("Volumes"):
+            # `docker export` leaves out volume contents.
+            raise DockerError(f"cannot flatten {config_from}: it declares volumes")
+        args = ["docker", "import", "--platform", self.platform]
+        for change in _config_changes(config):
+            args.extend(["--change", change])
+        # A file, not a pipe: a failed export must not become a truncated image.
+        with tempfile.TemporaryDirectory(prefix="r2e-flatten-") as directory:
+            archive = str(Path(directory) / "rootfs.tar")
+            for step in (
+                ["docker", "export", "-o", archive, self.container_id],
+                [*args, archive, tag],
+            ):
+                r = _run(step, timeout=timeout)
+                if not r.ok:
+                    raise DockerError(f"{step[0]} {step[1]} failed: {r.stderr.strip()[:400]}")
+        flat = _image_config(tag)
+        changed = [k for k in _RUNTIME_SETTINGS if (config.get(k) or None) != (flat.get(k) or None)]
+        if changed:
+            _run(["docker", "image", "rm", tag], timeout=60)
+            raise DockerError(f"cannot flatten {config_from}: settings not preserved: {changed}")
 
     def push(self, tag: str, *, timeout: int = 900) -> bool:
         r = _run(["docker", "push", tag], timeout=timeout)

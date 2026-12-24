@@ -14,6 +14,10 @@ from repo2rlenv.emitter.bundle import TaskBundle, TaskFile, inspect_bundle, writ
 
 @pytest.fixture
 def selection(tmp_path):
+    return _plan_with_image(tmp_path, "python:3.12-slim")
+
+
+def _plan_with_image(tmp_path, image):
     task = write_bundle(
         TaskBundle(
             name="example",
@@ -26,7 +30,7 @@ def selection(tmp_path):
                 "quality_status": "exported",
             },
             files={
-                "environment/Dockerfile": TaskFile.text("FROM python:3.12-slim\n"),
+                "environment/Dockerfile": TaskFile.text(f"FROM {image}\n"),
                 "solution/solve.sh": TaskFile.text("#!/bin/sh\nexit 0\n", executable=True),
                 "tests/test.sh": TaskFile.text("#!/bin/sh\nexit 1\n", executable=True),
             },
@@ -42,6 +46,25 @@ def selection(tmp_path):
         code_revision="test",
         tasks=[{"path": task, "bundle_hash": inspect_bundle(task)["bundle_hash"]}],
     )
+
+
+def test_private_images_cannot_enter_a_release(tmp_path, monkeypatch):
+    from repo2rlenv.registry import integration
+
+    selection = _plan_with_image(tmp_path, f"{integration.PRIVATE_IMAGE_PREFIX}example:abc")
+    stage = tmp_path / "stage"
+    with pytest.raises(RuntimeError, match="private repository"):
+        stage_release(selection, stage)
+    assert not stage.exists()
+
+    # Simulate an older version that allowed staging the exact same bundle.
+    with monkeypatch.context() as previous:
+        previous.setattr(integration, "PRIVATE_IMAGE_PREFIX", "unused/")
+        stage_release(selection, stage)
+    api = Mock()
+    with pytest.raises(RuntimeError, match="private repository"):
+        publish_release(stage, api=api, receipt=tmp_path / "receipt.json")
+    assert not api.mock_calls
 
 
 def test_release_archive_roundtrip_preserves_modes_identity_and_labels(selection, tmp_path):
