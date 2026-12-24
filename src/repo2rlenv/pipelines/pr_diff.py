@@ -56,7 +56,7 @@ from repo2rlenv.pipelines._env_guard import git_history_scrub
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.provider import provider_for
 from repo2rlenv.sources import Capability
-from repo2rlenv.spec.input import GenerationInput, PipelineName
+from repo2rlenv.spec.input import GenerationInput, PipelineName, repo_slug
 from repo2rlenv.spec.options import PRDiffOptions
 from repo2rlenv.usage.client import generation
 
@@ -897,7 +897,7 @@ class PRDiffPipeline:
 
     def _build_task(self, pr: PullRequestSummary, diff: str) -> HarborTask:
         owner, name = self.input.repo.owner_name
-        task_id = f"{owner}__{name}-{pr.number}"
+        task_id = f"{repo_slug(owner, name)}-{pr.number}"
 
         repo2env = {
             "pipeline": "pr_diff",

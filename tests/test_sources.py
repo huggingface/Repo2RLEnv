@@ -15,7 +15,7 @@ from repo2rlenv.sources import (
     capabilities_for,
     detect_source_kind,
 )
-from repo2rlenv.spec.input import AuthSpec, RepoSpec, _file_url_path, _is_local_path
+from repo2rlenv.spec.input import AuthSpec, RepoSpec, _file_url_path, _is_local_path, repo_slug
 
 # ---------------------------------------------------------------------------
 # RepoSpec normalization + source_kind + owner_name
@@ -40,6 +40,32 @@ def test_gitlab_url_detected():
     r = RepoSpec(url="https://gitlab.com/python-devs/importlib_resources")
     assert r.source_kind == SourceKind.GITLAB
     assert r.owner_name == ("python-devs", "importlib_resources")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://gitlab.com/acme/team/repo",
+        "https://gitlab.com/acme/team/repo.git",
+        "https://gitlab.com/acme/team/repo/",
+        "git@gitlab.com:acme/team/repo.git",
+    ],
+)
+def test_gitlab_nested_group_is_kept_in_owner(url):
+    assert RepoSpec(url=url).owner_name == ("acme/team", "repo")
+
+
+def test_gitlab_url_without_a_group_is_rejected():
+    with pytest.raises(ValueError, match="cannot parse owner/name"):
+        _ = RepoSpec(url="https://gitlab.com/repo").owner_name
+
+
+@pytest.mark.parametrize(
+    ("owner", "expected"),
+    [("acme", "acme__repo"), ("acme/team", "acme__team__repo")],
+)
+def test_repo_slug_is_a_single_path_component(owner, expected):
+    assert repo_slug(owner, "repo") == expected
 
 
 def test_local_path_canonicalized_to_file_url(tmp_path):

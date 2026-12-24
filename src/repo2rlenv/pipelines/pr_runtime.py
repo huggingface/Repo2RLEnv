@@ -72,7 +72,7 @@ from repo2rlenv.pipelines._run_journal import open_journal
 from repo2rlenv.pipelines.base import PipelineResult
 from repo2rlenv.provider import provider_for
 from repo2rlenv.sources import Capability
-from repo2rlenv.spec.input import GenerationInput, PipelineName
+from repo2rlenv.spec.input import GenerationInput, PipelineName, repo_slug
 from repo2rlenv.spec.options import PRRuntimeOptions
 from repo2rlenv.usage.client import generation
 
@@ -1496,7 +1496,7 @@ class PRRuntimePipeline:
                 prs,
                 lambda pr: f"pr:{pr.number}",
                 skip_reasons,
-                task_name=lambda pr: f"{owner}__{name}-{pr.number}",
+                task_name=lambda pr: f"{repo_slug(owner, name)}-{pr.number}",
             ):
                 pr_label = f"{owner}/{name}#{pr.number}"
                 try:
@@ -1776,7 +1776,7 @@ class PRRuntimePipeline:
         test_cmds: list[str] | None = None,
     ) -> HarborTask:
         owner, name = self.input.repo.owner_name
-        task_id = f"{owner}__{name}-{pr.number}"
+        task_id = f"{repo_slug(owner, name)}-{pr.number}"
 
         # Grade with exactly what validation ran (Node script indirection resolved).
         resolved_test_cmds = test_cmds or targeted_test_cmds_for_pr(

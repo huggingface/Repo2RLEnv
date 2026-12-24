@@ -80,7 +80,7 @@ from repo2rlenv.pipelines.pr_runtime import (
     verifier_config,
 )
 from repo2rlenv.sources import blob_reference_url
-from repo2rlenv.spec.input import GenerationInput, PipelineName
+from repo2rlenv.spec.input import GenerationInput, PipelineName, repo_slug
 from repo2rlenv.spec.options import EquivalenceTestsOptions
 from repo2rlenv.usage.client import generation
 
@@ -854,7 +854,7 @@ class EquivalenceTestsPipeline:
         h.update(cand.relative_path.encode())
         h.update(b"\0")
         h.update(cand.name.encode())
-        task_id = f"{owner}__{name}-eqv-{h.hexdigest()[:8]}"
+        task_id = f"{repo_slug(owner, name)}-eqv-{h.hexdigest()[:8]}"
 
         # Every agent starts from the stub (reference_<name> present, <name>
         # stubbed), baked into the image. The gold patch is a stub→oracle

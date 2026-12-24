@@ -27,6 +27,7 @@ from repo2rlenv.pipelines.pr_runtime_validate import (
     _slice_test_output,
     validate_pr,
 )
+from repo2rlenv.spec.input import repo_slug
 
 
 def _statuses(log, commands, language, *, reference):
@@ -175,7 +176,7 @@ def _build_chain(
     }
     return replace(
         task,
-        name=f"{owner}__{repo}-chain-pr{numbers}",
+        name=f"{repo_slug(owner, repo)}-chain-pr{numbers}",
         description=f"{repo} PR chain",
         instruction="",
         oracle_diff="",

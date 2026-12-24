@@ -35,7 +35,7 @@ from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
 from repo2rlenv.registry.huggingface import ContainerRepo, container_id, image_tag
 from repo2rlenv.registry.probe import ProbeError
 from repo2rlenv.registry.push import PushError
-from repo2rlenv.spec.input import AuthSpec, BootstrapSpec, LLMSpec, RepoSpec
+from repo2rlenv.spec.input import AuthSpec, BootstrapSpec, LLMSpec, RepoSpec, repo_slug
 
 logger = logging.getLogger(__name__)
 
@@ -367,7 +367,7 @@ def _bootstrap_tag(
     repo: RepoSpec, spec: BootstrapSpec, sha: str, container: ContainerRepo | None
 ) -> str:
     owner, name = repo.owner_name
-    slug = f"{owner}__{name}".replace("/", "__").lower()
+    slug = repo_slug(owner, name).lower()
     if container:
         options = cache_mod._options_hash(_cache_options(spec))
         return image_tag(container.repo_id, f"{slug}:{sha[:12]}__{options}")

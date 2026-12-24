@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
+from repo2rlenv.spec.input import repo_slug
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +53,12 @@ def cache_key(
     options: dict[str, Any] | None = None,
 ) -> Path:
     """Return the cache directory for a (repo, ref, options) tuple."""
-    owner, _, name = repo.partition("/")
-    if not name:
-        name = owner
-        owner = "_"
+    owner, _, name = repo.rpartition("/")
+    owner = owner or "_"
     short = (ref or "head")[:12]
     opts_hash = _options_hash(options)
     slug = f"{short}__{opts_hash}" if opts_hash else short
-    return cache_dir / f"{owner}__{name}" / slug
+    return cache_dir / repo_slug(owner, name) / slug
 
 
 def save(
