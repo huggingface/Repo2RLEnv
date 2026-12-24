@@ -100,7 +100,8 @@ def list_commits(
     """Return commits on `branch` between `since` and `until`, newest first.
 
     Filters happen at git's layer (`--since`, `--until`, `-n <limit>`) so
-    we don't have to walk the full history in Python.
+    we don't have to walk the full history in Python. Both dates are included
+    as whole UTC days, matching the merge-date windows of the PR pipelines.
 
     Empty list if the range produces no commits or the branch doesn't exist.
     """
@@ -110,10 +111,11 @@ def list_commits(
         f"--format={_LOG_FORMAT}",
         "--no-decorate",
     ]
+    # git fills a missing time with the current clock time, not midnight.
     if since is not None:
-        args.append(f"--since={since.isoformat()}")
+        args.append(f"--since={since.isoformat()}T00:00:00Z")
     if until is not None:
-        args.append(f"--until={until.isoformat()}")
+        args.append(f"--until={until.isoformat()}T23:59:59Z")
     args.append(branch)
 
     raw = _run_git(args, clone_dir, timeout=120)

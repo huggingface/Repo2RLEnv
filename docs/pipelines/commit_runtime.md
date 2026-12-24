@@ -95,7 +95,7 @@ Pass each option with `--pipeline-opt key=value`.
 | Key | Default | What it does |
 |---|---|---|
 | `limit` | `50` | Maximum commits to walk. You get at most this many tasks |
-| `since` / `until` | none | ISO dates (`2026-01-31`) bounding the commit date |
+| `since` / `until` | none | ISO dates (`2026-01-31`) bounding the commit date, both days included (UTC) |
 | `branch` | `HEAD` | Branch or ref to walk |
 | `clone_depth` | `200` | History depth to clone. Raise it when `limit` or the date range reaches further back |
 | `skip_merge_commits` | `true` | Skip commits with more than one parent |
