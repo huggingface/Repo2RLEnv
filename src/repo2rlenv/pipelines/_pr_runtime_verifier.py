@@ -199,11 +199,38 @@ def _record_worst(out: dict[str, str], name: str, status: str) -> None:
     out[name] = status
 
 
+# A failed subtest has its own line, and the test that ran it can still print
+# PASSED (every `unittest` subTest under pytest 9):
+#   `SUBFAILED[msg] (i=1) tests/foo.py::T::test_x - AssertionError`  (pytest 9)
+#   `[msg] (i=1) SUBFAIL tests/foo.py::T::test_x - AssertionError`   (pytest-subtests)
+_SUBTEST_FAILED_RE = re.compile(r"^SUBFAILED[\[(]| SUBFAIL ")
+
+
+def _fail_subtest_parents(out: dict[str, str], lines: list[str]) -> None:
+    """Mark the test that ran each failed subtest in `lines` FAILED.
+
+    The free-form subtest description comes before the node ID, so the ID is
+    found among the tests the log already reports instead of by position.
+    """
+    # `-vv` adds ` <- base.py` to an inherited test, but not in the summary.
+    ids = {name: name.rpartition(" <- ")[0] if name.endswith(".py") else name for name in out}
+    tests = {test for test in ids.values() if ".py::" in test}
+    parents = set()
+    for line in lines:
+        words = (_summary_name(line.partition(" SUBFAIL ")[2]), *line.split())
+        parents.add(next((word for word in words if word in tests), None))
+    for name, test in ids.items():
+        if test in parents:
+            _record_worst(out, name, FAILED)
+
+
 def parse_pytest(log: str) -> dict[str, str]:
     """{test_name -> status} from pytest output (verbose or summary)."""
     out: dict[str, str] = {}
     if not log:
         return out
+    failed_subtests: list[str] = []
+    in_subtest = False
     for raw in log.split("\n"):
         if "\x1b" in raw:
             raw = _ANSI_RE.sub("", raw)
@@ -211,6 +238,11 @@ def parse_pytest(log: str) -> dict[str, str]:
         if not line:
             continue
         line = _PYTEST_XDIST_PREFIX_RE.sub("", line, count=1)
+        if in_subtest or _SUBTEST_FAILED_RE.search(line):
+            failed_subtests.append(line)
+            # A message with line breaks puts the node ID on a later line. The line
+            # in a test's captured output has no ID, so stop at the next header.
+            in_subtest = ".py::" not in line and not line.startswith(("=", "_"))
         # Summary lines (STATUS first), preserving the full node ID.
         leading = None
         for st in _PYTEST_STATUSES:
@@ -241,6 +273,7 @@ def parse_pytest(log: str) -> dict[str, str]:
             name, status = match
             if "::" in name or name.endswith(".py"):
                 _record_worst(out, name, status)
+    _fail_subtest_parents(out, failed_subtests)
     return out
 
 
