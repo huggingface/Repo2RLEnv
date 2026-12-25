@@ -43,6 +43,11 @@ from repo2rlenv.hub import PullResult, PushResult
         ("gh://AdithyaSK/r2e-tasks@main", _Backend.GITHUB, "AdithyaSK/r2e-tasks", "main"),
         ("gh://AdithyaSK/r2e-tasks@v0.1", _Backend.GITHUB, "AdithyaSK/r2e-tasks", "v0.1"),
         ("https://github.com/AdithyaSK/r2e-tasks", _Backend.GITHUB, "AdithyaSK/r2e-tasks", None),
+        ("https://github.com/owner/data/tree/v1", _Backend.GITHUB, "owner/data", "v1"),
+        ("https://github.com/org/data/tree/dev/one", _Backend.GITHUB, "org/data", "dev/one"),
+        ("https://github.com/owner/data/tree/v1@v2", _Backend.GITHUB, "owner/data", "v2"),
+        ("https://github.com/owner/data.git@v1", _Backend.GITHUB, "owner/data", "v1"),
+        ("git@github.com:owner/data@#123", _Backend.GITHUB, "owner/data", "#123"),
         (
             "https://github.com/AdithyaSK/r2e-tasks.git",
             _Backend.GITHUB,
@@ -100,6 +105,7 @@ def test_parse_dataset_uri_bare_name_no_token_errors_clearly():
         "harbor://",
         "harbor://org/name/extra",  # harbor max depth is org/name
         "https://github.com/orphan",  # missing repo half
+        "https://github.com/owner/data/tree/",  # missing branch or tag
     ],
 )
 def test_parse_dataset_uri_rejects_malformed(uri):
@@ -262,6 +268,16 @@ def test_cmd_pull_github_full_url(tmp_path: Path):
     with mock.patch("repo2rlenv.hub.pull_from_github", return_value=fake) as m:
         cmd_pull(_pull_args("https://github.com/owner/repo", local_dir=target))
     assert m.call_args.kwargs["owner_repo"] == "owner/repo"
+
+
+def test_cmd_pull_github_tree_url_forwards_ref(tmp_path: Path):
+    target = tmp_path / "out"
+    fake = PullResult(repo_id="x", local_dir=target, task_count=1, snapshot_path=target)
+    url = "https://github.com/owner/data/tree/release%2Fone?tab=readme-ov-file#examples"
+    with mock.patch("repo2rlenv.hub.pull_from_github", return_value=fake) as pull:
+        assert cmd_pull(_pull_args(url, local_dir=target)) == 0
+    assert pull.call_args.kwargs["owner_repo"] == "owner/data"
+    assert pull.call_args.kwargs["ref"] == "release/one"
 
 
 def test_cmd_pull_returns_nonzero_on_backend_failure(tmp_path: Path):

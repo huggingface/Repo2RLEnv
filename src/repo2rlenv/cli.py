@@ -17,6 +17,7 @@ import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote, urlsplit
 
 from repo2rlenv import __version__
 from repo2rlenv.ui import console, ensure_utf8_output, install_logging
@@ -680,12 +681,19 @@ def _parse_dataset_uri(uri: str, *, flag: str) -> tuple[str, str, str | None]:
     for prefix in gh_url_prefixes:
         if s.startswith(prefix):
             tail = s.removeprefix(prefix)
-            tail = tail.removesuffix(".git")
+            if prefix != "git@github.com:":
+                tail = urlsplit(tail).path
             base, rev = _split_revision(tail)
             parts = [p for p in base.split("/") if p]
-            if len(parts) < 2:
+            repo = parts[1].removesuffix(".git") if len(parts) >= 2 else ""
+            if not repo:
                 raise SystemExit(f"{flag}: GitHub URL needs owner/repo, got {uri!r}")
-            return (_Backend.GITHUB, f"{parts[0]}/{parts[1]}", rev)
+            if len(parts) > 2 and parts[2] == "tree" and rev is None:
+                # A branch name can contain slashes. An explicit @ref takes precedence.
+                if len(parts) == 3:
+                    raise SystemExit(f"{flag}: GitHub tree URL needs a branch or tag, got {uri!r}")
+                rev = unquote("/".join(parts[3:]))
+            return (_Backend.GITHUB, f"{parts[0]}/{repo}", rev)
 
     # Scheme prefixes
     if s.startswith("gh://"):
