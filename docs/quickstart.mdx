@@ -104,7 +104,8 @@ uv tool install --upgrade 'repo2rlenv[harbor]'
 ```
 
 Set `ANTHROPIC_API_KEY` in your shell, then run the reference (`oracle`) and the
-untouched baseline (`nop`). These controls incur judge calls.
+untouched baseline (`nop`). The oracle uses a paid judge call. An empty patch
+skips the call but still requires a configured judge.
 
 ```bash
 harbor run -p ./tasks -a oracle --env docker \

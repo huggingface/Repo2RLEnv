@@ -62,7 +62,7 @@ harbor run -p ./pr-runtime -a oracle --env docker
 harbor run -p ./pr-runtime -a nop --env docker
 ```
 
-A task where the oracle scores below 1.0, or nop scores above 0.0, can't tell a correct solution from an absent one. Leave it out of your evaluation. [Troubleshooting](troubleshooting.mdx#the-oracle-doesnt-score-10) covers the usual causes.
+For these binary tasks, [investigate](troubleshooting.mdx#the-oracle-doesnt-score-10) any result other than oracle 1 and nop 0 before including the task in an evaluation. For [PR-diff](../pipelines/pr_diff.md#quickstart), pass judge settings to both controls. The judge can give the reference patch less than full credit.
 
 The first run of a test-based dataset pulls or builds each task's image, so expect it to take longer than later runs.
 

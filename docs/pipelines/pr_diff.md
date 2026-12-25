@@ -36,16 +36,34 @@ repo2rlenv generate \
 
 `limit` caps how many merged PRs are listed, so you get at most five tasks, one
 directory each (`./tasks/click-pr-diff/pallets__click-<pr>/`). The command exits
-with status 1 if every PR is filtered out. Check the tasks, then run the oracle,
-which applies the merged diff:
+with status 1 if every PR is filtered out. Check that the task files and
+reference patch are present. This step doesn't run the solution.
 
 ```bash
 repo2rlenv validate ./tasks/click-pr-diff --oracle
-harbor run -p ./tasks/click-pr-diff -a oracle --env docker
 ```
 
-To score a real agent, pass the judge key to the verifier with `--ve`; `--ae` only
-reaches the agent:
+Set `ANTHROPIC_API_KEY` in your shell or configure a [custom judge](#llm-judge).
+Pass the judge settings to the verifier with `--ve` for both controls.
+
+```bash
+harbor run -p ./tasks/click-pr-diff -a oracle --env docker \
+  --ve ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
+harbor run -p ./tasks/click-pr-diff -a nop --env docker \
+  --ve ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
+```
+
+Check `reward-details.json` before scoring agents.
+
+| Control | Expected result with the default weights |
+|---|---|
+| `oracle` applies the reference patch | `judge_status = "ok"` and a high reward. An exact match with a judge score of 0.8 earns 0.9. |
+| `nop` leaves the repository unchanged | `judge_status = "empty_predicted"` and reward 0. The verifier skips the model call. |
+
+If the judge is disabled or missing its key, both controls are **ungraded**.
+Even an exact match with `diagnostic_similarity = 1` gets no reward file.
+
+For a real agent, pass its credentials separately with `--ae`.
 
 ```bash
 harbor run -p ./tasks/click-pr-diff \
@@ -172,7 +190,7 @@ combines them as a weighted average:
 
 The result is clipped to [0, 1]. If `size_sanity` is below 0.10, the reward is
 capped at 0.40, so a lenient judge can't inflate a patch that is wildly the wrong
-size. An empty patch scores 0.
+size. With a judge configured and enabled, an empty patch scores 0.
 
 When the judge is unavailable (no key or model configured, or a network or API
 error) or disabled, the verifier writes `evaluation_status = "ungraded"`,
@@ -252,7 +270,8 @@ does not add a separate verifier or republish the Hub dataset.
 | `R2E_JUDGE_API_KEY` | Bearer token for the custom endpoint; a placeholder is sent when unset |
 
 `judge_status` records the outcome: `ok`, `no_api_key`, `no_judge_model`,
-`empty_predicted`, `network`, `parse`, `missing_score`, `invalid_score` or `disabled`. To use a self-hosted
+`empty_predicted`, `network`, `parse`, `output_limit`, `missing_score`, `invalid_score`
+or `disabled`. To use a self-hosted
 judge, start a server on the host and route the verifier to it:
 
 ```bash
@@ -312,9 +331,8 @@ rate. See [native results](native_results.md#pr-diff).
 
 ## Limits
 
-- **A generated task isn't a verified environment.** Run the controls: the oracle
-  should score 1.0 (exactly 1.0 without a judge) and a no-op agent (`-a nop`) 0.
-  Record the outcome as an evaluation label; see [Quality](../concepts/quality.mdx).
+- **Check each task before training.** Run the [oracle and nop controls](#quickstart)
+  and record the outcome as an [evaluation label](../concepts/quality.mdx).
 - **The published dataset predates oracle isolation.** Tasks generated before
   [#145](https://github.com/huggingface/Repo2RLEnv/pull/145), including the 181-task
   reference dataset, bake the oracle into the agent's image. Repairing that dataset
