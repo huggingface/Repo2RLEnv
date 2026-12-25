@@ -1230,6 +1230,68 @@ def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
     assert validated == [["pytest -m unit -v tests/test_foo.py"]]
 
 
+# Git writes no `---`/`+++` lines for a deleted empty file.
+_DELETED_TESTS_DIFF = """diff --git a/tests/__init__.py b/tests/__init__.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/tests/test_old.py b/tests/test_old.py
+deleted file mode 100644
+index 3333333..0000000
+--- a/tests/test_old.py
++++ /dev/null
+@@ -1,2 +0,0 @@
+-def test_old():
+-    assert True
+diff --git a/pkg/old_test.go b/pkg/old_test.go
+deleted file mode 100644
+index 4444444..0000000
+--- a/pkg/old_test.go
++++ /dev/null
+@@ -1 +0,0 @@
+-package pkg
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # pytest runs nothing if one of its path arguments is missing
+        ("pytest", "pytest -v tests/test_foo.py"),
+        # the package of a deleted Go test can still hold other tests
+        ("go test ./...", "go test -json -count=1 ./pkg"),
+    ],
+)
+def test_deleted_test_files_are_not_passed_to_the_test_command(
+    monkeypatch, tmp_path, command, expected
+):
+    from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate
+
+    pipeline = _make_pipeline(require_linked_issue=False)
+    pipeline.options.test_cmds = [command]
+
+    class Provider:
+        def list_merged_prs(self, *args, **kwargs):
+            return [_make_pr("Fix it.")]
+
+        def fetch_pr_diff(self, *args, **kwargs):
+            return _DIFF + _DELETED_TESTS_DIFF
+
+    validated: list[list[str]] = []
+
+    def validate(**kwargs):
+        validated.append(kwargs["test_cmds"])
+        return pr_runtime_validate.ValidationOutcome(test_cmds=kwargs["test_cmds"], status="ok")
+
+    monkeypatch.setattr(pr_runtime, "provider_for", lambda repo: Provider())
+    monkeypatch.setattr(pr_runtime, "resolve_repo_token", lambda *a: None)
+    monkeypatch.setattr(pipeline, "_start_validation_sandbox", lambda: None)
+    monkeypatch.setattr(pr_runtime_validate, "validate_pr", validate)
+
+    pipeline.run(tmp_path)
+
+    assert validated == [[expected]]
+
+
 def test_an_interrupted_run_resumes_without_revalidating_settled_prs(monkeypatch, tmp_path):
     from repo2rlenv.bootstrap.docker import DockerError
     from repo2rlenv.pipelines import pr_runtime, pr_runtime_validate

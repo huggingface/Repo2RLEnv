@@ -63,6 +63,7 @@ from repo2rlenv.pipelines.pr_runtime import (
     _reflow_pr_body,
     _runtime_aux_files,
     _strip_info_leak,
+    _targetable_test_files,
     build_environment_dockerfile,
     build_eval_script,
     normalize_test_cmds_for_runtime,
@@ -398,7 +399,7 @@ class CommitRuntimePipeline:
 
                         targeted_cmds = targeted_test_cmds_for_pr(
                             normalize_test_cmds_for_runtime(self._test_cmds()),
-                            _files_in_patch(test_patch),
+                            _targetable_test_files(test_patch),
                         )
                         if self.input.repo.access == "private":
                             from repo2rlenv.pipelines._private_base import install_private_base
@@ -626,7 +627,7 @@ class CommitRuntimePipeline:
             test_cmds=test_cmds
             or targeted_test_cmds_for_pr(
                 normalize_test_cmds_for_runtime(self._test_cmds()),
-                _files_in_patch(test_patch),
+                _targetable_test_files(test_patch),
             ),
             language=self.bootstrap.language.value,
             # Without F2P/P2P, build_eval_script returns the binary exit-code

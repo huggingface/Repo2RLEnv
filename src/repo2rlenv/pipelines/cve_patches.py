@@ -67,6 +67,7 @@ from repo2rlenv.pipelines.pr_runtime import (
     WORKSPACE_ARTIFACT,
     _files_in_patch,
     _runtime_aux_files,
+    _targetable_test_files,
     build_environment_dockerfile,
     build_eval_script,
     normalize_test_cmds_for_runtime,
@@ -383,7 +384,7 @@ class CVEPatchesPipeline:
                         test_patch=tp,
                         test_cmds=targeted_test_cmds_for_pr(
                             normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
-                            _files_in_patch(tp),
+                            _targetable_test_files(tp),
                         ),
                         language=language,
                         timeout=self.options.validation_timeout_sec,
@@ -552,7 +553,7 @@ class CVEPatchesPipeline:
             test_cmds=test_cmds
             or targeted_test_cmds_for_pr(
                 normalize_test_cmds_for_runtime(self.bootstrap.test_cmds),
-                _files_in_patch(test_patch),
+                _targetable_test_files(test_patch),
             ),
             language=self.bootstrap.language.value,
             fail_to_pass=fail_to_pass or None,
