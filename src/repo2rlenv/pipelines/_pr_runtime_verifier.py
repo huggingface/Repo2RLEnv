@@ -199,11 +199,23 @@ def _record_worst(out: dict[str, str], name: str, status: str) -> None:
     out[name] = status
 
 
+# A failed subtest has its own line, and the test that ran it can still print
+# PASSED (every `unittest` subTest under pytest 9):
+#   `SUBFAILED[msg] (i=1) tests/foo.py::T::test_x - AssertionError`  (pytest 9)
+#   `[msg] (i=1) SUBFAIL tests/foo.py::T::test_x - AssertionError`   (pytest-subtests)
+_SUBTEST_FAILED_RE = re.compile(r"^SUBFAILED[\[(]| SUBFAIL ")
+# The description can mention other tests. Read the node ID after the
+# description or plugin marker, preserving spaces inside parametrized IDs.
+_SUBTEST_PARENT_RE = re.compile(r"(?:\]|\)| SUBFAIL)\s+(?=[^\s(]+\.py::)")
+
+
 def parse_pytest(log: str) -> dict[str, str]:
     """{test_name -> status} from pytest output (verbose or summary)."""
     out: dict[str, str] = {}
     if not log:
         return out
+    failed_parents: set[str] = set()
+    in_subtest = False
     for raw in log.split("\n"):
         if "\x1b" in raw:
             raw = _ANSI_RE.sub("", raw)
@@ -211,6 +223,13 @@ def parse_pytest(log: str) -> dict[str, str]:
         if not line:
             continue
         line = _PYTEST_XDIST_PREFIX_RE.sub("", line, count=1)
+        if in_subtest or _SUBTEST_FAILED_RE.search(line):
+            parent = _SUBTEST_PARENT_RE.search(line)
+            if parent:
+                failed_parents.add(_summary_name(line[parent.end() :]))
+            # A multiline description may end on a later line. Captured output
+            # can omit the node ID, so stop looking at the next section header.
+            in_subtest = parent is None and not line.startswith(("=", "_"))
         # Summary lines (STATUS first), preserving the full node ID.
         leading = None
         for st in _PYTEST_STATUSES:
@@ -241,6 +260,12 @@ def parse_pytest(log: str) -> dict[str, str]:
             name, status = match
             if "::" in name or name.endswith(".py"):
                 _record_worst(out, name, status)
+    if failed_parents:
+        # `-vv` adds ` <- base.py` to an inherited test, but not in the summary.
+        for name in out:
+            node_id = name.rsplit(" <- ", 1)[0] if name.endswith(".py") else name
+            if node_id in failed_parents:
+                _record_worst(out, name, FAILED)
     return out
 
 

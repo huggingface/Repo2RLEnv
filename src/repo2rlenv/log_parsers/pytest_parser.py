@@ -147,6 +147,16 @@ def _record_worst(out: dict[str, TestStatus], name: str, status: TestStatus) -> 
     out[name] = status
 
 
+# A failed subtest has its own line, and the test that ran it can still print
+# PASSED (every `unittest` subTest under pytest 9):
+#   `SUBFAILED[msg] (i=1) tests/foo.py::T::test_x - AssertionError`  (pytest 9)
+#   `[msg] (i=1) SUBFAIL tests/foo.py::T::test_x - AssertionError`   (pytest-subtests)
+_SUBTEST_FAILED_RE = re.compile(r"^SUBFAILED[\[(]| SUBFAIL ")
+# The description can mention other tests. Read the node ID after the
+# description or plugin marker, preserving spaces inside parametrized IDs.
+_SUBTEST_PARENT_RE = re.compile(r"(?:\]|\)| SUBFAIL)\s+(?=[^\s(]+\.py::)")
+
+
 def parse_pytest(log: str) -> dict[str, TestStatus]:
     """Return {test_name -> status} parsed from pytest output (any verbosity).
 
@@ -161,12 +171,16 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
       - pytest-xdist's `[gw1] [ 20%] PASSED ...` worker label is stripped,
         so distributed runs record every test, not just the failures that
         pytest repeats in its summary.
+      - A failed subtest fails the test that ran it, even if pytest prints
+        PASSED for that test.
       - Returns an empty dict for empty/malformed input. Caller decides what
         to do; usually treat as "test suite didn't run, env issue".
     """
     out: dict[str, TestStatus] = {}
     if not log:
         return out
+    failed_parents: set[str] = set()
+    in_subtest = False
     for raw in log.split("\n"):
         if "\x1b" in raw:
             raw = _ANSI_RE.sub("", raw)
@@ -175,6 +189,13 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
             continue
         # Drop the xdist worker label so both formats below match as usual.
         line = _XDIST_PREFIX_RE.sub("", line, count=1)
+        if in_subtest or _SUBTEST_FAILED_RE.search(line):
+            parent = _SUBTEST_PARENT_RE.search(line)
+            if parent:
+                failed_parents.add(_summary_name(line[parent.end() :]))
+            # A multiline description may end on a later line. Captured output
+            # can omit the node ID, so stop looking at the next section header.
+            in_subtest = parent is None and not line.startswith(("=", "_"))
 
         # --- format (2): summary lines (STATUS first) ---
         # Handle the leading status separately from the full node ID.
@@ -214,4 +235,10 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
             if "::" in name or name.endswith(".py"):
                 _record_worst(out, name, status)
             continue
+    if failed_parents:
+        # `-vv` adds ` <- base.py` to an inherited test, but not in the summary.
+        for name in out:
+            node_id = name.rsplit(" <- ", 1)[0] if name.endswith(".py") else name
+            if node_id in failed_parents:
+                _record_worst(out, name, "FAILED")
     return out
