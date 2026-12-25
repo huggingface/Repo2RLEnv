@@ -219,6 +219,20 @@ What a reward means depends on the pipeline:
 
 [Rewards](../concepts/rewards.mdx) explains each design, and the [reward schema](../reference/REWARD_SCHEMA.md) documents every field.
 
+### Count solver attempts
+
+To see how often a solver solves each task, run it several times with `-k N`, then point the report at one or more job directories:
+
+```bash
+repo2rlenv quality screen ./pr-runtime jobs/sonnet-run jobs/codex-run
+```
+
+The command only reads completed results. It groups attempts by task, the checksum each trial ran against and the solver: agent, model and a SHA-256 of the agent's options. Each group counts `solved`, `unsolved` and `ungraded` attempts. An attempt is solved when its reward is at least `--success-reward`, which defaults to 1. Unfinished trials, exceptions such as `AgentTimeoutError`, nonzero agent exits and missing rewards are ungraded, and `ungraded_reasons` counts them by type. `cost_usd` sums agent cost over the `costed_attempts` that recorded one. A group with `current: false` ran against an older task revision, and `unscreened` lists tasks with no attempt on their current revision. Each group lists its unsolved and ungraded trial directories.
+
+If your agent passes per-attempt values in its options, such as a generated config path, every attempt lands in its own group. Leave those options out of the hash with `--ignore-kwarg KEY`, repeated for each one. The report lists them under `ignored_kwargs`.
+
+No solves isn't evidence that a task is hard. [Run the controls](#check-the-tasks-with-the-controls) first. For each mixed or unsolved task, read at least one trace and check an alternative valid solution or a plausible partial fix with `quality controls --control`.
+
 ## Limits
 
 An agent's score means something only if the task is sound, and a freshly exported task has passed nothing beyond its generator's own checks. Run the expected controls on every dataset you evaluate, and prefer tasks labeled `verified` when you report a result. [Quality](../concepts/quality.mdx) explains how a task gets that label.
