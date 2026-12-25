@@ -121,6 +121,36 @@ tests when one target fails to compile, but that does not mark unrelated targets
 as failed. Legacy text logs remain readable without this build-failure inference.
 Nested Jest suite names are preserved so similarly named tests remain distinct.
 
+### Hidden-test interface
+
+A hidden Go test that calls a name only the gold patch defines (a new function,
+a struct field, a changed signature) stops its whole package from compiling, so
+a correct fix that uses other names scores 0. With `test_interface=describe`,
+validation reads the base run's compile errors in the hidden test files and
+appends an "Interface the tests use" section to the instruction: the new or
+changed exported declarations of the gold patch that the tests name, as
+signatures and struct fields without bodies, by package.
+
+The section gives the public contract, never the implementation: no function
+bodies, no unexported functions, types or struct fields (a struct lists only its
+exported ones), and no values of constants or variables, only their types. The
+one exception is a constant block whose explicit initializers are exactly `iota`.
+Descriptions that would include an inline struct (including a struct alias or
+a nested struct field) or an arithmetic `iota` initializer are `uncertain`.
+
+The section is only written when it can be derived with certainty. The task
+records `repo2env.pr_runtime.test_interface.status`:
+
+| Status | Meaning |
+|---|---|
+| `described` | The section is in the instruction and lists every name the compile errors report missing |
+| `not_needed` | The hidden tests compile at the base commit |
+| `uncertain` | A missing name isn't an exported declaration of the gold patch, a compile error is of a kind it can't read, a listed declaration needs a new unexported name, a value's type is given only by the value, either patch doesn't apply, the section would exceed 300 lines, or it would repeat a hidden test line; `unresolved` says which. The instruction is unchanged |
+| `unsupported` | Not a Go repository. The instruction is unchanged |
+
+Grading is the same either way: the oracle still has to pass and the base
+commit still has to fail.
+
 ### Timeouts and candidate failures
 
 `validation_timeout_sec` bounds a whole validation stage. The test launcher gets a
@@ -258,6 +288,7 @@ failures and `chain_sha256` for the shared grading assets digest.
 | `validation_timeout_sec` | `600` | Whole-stage deadline; the test launcher reserves part of it for setup and cleanup |
 | `fresh_validation_stages` | `false` | Run each validation stage in a new container from one prepared snapshot per candidate |
 | `max_submission_bytes` | none (16 MiB) | Largest source diff the grader rebuilds from the agent's tree, in validation and in the task's verifier. Raise it for repositories that commit large generated files |
+| `test_interface` | `ignore` | `describe` (Go): when the hidden tests don't compile at the base commit, list the declarations they need in the instruction. See [Hidden-test interface](#hidden-test-interface) |
 | `skip_validation` | `false` | Emit candidates without running tests. Tasks then have no F2P/P2P lists, a pass/fail exit-code reward and, with nothing measured, a 300 s per-run limit. For debugging |
 | `test_cmds` | `[]` | Test commands to validate and grade with, replacing the ones the bootstrap agent recorded, as JSON: `'test_cmds=["go test -tags unit ./..."]'`. Use it when the suite needs flags the agent would not find |
 | `resume` | `false` | Skip PRs the journal already settled; same as `generate --resume`. See [resuming](#resuming-an-interrupted-run) |
