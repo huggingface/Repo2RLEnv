@@ -119,7 +119,9 @@ Self-hosted models aren't in LiteLLM's price table, so their calls count as $0 a
 
 ### The oracle doesn't score 1.0
 
-**Cause.** The reference solution doesn't pass its own verifier in your environment, so the task can't separate a correct solution from a wrong one. Common reasons:
+First check the [reward type](../concepts/rewards.mdx). A [PR-diff oracle](../pipelines/pr_diff.md#quickstart) can score below 1 because the judge contributes half the default reward. Optimization tasks also have their own baselines.
+
+**For tasks that require full credit**, check these common causes.
 
 - The trial has no reward at all: it failed before verification, usually while building the image. The trial's `result.json` has the error in `exception_info`.
 - The task was published in `inline_dockerfile` mode. It rebuilds from its recorded steps on every run, and a package mirror that changed since generation can break the build. `registry` mode tasks pull a pinned digest instead.
@@ -129,9 +131,9 @@ Self-hosted models aren't in LiteLLM's price table, so their calls count as $0 a
 
 ### The `pr_diff` judge is always `null`
 
-**Cause.** The LLM-judge component runs inside the verifier, which gets only the variables you pass with `--ve`. The verifier records `judge_status = "no_api_key"` and scores the other components.
+Check `judge_status` in `reward-details.json`. With `no_api_key`, the verifier didn't receive the judge key. With `disabled`, check `R2E_W_JUDGE`. Both leave the trial ungraded. The verifier records `diagnostic_similarity` but writes no `reward.txt`.
 
-**Fix.** Add `--ve ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY` to `harbor run`, or `--ve R2E_JUDGE_ENDPOINT=…` and `--ve R2E_JUDGE_MODEL=…` for a self-hosted judge ([`pr_diff` reward tuning](../reference/ENV.md#pr_diff-reward-tuning)).
+**Fix.** Use a positive judge weight. Pass `--ve ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"` to `harbor run`, or `--ve R2E_JUDGE_ENDPOINT=…` and `--ve R2E_JUDGE_MODEL=…` for a self-hosted judge ([`pr_diff` reward tuning](../reference/ENV.md#pr_diff-reward-tuning)).
 
 ## Publishing
 
