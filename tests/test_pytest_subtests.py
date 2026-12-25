@@ -87,6 +87,21 @@ def test_failed_subtest_fails_the_test_that_ran_it(parser, log):
     }
 
 
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "SUBFAILED[see test_a.py::test_other for details] test_a.py::test_bad",
+        "SUBFAILED[see test_a.py::test_other\nfor details] (i=1) test_a.py::test_bad",
+        "[gw0] [100%] SUBFAILED(i=1) test_a.py::test_bad[a b]",
+        "SUBFAILED(i=1) test_a.py::test_bad[a b] - expected test_a.py::test_other to pass",
+    ],
+)
+def test_subtest_uses_parent_id_and_ignores_references_to_other_tests(parser, summary):
+    parent = "test_a.py::test_bad[a b]" if "[a b]" in summary else "test_a.py::test_bad"
+    log = f"{parent} PASSED\ntest_a.py::test_other PASSED\n{summary}\n"
+    assert parser(log) == {parent: "FAILED", "test_a.py::test_other": "PASSED"}
+
+
 # `-vv -rA`: an inherited test, and pytest's own subtest lines in the captured output.
 _PYTEST_9_ALL = """\
 test_b.py::T::test_inherited <- base.py
