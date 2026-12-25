@@ -151,6 +151,18 @@ def cmd_controls(args: argparse.Namespace) -> int:
     return 1 if report["failed"] else 0
 
 
+def cmd_screen(args: argparse.Namespace) -> int:
+    from repo2rlenv.quality.screen import screen_report
+
+    try:
+        report = screen_report(args.dataset, args.jobs, success_reward=args.success_reward)
+    except (OSError, ValueError) as exc:
+        console.json({"error": str(exc)})
+        return 1
+    console.json(report)
+    return 0
+
+
 def add_quality_parser(subparsers):
     parser = subparsers.add_parser(
         "quality", help="Review and repair a Harbor task using rollout evidence"
@@ -172,6 +184,19 @@ def add_quality_parser(subparsers):
         help="Additional binary control for every task (repeatable)",
     )
     controls.set_defaults(func=cmd_controls)
+
+    screen = actions.add_parser(
+        "screen", help="Count solver outcomes in completed Harbor jobs and emit JSON"
+    )
+    screen.add_argument("dataset", type=Path)
+    screen.add_argument("jobs", nargs="+", type=Path, help="Harbor job directories")
+    screen.add_argument(
+        "--success-reward",
+        type=float,
+        default=1.0,
+        help="Lowest reward counted as solved (default 1)",
+    )
+    screen.set_defaults(func=cmd_screen)
 
     show = actions.add_parser("show", help="Read a completed quality report without paid calls")
     show.add_argument(
