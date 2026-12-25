@@ -28,6 +28,10 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   Thanks to @aminsamir45 ([#365](https://github.com/huggingface/Repo2RLEnv/pull/365),
   [#366](https://github.com/huggingface/Repo2RLEnv/pull/366),
   [#367](https://github.com/huggingface/Repo2RLEnv/pull/367)).
+- **`pr_diff` region overlap.** `region_overlap` compares line numbers before the
+  change, so lines added or removed elsewhere in a file no longer shift the match.
+  Some rewards change, and scores from before and after are not comparable. Exported
+  tasks keep their old verifier until you [migrate them](../reference/cli.mdx#migrate).
 
 ## v0.10.0 — Hugging Face Jobs and Container Repos
 

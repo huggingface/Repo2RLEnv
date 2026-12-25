@@ -166,7 +166,7 @@ combines them as a weighted average:
 | `format_valid` | 0 or 1 | 0.00 | The diff has a `diff --git` header and at least one change line. Kept as a guard |
 | `size_sanity` | [0, 1] | 0.08 | `min(oracle_lines, predicted_lines) / max(…)`. Catches no-op and sprawling patches |
 | `file_targeting` | [0, 1] | 0.12 | F1 over the sets of changed files, so missing an oracle file costs more than touching an extra one |
-| `region_overlap` | [0, 1] | 0.20 | Fraction of oracle hunks with a predicted edit within five lines in the same file |
+| `region_overlap` | [0, 1] | 0.20 | Fraction of oracle hunks with a predicted edit within five lines in the same file, by line number before the change |
 | `similarity` | [0, 1] | 0.10 | `difflib.SequenceMatcher` ratio over `+`/`-` lines only, so unchanged context earns nothing |
 | `llm_judge` | [0, 1] or none | 0.50 | An LLM rates whether the patch plausibly addresses the issue, without grading similarity to the oracle |
 

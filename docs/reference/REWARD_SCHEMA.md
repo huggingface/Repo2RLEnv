@@ -84,7 +84,7 @@ count it as 0. A failure the submission can cause is a graded 0 instead
 | `components.format_valid` | 0 or 1 | Predicted output parses as a valid unified diff. Weight 0.00: kept as a guard, not a scoring factor. |
 | `components.size_sanity` | [0, 1] | `min(oracle_loc, pred_loc) / max(oracle_loc, pred_loc)`. Catches severe over- or under-generation. |
 | `components.file_targeting` | [0, 1] | F1 over the sets of changed files (not Jaccard; F1 gives partial credit for TP). |
-| `components.region_overlap` | [0, 1] | Predicted hunks overlap oracle hunks within a 5-line slack. |
+| `components.region_overlap` | [0, 1] | Fraction of oracle hunks that a predicted hunk overlaps within a 5-line slack, by line number before the change. |
 | `components.similarity` | [0, 1] | `difflib.SequenceMatcher` ratio over `+`/`-` lines only (no credit for context lines). |
 | `components.llm_judge` | [0, 1] or `null` | LLM semantic judge ("does this address the issue?"). `null` on judge failure or when disabled. An unavailable or disabled judge, a provider reply that can't be read, or a reported output limit leaves the evaluation ungraded (`final_reward` `null`, no reward file); a completed judge answer with no valid score is a graded 0, because the agent's patch is in the judge prompt. |
 | `evaluation_status` | string | `graded` when a positively weighted judge returns a valid score, or when its completed answer holds no valid score (a graded 0); `ungraded` when the judge is unavailable or disabled, the provider's reply can't be read, or it reports an output limit. An ungraded run writes no `reward.txt`, so Harbor reports `VERIFIER_FAILED` and RL consumers drop it. Retry grading the saved patch. |
