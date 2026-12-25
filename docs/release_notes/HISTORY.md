@@ -45,6 +45,11 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   change, so lines added or removed elsewhere in a file no longer shift the match.
   Some rewards change, and scores from before and after are not comparable. Exported
   tasks keep their old verifier until you [migrate them](../reference/cli.mdx#migrate).
+- **`pr_diff` file names and comment lines.** The verifier reads file names with
+  spaces, accents or quotes, so editing the wrong one no longer counts as a match.
+  Deleted lines that start with `-- `, such as SQL comments, now count towards the
+  patch size. Rewards for ordinary patches are unchanged. Exported tasks need the
+  same migration.
 
 ## v0.10.0 — Hugging Face Jobs and Container Repos
 
