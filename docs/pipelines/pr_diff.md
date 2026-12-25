@@ -359,6 +359,7 @@ brackets are left behind:
 | Markdown links to GitHub PRs, issues or commits | `[my analysis](https://github.com/o/r/pull/1234)` |
 | Bare GitHub URLs | `https://github.com/o/r/pull/42`, including `redirect.github.com` |
 | Commit trailers | `Co-authored-by:`, `Signed-off-by:`, `Reviewed-by:`, `Acked-by:` |
+| HTML comments | `<!-- Describe your change here -->` from a PR template |
 | Title squash suffixes | `Fix the bug (#1234)`, `(fixes #1800)` |
 
 ### Environment and verifier details
