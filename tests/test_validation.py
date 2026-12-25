@@ -208,6 +208,26 @@ def test_cli_deep_fails_issue_100_reproduction(tmp_path: Path):
     assert main(["validate", str(tmp_path), "--deep"]) == 1
 
 
+@pytest.mark.parametrize("flags", [[], ["--deep"], ["--oracle"]])
+@pytest.mark.parametrize(
+    ("body", "table"),
+    [("task = 42", "task"), ('metadata = []\n[task]\nname = "broken"', "metadata")],
+)
+def test_cli_validate_continues_after_non_table(tmp_path: Path, monkeypatch, flags, body, table):
+    buf = io.StringIO()
+    monkeypatch.setattr(console, "console", Console(file=buf, width=300, no_color=True))
+    for folder, content in (("a", body), ("b", "[task]")):
+        path = tmp_path / folder / "task.toml"
+        path.parent.mkdir()
+        path.write_text(f'version = "1.0"\n{content}\n', encoding="utf-8")
+
+    assert main(["validate", str(tmp_path), *flags]) == 1
+    out = buf.getvalue()
+    assert f"{Path('a/task.toml')}: [{table}] must be a table" in out
+    assert f"{Path('b/task.toml')}: [task] missing name" in out
+    assert "2/2 tasks failed" in out
+
+
 def test_cli_deep_output_keeps_toml_table_names(tmp_path: Path, monkeypatch):
     """`[environment]` etc. are Rich markup tags — they must be escaped, not eaten."""
     buf = io.StringIO()
