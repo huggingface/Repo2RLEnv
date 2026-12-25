@@ -16,6 +16,19 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   terminal tasks with hidden tests, a reference solution and a behavioral rubric.
   [100 tasks are available on the Hub](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env).
   See the [results](../pipelines/skill2env_results.md) for validation scope, costs and failure modes.
+- **Pytest grading.** A failing subtest now fails its parent even when pytest
+  also prints `PASSED`. This applies during mining and to newly exported runtime
+  verifiers. Thanks to @JYunth ([#376](https://github.com/huggingface/Repo2RLEnv/pull/376)).
+- **Batch processing.** `validate` reports malformed `task` and `metadata` tables
+  and continues checking the next task. Trajectory conversion skips JSONL values
+  that aren't objects and counts them in `unparsed_lines`. Thanks to @Pybsama
+  ([#374](https://github.com/huggingface/Repo2RLEnv/pull/374)) and @LeON-Nie-code
+  ([#375](https://github.com/huggingface/Repo2RLEnv/pull/375)).
+- **[PR-diff controls](../pipelines/pr_diff.md#quickstart).** Generated instructions
+  omit hidden PR template comments. The verifier now compares edits against the
+  same base revision. Thanks to @whoashish115
+  ([#373](https://github.com/huggingface/Repo2RLEnv/pull/373)) and @davidcelekli
+  ([#379](https://github.com/huggingface/Repo2RLEnv/pull/379)).
 - **Repository selection.** GitLab projects keep their full parent groups.
   SWE-gen resolves issue links against the source PR. Commit runtime includes
   both boundary dates as full UTC days. Thanks to @therajchhetri, @Pybsama and
