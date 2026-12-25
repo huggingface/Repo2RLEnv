@@ -11,10 +11,11 @@ from repo2rlenv.quality.controls import _trials
 from repo2rlenv.quality.loop.artifacts import parse_task
 
 
-def _solver(trial: dict) -> dict:
+def _solver(trial: dict, ignored: frozenset[str]) -> dict:
     try:
         agent = trial["config"]["agent"]
-        kwargs = json.dumps(agent.get("kwargs") or {}, sort_keys=True, default=str)
+        kept = {k: v for k, v in (agent.get("kwargs") or {}).items() if k not in ignored}
+        kwargs = json.dumps(kept, sort_keys=True, default=str)
         return {
             "agent": agent.get("import_path") or agent.get("name"),
             "model": agent.get("model_name"),
@@ -52,8 +53,16 @@ def _cost(trial: dict) -> float | None:
     return None
 
 
-def screen_report(dataset: Path, jobs: list[Path], *, success_reward: float = 1.0) -> dict:
-    """Group every attempt by task checksum and solver configuration, reporting raw counts."""
+def screen_report(
+    dataset: Path,
+    jobs: list[Path],
+    *,
+    success_reward: float = 1.0,
+    ignore_kwargs: frozenset[str] = frozenset(),
+) -> dict:
+    """Group every attempt by task checksum and solver configuration, reporting raw counts.
+
+    Agent kwargs named in ``ignore_kwargs`` (such as per-attempt config paths) don't split solver groups."""
     if not math.isfinite(success_reward):
         raise ValueError("The success reward must be a finite number")
     checksums = {}
@@ -80,7 +89,7 @@ def screen_report(dataset: Path, jobs: list[Path], *, success_reward: float = 1.
                 if trial_id is not None and trial_id in seen:
                     raise ValueError(f"Trial {trial_id} appears more than once in {result}")
                 seen.add(trial_id)
-                solver = _solver(trial)
+                solver = _solver(trial, ignore_kwargs)
                 checksum = trial.get("task_checksum")
                 key = (name, str(checksum), json.dumps(solver, sort_keys=True))
                 group = groups.setdefault(
@@ -127,6 +136,7 @@ def screen_report(dataset: Path, jobs: list[Path], *, success_reward: float = 1.
     costs = [g["cost_usd"] for g in rows if g["cost_usd"] is not None]
     return {
         "tasks": len(checksums),
+        "ignored_kwargs": sorted(ignore_kwargs),
         "attempts": sum(g["attempts"] for g in rows),
         "solved": sum(g["solved"] for g in rows),
         "unsolved": sum(g["unsolved"] for g in rows),

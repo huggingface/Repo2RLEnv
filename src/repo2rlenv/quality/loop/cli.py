@@ -155,7 +155,12 @@ def cmd_screen(args: argparse.Namespace) -> int:
     from repo2rlenv.quality.screen import screen_report
 
     try:
-        report = screen_report(args.dataset, args.jobs, success_reward=args.success_reward)
+        report = screen_report(
+            args.dataset,
+            args.jobs,
+            success_reward=args.success_reward,
+            ignore_kwargs=frozenset(args.ignore_kwarg),
+        )
     except (OSError, ValueError) as exc:
         console.json({"error": str(exc)})
         return 1
@@ -195,6 +200,13 @@ def add_quality_parser(subparsers):
         type=float,
         default=1.0,
         help="Lowest reward counted as solved (default 1)",
+    )
+    screen.add_argument(
+        "--ignore-kwarg",
+        action="append",
+        default=[],
+        metavar="KEY",
+        help="Agent kwarg that doesn't distinguish solvers, such as a per-attempt path (repeatable)",
     )
     screen.set_defaults(func=cmd_screen)
 

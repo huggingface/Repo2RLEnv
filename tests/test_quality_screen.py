@@ -157,3 +157,20 @@ def test_screen_cli(screen, capsys):
     assert "error" in json.loads(capsys.readouterr().out)
     assert main(["quality", "screen", str(dataset), str(root / "missing")]) == 1
     assert "Expected a Harbor job directory" in json.loads(capsys.readouterr().out)["error"]
+    args = ["quality", "screen", str(dataset), str(root / "job"), "--ignore-kwarg", "config"]
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["ignored_kwargs"] == ["config"]
+
+
+def test_ignored_kwargs_merge_attempts_that_differ_only_in_them(screen):
+    dataset, root, trial = screen
+    for path, effort in (("/run/1", "max"), ("/run/2", "max"), ("/run/3", "low")):
+        agent = {"name": "codex", "model_name": "m", "kwargs": {"config": path, "effort": effort}}
+        trial("one", "alpha", config={"agent": agent})
+
+    split = screen_report(dataset, [root / "one"])
+    merged = screen_report(dataset, [root / "one"], ignore_kwargs=frozenset({"config"}))
+
+    assert [g["attempts"] for g in split["groups"]] == [1, 1, 1]
+    assert sorted(g["attempts"] for g in merged["groups"]) == [1, 2]
+    assert (split["ignored_kwargs"], merged["ignored_kwargs"]) == ([], ["config"])
