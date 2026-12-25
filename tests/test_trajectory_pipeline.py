@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from repo2rlenv.pipelines.trajectory.families.repair import Repair
 from repo2rlenv.pipelines.trajectory.trajectory import Trajectory, VirtualFilesystem
 
@@ -195,6 +197,37 @@ def test_spend_option_defaults_to_5_and_zero_is_unlimited():
 
     assert parse_options("trajectory_to_env", {}).max_llm_spend_usd == 5.0
     assert parse_options("trajectory_to_env", {"max_llm_spend_usd": "0"}).max_llm_spend_usd is None
+
+
+@pytest.mark.parametrize(
+    ("fmt", "row"),
+    [
+        ("claude-code", {"type": "user", "message": {"content": "hello"}}),
+        (
+            "codex",
+            {
+                "type": "response_item",
+                "payload": {"type": "message", "role": "user", "content": "hello"},
+            },
+        ),
+        ("pi", {"type": "message", "message": {"role": "user", "content": "hello"}}),
+    ],
+)
+def test_non_object_rows_do_not_abort_session_conversion(tmp_path, fmt, row):
+    import json
+
+    from repo2rlenv.pipelines.trajectory.pipeline import convert_sessions
+
+    message = json.dumps(row) + "\n"
+    bad_rows = 'null\n[]\n"text"\n42\nfalse\n'
+    (tmp_path / "a.jsonl").write_text(bad_rows + message, encoding="utf-8")
+    (tmp_path / "b.jsonl").write_text(message, encoding="utf-8")
+
+    first, second = convert_sessions(tmp_path, fmt, tmp_path, None)
+    for path, count in [(first, 5), (second, 0)]:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["extra"]["unparsed_lines"] == count
+        assert data["steps"][0]["message"] == "hello"
 
 
 def test_session_logs_convert_without_the_locale_encoding(tmp_path):

@@ -360,8 +360,12 @@ def convert(path: str, fmt: str, session_ref: str) -> dict:
             if not line.strip():
                 continue
             try:
-                rows.append(json.loads(line))
+                row = json.loads(line)
             except json.JSONDecodeError:
+                row = None
+            if isinstance(row, dict):
+                rows.append(row)
+            else:
                 bad += 1
     atif = ADAPTERS[fmt](rows, session_ref)
     atif["extra"]["unparsed_lines"] = bad
