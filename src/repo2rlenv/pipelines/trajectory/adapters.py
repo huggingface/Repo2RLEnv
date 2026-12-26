@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from typing import Any
 
 ATIF_VERSION = "ATIF-v1.7"
+MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024
 PI_FILE_ATTACHMENT = re.compile(
     r'<file name="[^"]*">\n?(.*?)\n?</file>(\n</file>)*', re.S
 )  # pi's @file, user content
@@ -353,20 +355,46 @@ def pi_to_atif(rows: list[dict], session_ref: str) -> dict:
 ADAPTERS = {"claude-code": claude_code_to_atif, "codex": codex_to_atif, "pi": pi_to_atif}
 
 
+def _session_lines(path: str) -> Iterator[str]:
+    if not str(path).lower().endswith(".jsonl.zst"):
+        with open(path, encoding="utf-8") as fh:
+            yield from fh
+        return
+
+    try:
+        from compression import zstd
+    except ImportError as error:
+        raise ValueError(
+            "Reading .jsonl.zst requires Python 3.14+ with compression.zstd. "
+            "Alternatively, decompress the session to .jsonl first (zstd -d)."
+        ) from error
+
+    # Bound the whole session across frames, including a single unterminated line.
+    remaining = MAX_DECOMPRESSED_BYTES
+    try:
+        with zstd.open(path, "rb") as stream:
+            while line := stream.readline(remaining + 1):
+                remaining -= len(line)
+                if remaining < 0:
+                    raise ValueError(f"Decompressed session exceeds {MAX_DECOMPRESSED_BYTES} bytes")
+                yield line.decode("utf-8")
+    except (EOFError, zstd.ZstdError) as error:
+        raise ValueError(f"Invalid Zstandard session: {error}") from error
+
+
 def convert(path: str, fmt: str, session_ref: str) -> dict:
     rows, bad = [], 0
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                row = None
-            if isinstance(row, dict):
-                rows.append(row)
-            else:
-                bad += 1
+    for line in _session_lines(path):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            row = None
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            bad += 1
     atif = ADAPTERS[fmt](rows, session_ref)
     atif["extra"]["unparsed_lines"] = bad
     return atif
