@@ -50,8 +50,16 @@ def find_trajectories(root: Path) -> list[Path]:
 
 
 def convert_sessions(root: Path, fmt: str, out_dir: Path, limit: int | None) -> list[Path]:
-    """Convert raw session .jsonl logs (a file, or a directory searched recursively) to ATIF files."""
-    sessions = sorted(root.rglob("*.jsonl")) if root.is_dir() else [root]
+    """Convert a raw session file or directory of .jsonl and .jsonl.zst logs to ATIF."""
+    sessions = (
+        sorted(
+            path
+            for path in root.rglob("*.jsonl*")
+            if path.name.lower().endswith((".jsonl", ".jsonl.zst")) and path.is_file()
+        )
+        if root.is_dir()
+        else [root]
+    )
     converted = []
     for session in sessions[:limit]:
         identity = hashlib.sha256(str(session.resolve()).encode()).hexdigest()[:16]

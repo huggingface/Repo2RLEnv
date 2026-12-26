@@ -230,6 +230,84 @@ def test_non_object_rows_do_not_abort_session_conversion(tmp_path, fmt, row):
         assert data["steps"][0]["message"] == "hello"
 
 
+def test_compressed_session_discovery_and_replay(tmp_path):
+    import json
+
+    from repo2rlenv.pipelines.trajectory.pipeline import convert_sessions
+
+    zstd = pytest.importorskip("compression.zstd")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    compressed = logs / "a.jsonl.zst"
+    rows = [
+        {"type": "message", "role": "user", "content": "检查测试"},
+        {
+            "type": "function_call",
+            "call_id": "t1",
+            "name": "exec_command",
+            "arguments": {"cmd": "pytest"},
+        },
+        {"type": "function_call_output", "call_id": "t1", "output": "Process exited with code 1"},
+    ]
+    data = b"null\n" + b"".join(
+        (json.dumps({"type": "response_item", "payload": p}, ensure_ascii=False) + "\n").encode()
+        for p in rows
+    )
+    (logs / "a.jsonl.tmp").write_bytes(data)
+    compressed.write_bytes(zstd.compress(data))
+    (logs / "b.jsonl").write_bytes(data)
+    (logs / "c.jsonl.zst").write_bytes(zstd.compress(data))
+
+    first, second = convert_sessions(tmp_path, "codex", tmp_path, limit=2)
+    packed, plain = Trajectory.load(first), Trajectory.load(second)
+    assert packed.source == str(compressed.resolve())
+    assert plain.source == str((logs / "b.jsonl").resolve())
+    assert packed.steps == plain.steps
+    assert packed.user_messages() == [(1, "检查测试")]
+    assert packed.data["extra"]["unparsed_lines"] == 1
+    runs, _ = packed.replay()
+    assert [(run.command, run.exit_code) for run in runs] == [("pytest", 1)]
+
+
+def test_compressed_session_limit_and_truncation(tmp_path, monkeypatch):
+    from repo2rlenv.pipelines.trajectory import adapters
+    from repo2rlenv.pipelines.trajectory.pipeline import convert_sessions
+
+    zstd = pytest.importorskip("compression.zstd")
+    data = b'{"type":"user","message":{"content":"hello"}}\n'
+    monkeypatch.setattr(adapters, "MAX_DECOMPRESSED_BYTES", len(data))
+    session = tmp_path / "a.jsonl.zst"
+    session.write_bytes(zstd.compress(data))
+    [path] = convert_sessions(session, "claude-code", tmp_path, None)
+    assert Trajectory.load(path).user_messages() == [(1, "hello")]
+
+    session.write_bytes(zstd.compress(data) + zstd.compress(b"x"))
+    (tmp_path / "b.jsonl.zst").write_bytes(zstd.compress(data)[:-1])
+    (tmp_path / "c.jsonl.zst").write_bytes(b"not a Zstandard frame")
+    (tmp_path / "d.jsonl").write_bytes(data)
+    oversized, truncated, invalid, good = convert_sessions(tmp_path, "claude-code", tmp_path, None)
+    with pytest.raises(ValueError, match="exceeds"):
+        Trajectory.load(oversized)
+    with pytest.raises(ValueError, match="Zstandard"):
+        Trajectory.load(truncated)
+    with pytest.raises(ValueError, match="Zstandard"):
+        Trajectory.load(invalid)
+    assert Trajectory.load(good).user_messages() == [(1, "hello")]
+
+
+def test_compressed_session_without_zstd_explains_how_to_proceed(tmp_path, monkeypatch):
+    import sys
+
+    from repo2rlenv.pipelines.trajectory.pipeline import convert_sessions
+
+    monkeypatch.setitem(sys.modules, "compression", None)
+    session = tmp_path / "missing.jsonl.zst"
+    session.write_bytes(b"")
+    [path] = convert_sessions(session, "codex", tmp_path, None)
+    with pytest.raises(ValueError, match=r"Python 3\.14.*decompress"):
+        Trajectory.load(path)
+
+
 def test_session_logs_convert_without_the_locale_encoding(tmp_path):
     """Windows decodes default-encoding text I/O as cp1252, which rejects most UTF-8 session logs.
 
