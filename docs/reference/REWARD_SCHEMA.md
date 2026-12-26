@@ -165,7 +165,7 @@ count it as 0. A failure the submission can cause is a graded 0 instead
 | `untracked_failed` | list[str] | Names of untracked failures (capped at 20). |
 | `parse_status` | string | `"ok"`: per-test status parsed successfully. `"fallback_exitcode"`: runner output unrecognised. `reward` is 0 when an F2P oracle exists, otherwise binary and based on the exit code. |
 | `eval_trustworthy` | bool | Only present in `fallback_exitcode` path. `false` when an F2P oracle exists but couldn't be verified. |
-| `runner` | string | Detected test runner: `"pytest"` \| `"go"` \| `"cargo"` \| `"jest"` \| `""` |
+| `runner` | string | Test runner whose parser read the log: `"pytest"` \| `"unittest"` \| `"go"` \| `"cargo"` \| `"nextest"` \| `"jest"` \| `"unknown"` |
 | `tests_parsed` | int | Total tests detected in log output (only in `parse_status == "ok"`). |
 | `exit_code` | int | Raw exit code of the test command. |
 | `evaluation_status` | string | `"graded"` on every run with a verdict, including the graded 0s below; `"ungraded"` (reward `null`, no reward file) otherwise. |
