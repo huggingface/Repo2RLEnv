@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from repo2rlenv import __version__
 from repo2rlenv.ui import console, ensure_utf8_output, install_logging
@@ -681,9 +681,15 @@ def _parse_dataset_uri(uri: str, *, flag: str) -> tuple[str, str, str | None]:
     for prefix in gh_url_prefixes:
         if s.startswith(prefix):
             tail = s.removeprefix(prefix)
-            if prefix != "git@github.com:":
-                tail = urlsplit(tail).path
-            base, rev = _split_revision(tail)
+            if prefix == "git@github.com:":
+                base, rev = _split_revision(tail)
+            else:
+                # "?" always starts a query. Git allows "#" in refs, so keep
+                # the fragment when the CLI has an explicit @ref like @issue#123.
+                path, marker, fragment = tail.partition("?")[0].partition("#")
+                base, rev = _split_revision(path)
+                if marker and "@" in path:
+                    rev = f"{rev or ''}#{fragment}"
             parts = [p for p in base.split("/") if p]
             repo = parts[1].removesuffix(".git") if len(parts) >= 2 else ""
             if not repo:

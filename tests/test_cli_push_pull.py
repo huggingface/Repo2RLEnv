@@ -47,6 +47,16 @@ from repo2rlenv.hub import PullResult, PushResult
         ("https://github.com/org/data/tree/dev/one", _Backend.GITHUB, "org/data", "dev/one"),
         ("https://github.com/owner/data/tree/v1@v2", _Backend.GITHUB, "owner/data", "v2"),
         ("https://github.com/owner/data.git@v1", _Backend.GITHUB, "owner/data", "v1"),
+        ("https://github.com/owner/data@#123", _Backend.GITHUB, "owner/data", "#123"),
+        ("https://github.com/owner/data@issue#123", _Backend.GITHUB, "owner/data", "issue#123"),
+        ("https://github.com/owner/data/tree/main@#123", _Backend.GITHUB, "owner/data", "#123"),
+        (
+            "https://github.com/o/d/tree/main@fix#123?tab=x@b#readme",
+            _Backend.GITHUB,
+            "o/d",
+            "fix#123",
+        ),
+        ("https://github.com/owner/data/tree/v1#contact@main", _Backend.GITHUB, "owner/data", "v1"),
         ("git@github.com:owner/data@#123", _Backend.GITHUB, "owner/data", "#123"),
         (
             "https://github.com/AdithyaSK/r2e-tasks.git",
