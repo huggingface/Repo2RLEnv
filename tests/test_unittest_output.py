@@ -488,3 +488,63 @@ def test_ansi_colored_unittest_output_is_parsed(parser):
         "pkg.mod.Case.test_broken": "FAILED",
         "pkg.mod.Case.test_skip": "SKIPPED",
     }
+
+
+def test_status_after_output_of_the_test_is_recorded(parser):
+    def check(case, *, message="", skip=False, error=None):
+        stream.write(f"{message}\n")
+        if skip:
+            case.skipTest("later")
+        if error:
+            raise error
+
+    def documented(case):
+        """Has a docstring."""
+        check(case, message="loading ... done")
+
+    case_type = type(
+        "Noisy",
+        (unittest.TestCase,),
+        {
+            "__module__": "pkg",
+            "test_doc": documented,
+            "test_error": lambda case: check(case, error=ValueError("bad")),
+            "test_fail": lambda case: check(case, error=AssertionError("bad")),
+            "test_pass": lambda case: check(case, message="WARNING:root:careful\nNot Found: /x"),
+            "test_skip": lambda case: check(case, message="no server", skip=True),
+        },
+    )
+    stream = io.StringIO()
+    unittest.TextTestRunner(stream=stream, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromTestCase(case_type)
+    )
+    log = stream.getvalue()
+
+    assert "... WARNING:root:careful\nNot Found: /x\nok\n" in log
+    assert parser(log) == {
+        "pkg.Noisy.test_doc": "PASSED",
+        "pkg.Noisy.test_error": "ERROR",
+        "pkg.Noisy.test_fail": "FAILED",
+        "pkg.Noisy.test_pass": "PASSED",
+        "pkg.Noisy.test_skip": "SKIPPED",
+    }
+
+
+def test_printed_ok_cannot_hide_a_failure(parser):
+    # No failure block: the run was cut off right after the status.
+    log = "test_x (pkg.mod.Case.test_x) ... starting\nok\nFAIL\n"
+    assert parser(log) == {"pkg.mod.Case.test_x": "FAILED"}
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        "test_y (pkg.mod.Case.test_y) ... skipped 'later'",
+        "test_y (pkg.mod.Case.test_y)",
+        "-" * 70,
+        "=" * 70,
+    ],
+)
+def test_lone_status_does_not_reach_past_the_running_test(parser, between):
+    log = f"test_x (pkg.mod.Case.test_x) ... crashed\n{between}\nok\n"
+    assert "pkg.mod.Case.test_x" not in parser(log)

@@ -272,6 +272,7 @@ def parse_pytest(log: str) -> dict[str, str]:
 # Keep these patterns in sync with log_parsers/unittest_parser.py.
 _UT_NAME_RE = re.compile(r"^(?P<method>[^\s()]+) \((?P<dotted>[\w.]+)\)(?: .+)?$")
 _UT_BLOCK_RE = re.compile(r"^(?P<status>FAIL|ERROR):\s+(?P<name>.+?)\s*$")
+_UT_SEPARATORS = ("=" * 70, "-" * 70)
 _UT_STATUS = {
     "ok": PASSED,
     "FAIL": FAILED,
@@ -321,11 +322,13 @@ def parse_unittest(log: str) -> dict[str, str]:
 
     A docstring pushes the status onto the line after the name, and subtest
     failures report on their own indented line while the parent prints none.
+    Output of the test itself leaves the status alone on a later line.
     """
     out: dict[str, str] = {}
     if not log:
         return out
     pending: str | None = None
+    running: str | None = None
     for raw in log.split("\n"):
         if "\x1b" in raw:
             raw = _ANSI_RE.sub("", raw)
@@ -337,20 +340,29 @@ def parse_unittest(log: str) -> dict[str, str]:
         head, sep, tail = _ut_split_result(stripped)
         if sep:
             m = _UT_NAME_RE.match(head)
-            if m:
+            name = _ut_canonical(m["method"], m["dotted"]) if m else claimed
+            if name is not None:
                 status = _ut_status(tail)
                 if status is not None:
-                    _ut_record(out, _ut_canonical(m["method"], m["dotted"]), status)
-            elif claimed is not None:
-                status = _ut_status(tail)
-                if status is not None:
-                    _ut_record(out, claimed, status)
+                    _ut_record(out, name, status)
+                running = name if status is None else None
             continue
         if stripped.endswith(" ..."):
+            m = _UT_NAME_RE.match(stripped.removesuffix(" ..."))
+            if m:
+                running = _ut_canonical(m["method"], m["dotted"])
             continue
+        if running is not None:
+            status = _ut_status(stripped)
+            if status is not None:
+                _ut_record(out, running, status)
+                continue
+            if stripped.startswith(_UT_SEPARATORS):
+                running = None
         m = _UT_NAME_RE.match(stripped)
         if m:
             pending = _ut_canonical(m["method"], m["dotted"])
+            running = None
             continue
         m = _UT_BLOCK_RE.match(line)
         if m:
