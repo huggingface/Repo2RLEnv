@@ -326,7 +326,8 @@ def test_colored_jest_output_matches_plain_jest(parser):
         "jt/math.test.js > Math > add() > adds two numbers": "PASSED",
         "jt/math.test.js > Math > add() > handles negatives (edge case)": "PASSED",
         "jt/math.test.js > Math > add() > breaks on purpose": "FAILED",
-        "jt/math.test.js > Math > add() > skipped skipped test": "SKIPPED",
+        "jt/math.test.js > Math > add() > skipped test": "SKIPPED",
+        "jt/math.test.js > Math > add() > todo test": "SKIPPED",
         "jt/math.test.js > Top level > returns 200 (OK)": "PASSED",
     }
 
