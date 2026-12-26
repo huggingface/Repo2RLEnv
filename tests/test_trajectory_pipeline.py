@@ -81,6 +81,71 @@ def test_apply_patch_resolves_relative_paths():
     assert filesystem.files["/work/a.py"] == "x = 10\ny = 2\n"
 
 
+def test_windows_drive_paths_and_powershell_replay():
+    traj = Trajectory(
+        {
+            "schema_version": "ATIF-v1.7",
+            "session_id": "win-demo",
+            "extra": {"cwd": r"C:\work\app"},
+            "steps": [
+                USER_REQUEST,
+                tool_step(
+                    2,
+                    "Write",
+                    {"file_path": r"C:\work\app\calc.py", "content": "def add(a, b):\n    return a - b\n"},
+                    "ok",
+                ),
+                tool_step(
+                    3,
+                    "Write",
+                    {
+                        "file_path": r"C:\work\app\test_calc.py",
+                        "content": "from calc import add\n\ndef test_add():\n    assert add(1, 2) == 3\n",
+                    },
+                    "ok",
+                ),
+                tool_step(
+                    4,
+                    "PowerShell",
+                    {"command": "python -m pytest -q"},
+                    "Exit code 1\nFAILED test_calc.py::test_add - assert -1 == 3",
+                    is_error=True,
+                ),
+                tool_step(
+                    5,
+                    "apply_patch",
+                    {
+                        "workdir": r"C:\work\app",
+                        "raw": "*** Begin Patch\n*** Update File: calc.py\n@@\n-    return a - b\n+    return a + b\n*** End Patch",
+                    },
+                    "ok",
+                ),
+                tool_step(
+                    6,
+                    "PowerShell",
+                    {"command": "python -m pytest -q"},
+                    "Exit code 0\n1 passed",
+                ),
+                tool_step(
+                    7,
+                    "Write",
+                    {"file_path": r"D:\other\file.txt", "content": "separate drive\n"},
+                    "ok",
+                ),
+            ],
+        }
+    )
+    runs, filesystem = traj.replay()
+    assert [run.cwd for run in runs] == ["/c/work/app", "/c/work/app"]
+    assert [run.exit_code for run in runs] == [1, 0]
+    assert "/c/work/app/calc.py" in filesystem.files
+    assert "a + b" in filesystem.files["/c/work/app/calc.py"]
+    assert "/d/other/file.txt" in filesystem.files
+    (candidate,) = Repair().find_candidates(traj)
+    assert candidate.project_root == "/c/work/app"
+    assert candidate.changed_files == ["calc.py"]
+
+
 def test_repair_finds_the_failing_then_passing_check():
     (candidate,) = Repair().find_candidates(
         trajectory(WRITE_BUGGY_CODE, WRITE_TEST, RUN_TESTS_FAILING, FIX_CODE, RUN_TESTS_PASSING)
