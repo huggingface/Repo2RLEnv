@@ -18,7 +18,17 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SHELL_TOOLS = {"Bash", "bash", "exec_command", "shell_command", "shell", "run_terminal_command"}
+SHELL_TOOLS = {
+    "Bash",
+    "bash",
+    "PowerShell",
+    "powershell",
+    "exec_command",
+    "shell_command",
+    "shell",
+    "run_terminal_command",
+}
+WINDOWS_DRIVE_PATH = re.compile(r"^([A-Za-z]):(?:[\\/](.*))?$")
 WRITE_TOOLS = {"Write", "write", "write_file", "create_file"}
 EDIT_TOOLS = {"Edit", "edit", "search_replace", "str_replace"}
 READ_TOOLS = {"Read", "read", "read_file"}
@@ -51,11 +61,22 @@ class ShellRun:
     lost_files: set[str]  # files changed in ways we could not rebuild
 
 
-def absolute(path: str, cwd: str | None) -> str:
+def normalize_path(path: str) -> str:
+    """Normalize a path, mapping Windows drive paths (C:\\a\\b) to distinct POSIX paths (/c/a/b)."""
     path = path.strip("\"'")
-    if path.startswith("/") or not cwd:
+    if match := WINDOWS_DRIVE_PATH.match(path):
+        drive = match.group(1).lower()
+        rest = (match.group(2) or "").replace("\\", "/")
+        return f"/{drive}/{rest}" if rest else f"/{drive}"
+    return path
+
+
+def absolute(path: str, cwd: str | None) -> str:
+    path = normalize_path(path)
+    norm_cwd = normalize_path(cwd) if cwd else None
+    if path.startswith("/") or not norm_cwd:
         return posixpath.normpath(path)
-    return posixpath.normpath(posixpath.join(cwd, path))
+    return posixpath.normpath(posixpath.join(norm_cwd, path))
 
 
 def leading_cd(command: str) -> str | None:
@@ -195,10 +216,11 @@ class Trajectory:
 
     def replay(self, until_step: int | None = None) -> tuple[list[ShellRun], VirtualFilesystem]:
         """Every shell command (with the files before it) and the final filesystem."""
+        raw_cwd = (self.data.get("extra") or {}).get("cwd")
         filesystem, shell_runs, cwd = (
             VirtualFilesystem(),
             [],
-            (self.data.get("extra") or {}).get("cwd"),
+            posixpath.normpath(normalize_path(raw_cwd)) if raw_cwd else None,
         )
         for step in self.steps:
             if until_step is not None and step["step_id"] >= until_step:
@@ -214,7 +236,11 @@ class Trajectory:
                     command = args.get("command") or args.get("cmd") or ""
                     command = " ".join(command) if isinstance(command, list) else command
                     if args.get("workdir") or leading_cd(command):
-                        cwd = args.get("workdir") or absolute(leading_cd(command), cwd)
+                        cwd = (
+                            posixpath.normpath(normalize_path(args["workdir"]))
+                            if args.get("workdir")
+                            else absolute(leading_cd(command), cwd)
+                        )
                     exit_code = (
                         parse_exit_code(output, result.get("extra"), tool) if result else None
                     )
@@ -278,9 +304,12 @@ def apply_file_tool(
                 "\n".join(LINE_NUMBER_PREFIX.sub("", line, count=1) for line in lines),
             )
     elif tool == "apply_patch":
+        patch_cwd = (
+            posixpath.normpath(normalize_path(args["workdir"])) if args.get("workdir") else cwd
+        )
         fs.apply_patch(
             args.get("raw") or args.get("input") or args.get("patch") or "",
-            args.get("workdir") or cwd,
+            patch_cwd,
         )
 
 
