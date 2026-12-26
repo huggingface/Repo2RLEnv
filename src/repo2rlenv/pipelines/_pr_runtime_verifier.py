@@ -637,7 +637,7 @@ def parse_cargo_nextest(log: str) -> dict[str, str]:
 _JEST_FILE_RE = re.compile(r"^ ?(?:PASS|FAIL)\s+(?:\S+\s+)*?(?P<path>\S+\.[mc]?[jt]sx?)(?=\s|$)")
 _JEST_FILE_MARKER_RE = re.compile(_JEST_FILE_RE.pattern, re.MULTILINE)
 _JEST_TEST_RE = re.compile(
-    r"^(?P<indent>\s*)(?P<glyph>✓|√|✕|×|✗|○|◯)\s+(?P<name>.+?)(?:\s+\(\d+(?:\.\d+)?\s*m?s\))?$"
+    r"^(?P<indent>\s*)(?P<glyph>✓|√|✕|×|✗|○|◯|✎)\s+(?P<name>.+?)(?:\s+\(\d+(?:\.\d+)?\s*m?s\))?$"
 )
 _JEST_GLYPH = {
     "✓": PASSED,
@@ -647,7 +647,9 @@ _JEST_GLYPH = {
     "✗": FAILED,
     "○": SKIPPED,
     "◯": SKIPPED,
+    "✎": SKIPPED,
 }
+_JEST_NOT_RUN_RE = re.compile(r"^(?:skipped|todo)(?::\s*|\s+)")
 # Keep these patterns in sync with log_parsers/jest_parser.py.
 _VITEST_MARKER_RE = re.compile(r"^\s*(?:RUN\s+v\d+\.\d+|Test Files\s+\d)", re.MULTILINE)
 _VITEST_TEST_RE = re.compile(
@@ -781,10 +783,13 @@ def parse_jest(log: str) -> dict[str, str]:
         m = _JEST_TEST_RE.match(line)
         if m:
             indent = len(m.group("indent"))
-            name = re.sub(r"^(?:skipped|todo):\s*", "", m.group("name").strip())
+            status = _JEST_GLYPH[m.group("glyph")]
+            name = m.group("name").strip()
+            if status == SKIPPED:
+                name = _JEST_NOT_RUN_RE.sub("", name)
             describes = [d for ind, d in describe_stack if ind < indent]
             parts = ([current_file] if current_file else []) + describes + [name]
-            _record_worst(out, " > ".join(parts), _JEST_GLYPH[m.group("glyph")])
+            _record_worst(out, " > ".join(parts), status)
             last_test_indent = indent
             continue
         stripped = line.lstrip()

@@ -10,7 +10,8 @@ Jest's default reporter prints per-test status lines using Unicode glyphs:
     FAIL  src/bar.test.ts
       Bar > nested describe
         ✓ does the thing (12 ms)
-        ○ skipped: tagged xit
+        ○ skipped tagged xit
+        ✎ todo write me
 
     Tests:       2 failed, 4 passed, 1 skipped, 7 total
 
@@ -28,6 +29,7 @@ Glyph legend:
   ✓ / √ / "PASS"  → PASSED
   ✕ / × / "FAIL"  → FAILED
   ○ / "skipped"   → SKIPPED
+  ✎ / "todo"      → SKIPPED
 
 Mocha's spec reporter has its own shape, detected by its `N passing (Xms)`
 epilogue or its log-symbols check mark, and parsed separately:
@@ -80,7 +82,7 @@ _JEST_FILE_MARKER_RE = re.compile(_JEST_FILE_RE.pattern, re.MULTILINE)
 # Captures the visible name (everything after the glyph + space, minus the
 # trailing ` (NN ms)` timing).
 _JEST_TEST_RE = re.compile(
-    r"^(?P<indent>\s*)(?P<glyph>✓|√|✕|×|✗|○|◯)\s+(?P<name>.+?)(?:\s+\(\d+(?:\.\d+)?\s*m?s\))?$",
+    r"^(?P<indent>\s*)(?P<glyph>✓|√|✕|×|✗|○|◯|✎)\s+(?P<name>.+?)(?:\s+\(\d+(?:\.\d+)?\s*m?s\))?$",
 )
 
 _GLYPH_STATUS: dict[str, TestStatus] = {
@@ -91,7 +93,12 @@ _GLYPH_STATUS: dict[str, TestStatus] = {
     "✗": "FAILED",
     "○": "SKIPPED",
     "◯": "SKIPPED",
+    "✎": "SKIPPED",
 }
+
+# jest puts the status word before the title of a test it did not run:
+# `○ skipped returns 500`, `✎ todo write me`. Titles of tests that ran are kept.
+_JEST_NOT_RUN_RE = re.compile(r"^(?:skipped|todo)(?::\s*|\s+)")
 
 # Terminal escape codes (colors), stripped before any matching.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -284,8 +291,8 @@ def parse_jest(log: str) -> dict[str, TestStatus]:
             indent = len(m.group("indent"))
             status = _GLYPH_STATUS[m.group("glyph")]
             name = m.group("name").strip()
-            # Trim any "skipped: " / "todo: " prefix that Jest prepends for ○
-            name = re.sub(r"^(?:skipped|todo):\s*", "", name)
+            if status == "SKIPPED":
+                name = _JEST_NOT_RUN_RE.sub("", name)
             # Anything in describe_stack with indent strictly less than the
             # test's indent is an enclosing describe block
             describes = [entry for ind, entry in describe_stack if ind < indent]

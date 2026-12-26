@@ -179,3 +179,39 @@ def test_repeated_nested_test_id_keeps_the_failure(parser, first, second):
 def test_nesting_parsers_agree(case):
     log, expected = _JEST_NESTING_CASES[case]
     assert parse_jest(log) == verifier.parse_jest(log) == expected
+
+
+# `jest --verbose` 26, 29 and 30 print the same lines: the status word is part
+# of the line, with no colon, and todo tests have their own glyph.
+_NOT_RUN = (
+    "PASS tests/a.test.js\n"
+    "  ✓ root pass (1 ms)\n"
+    "  ✎ todo root todo\n"
+    "  Foo\n"
+    "    ✓ returns 200\n"
+    "    ✓ todo: list renders\n"
+    "    ○ skipped returns 500\n"
+    "    ✎ todo returns 404\n"
+    "    inner\n"
+    "      ✓ deep\n"
+    "      ○ skipped skipped rows stay hidden\n"
+)
+
+
+def test_tests_that_did_not_run_keep_their_own_title(parser):
+    assert parser(_NOT_RUN) == {
+        "tests/a.test.js > root pass": "PASSED",
+        "tests/a.test.js > root todo": "SKIPPED",
+        "tests/a.test.js > Foo > returns 200": "PASSED",
+        "tests/a.test.js > Foo > todo: list renders": "PASSED",
+        "tests/a.test.js > Foo > returns 500": "SKIPPED",
+        "tests/a.test.js > Foo > returns 404": "SKIPPED",
+        "tests/a.test.js > Foo > inner > deep": "PASSED",
+        "tests/a.test.js > Foo > inner > skipped rows stay hidden": "SKIPPED",
+    }
+
+
+def test_a_skipped_test_has_the_same_name_as_when_it_runs(parser):
+    ran = parser("PASS a.test.js\n  Foo\n    ✓ returns 500 (2 ms)\n")
+    skipped = parser("PASS a.test.js\n  Foo\n    ○ skipped returns 500\n")
+    assert list(ran) == list(skipped) == ["a.test.js > Foo > returns 500"]
