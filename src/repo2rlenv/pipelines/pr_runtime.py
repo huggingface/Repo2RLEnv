@@ -1096,6 +1096,24 @@ def _files_in_patch(unified_diff: str) -> list[str]:
     return seen
 
 
+_DELETED_FILE_RE = re.compile(r"^deleted file mode ", re.MULTILINE)
+
+
+def _targetable_test_files(test_patch: str) -> list[str]:
+    """The files of a test patch that `targeted_test_cmds_for_pr` can name.
+
+    Pytest runs no test at all when one of its path arguments is missing, so a
+    file the patch deletes is left out. Go is targeted by package, which can
+    outlive one of its test files.
+    """
+    deleted = {
+        _paths_in_diff_block(block)[1]
+        for block in _diff_blocks(test_patch)
+        if _DELETED_FILE_RE.search(block)
+    }
+    return [f for f in _files_in_patch(test_patch) if f not in deleted or f.endswith("_test.go")]
+
+
 # Lines in a test_patch that introduce a new test function/class.
 # Python: `+def test_foo(...)`, `+    def test_bar(...)`, `+class TestX`
 # JS/TS:  `+it(`, `+test(`, `+describe(` (not currently filtered)
@@ -1563,7 +1581,7 @@ class PRRuntimePipeline:
 
                         targeted_cmds = targeted_test_cmds_for_pr(
                             normalize_test_cmds_for_runtime(self._test_cmds()),
-                            _files_in_patch(test_patch),
+                            _targetable_test_files(test_patch),
                         )
                         if self.input.repo.access == "private":
                             from repo2rlenv.pipelines._private_base import install_private_base
@@ -1793,7 +1811,7 @@ class PRRuntimePipeline:
         # Grade with exactly what validation ran (Node script indirection resolved).
         resolved_test_cmds = test_cmds or targeted_test_cmds_for_pr(
             normalize_test_cmds_for_runtime(self._test_cmds()),
-            _files_in_patch(test_patch),
+            _targetable_test_files(test_patch),
         )
         eval_script = build_eval_script(
             base_commit=pr.base_sha,
