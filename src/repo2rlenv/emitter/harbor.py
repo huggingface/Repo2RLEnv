@@ -131,7 +131,8 @@ def _check_steps(task: HarborTask) -> None:
 
 def _write_asset(path: Path, text: str) -> None:
     # Bundle validation expects a stable file mode even with a private umask.
-    path.write_text(text, encoding="utf-8")
+    # Write LF explicitly so tasks emitted on Windows work inside Linux containers.
+    path.write_text(text, encoding="utf-8", newline="\n")
     path.chmod(0o644)
 
 
@@ -150,13 +151,14 @@ def _write_solution(sol_dir: Path, oracle_diff: str) -> None:
         'PATCH="$(dirname "$0")/patch.diff"\n'
         'git apply --verbose --reject "$PATCH"\n',
         encoding="utf-8",
+        newline="\n",
     )
     (sol_dir / "solve.sh").chmod(0o755)
 
 
 def _write_test_script(tests_dir: Path, test_script: str) -> None:
     tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test.sh").write_text(test_script, encoding="utf-8")
+    (tests_dir / "test.sh").write_text(test_script, encoding="utf-8", newline="\n")
     # mark executable; harbor expects test.sh to be runnable
     (tests_dir / "test.sh").chmod(0o755)
 

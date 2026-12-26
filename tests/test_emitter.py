@@ -409,3 +409,24 @@ def test_reemitting_preserves_unrelated_file_modes(tmp_path: Path):
     notes.chmod(0o600)
     write_harbor_task(task, tmp_path)
     assert notes.stat().st_mode & 0o777 == 0o600
+
+
+def test_emitted_text_assets_use_lf_line_endings(tmp_path: Path):
+    task = _make_task("lf-task")
+    task.environment_dockerfile = "FROM python:3.12-slim\nWORKDIR /workspace\n"
+    task.test_script = "#!/bin/bash\nset -e\n"
+    task.aux_files = {"tests/oracle.patch": "--- a/x.py\n+++ b/x.py\n"}
+    out = write_harbor_task(task, tmp_path)
+
+    for rel in (
+        "task.toml",
+        "instruction.md",
+        "solution/patch.diff",
+        "solution/solve.sh",
+        "environment/Dockerfile",
+        "tests/test.sh",
+        "tests/oracle.patch",
+    ):
+        data = (out / rel).read_bytes()
+        assert b"\n" in data
+        assert b"\r\n" not in data
