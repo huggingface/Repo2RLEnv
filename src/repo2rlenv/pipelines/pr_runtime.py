@@ -56,6 +56,7 @@ from repo2rlenv.bootstrap.spec import BootstrapResult, runtime_image
 from repo2rlenv.emitter.harbor import HarborTask, write_harbor_task
 from repo2rlenv.github import GitHubError, PullRequestSummary
 from repo2rlenv.gitlab import GitLabError
+from repo2rlenv.log_parsers import resolve_runner
 from repo2rlenv.pipelines._env_guard import (
     egress_guard_compose,
     fix_source_hosts,
@@ -974,10 +975,11 @@ def build_separate_eval_script(
     guard = _test_config_reset(base_commit, '"$R2E_PY" -B -I -S', '"$R2E_GUARD_ENV"')
     test_block = " && ".join(test_cmds) if test_cmds else "echo 'no test_cmds configured'"
     checked = bool(fail_to_pass) and mutants is not None and bool(mutants.ids)
-    cmds_str = " ".join(test_cmds).replace("'", "'\\''")
+    # Grade with the parser validation used, language fallback included.
+    runner = resolve_runner(test_cmds, language)
     claimed = (
         '"$R2E_PY" -B -I -S "$SCRIPT_DIR/verifier.py" --claimed '
-        f"--log {RUN_DIR}/run_a.log --test-cmds '{cmds_str}' "
+        f"--log {RUN_DIR}/run_a.log --runner {runner} "
         '--mutants "$SCRIPT_DIR/mutants.json"'
     )
     script = (
@@ -1032,7 +1034,7 @@ def build_separate_eval_script(
             "--log /logs/verifier/test_output.log "
             + (mutant_args() if checked else "")
             + '--f2p "$SCRIPT_DIR/f2p.json" --p2p "$SCRIPT_DIR/p2p.json" '
-            f"--test-cmds '{cmds_str}' --exit-code \"$TEST_EXIT_CODE\" "
+            f'--runner {runner} --exit-code "$TEST_EXIT_CODE" '
             '--timed-out "$R2E_TIMED_OUT" --seconds /logs/verifier/run.seconds '
             "--out-dir /logs/verifier"
         )
