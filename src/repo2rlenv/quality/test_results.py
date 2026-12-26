@@ -57,6 +57,8 @@ def execution_contrast(healthy: TestResults, defective: TestResults) -> dict[str
         raise ValueError("Reference must execute successfully with passing tests")
     if healthy.statuses.keys() != defective.statuses.keys():
         raise ValueError("Mutation changed test collection; contrast is not comparable")
+    if any(defective.statuses[name] == "skipped" for name in healthy.passed):
+        raise ValueError("Mutation skipped a passing test; contrast is not comparable")
     failing = sorted(
         name for name in healthy.passed if defective.statuses[name] in {"failed", "error"}
     )
