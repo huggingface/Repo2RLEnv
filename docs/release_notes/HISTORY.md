@@ -10,6 +10,9 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 - **Pytest results.** Tasks mined from repositories with live logging (`log_cli`)
   or `-s` now keep their passed tests. Commands gain `-rfEp`, and a status printed on
   a line of its own is no longer read as a test named after the progress counter.
+- **Runtime instructions.** `pr_runtime` and `commit_runtime` keep a description
+  that follows the template's "Type of changes" section. Those tasks used to have
+  only a title.
 - **[Private repositories](../pipelines/pr_runtime.md#private-repositories).**
   `pr_runtime` and `commit_runtime` support offline tasks from trusted private
   bootstrap images. The generated task images stay local. Hub pushes and

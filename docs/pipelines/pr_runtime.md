@@ -630,6 +630,8 @@ bootstrap agents don't always persist them.
   untracked failure.
 - The task Dockerfile installs `git`, CA certificates and `python3` when the
   bootstrap image lacks them, since the verifier is Python.
-- The instruction builder drops HTML comments and everything from the first
-  checklist, changelog, test-plan or "tests added" heading, which would otherwise
-  name the grading tests. The body is capped at 4,000 characters.
+- The instruction builder drops HTML comments, checklist sections and everything
+  from the first changelog, test-plan or "tests added" heading, which would otherwise
+  name the grading tests. A "Type of changes" section is skipped when it comes before
+  the description; after it, the rest of the body is dropped. The body is capped at
+  4,000 characters.

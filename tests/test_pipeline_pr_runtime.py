@@ -587,6 +587,52 @@ def test_reflow_still_cuts_test_section_after_checklist():
     assert "Reviewed with the maintainers" not in out
 
 
+# Some PR templates (here pylint's) ask for the type of change before the description.
+_CHANGE_TYPE_FIRST_BODY = (
+    "## Type of Changes\n\n"
+    "<!-- Leave the corresponding lines for the applicable type of change: -->\n\n"
+    "|     | Type                   |\n"
+    "| --- | ---------------------- |\n"
+    "| ✓   | :bug: Bug fix          |\n\n"
+    "## Description\n\n"
+    "A property with an uninferable base is reported as not callable.\n"
+)
+
+
+def test_reflow_keeps_description_after_change_type():
+    out = _reflow_pr_body(_CHANGE_TYPE_FIRST_BODY)
+    assert out == (
+        "## Description\n\nA property with an uninferable base is reported as not callable."
+    )
+
+
+def test_reflow_skips_change_type_and_checklist_before_description():
+    """Rich's template puts both sections first."""
+    body = (
+        "## Type of changes\n\n- [x] Bug fix\n\n"
+        "## Checklist\n\n- [x] I've added tests for new code.\n\n"
+        "## Description\n\nThe render height can become negative.\n"
+    )
+    assert _reflow_pr_body(body) == "## Description\n\nThe render height can become negative."
+
+
+def test_reflow_still_cuts_test_section_after_change_type():
+    body = _CHANGE_TYPE_FIRST_BODY + "\n## Tests added\n- test_uninferable_property\n"
+    out = _reflow_pr_body(body)
+    assert "uninferable base" in out
+    assert "test_uninferable_property" not in out
+
+
+def test_reflow_still_cuts_from_change_type_after_description():
+    """After the description, the rest of the template is boilerplate."""
+    body = (
+        "The router drops a trailing slash.\n\n"
+        "## Type of change\n\n- [x] Bug fix\n\n"
+        "## Commit formatting\n\nUse emojis in commit messages.\n"
+    )
+    assert _reflow_pr_body(body) == "The router drops a trailing slash."
+
+
 def test_build_instruction_keeps_issue_template_report():
     from types import SimpleNamespace
 
