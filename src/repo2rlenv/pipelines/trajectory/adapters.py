@@ -78,7 +78,7 @@ def claude_code_to_atif(rows: list[dict], session_ref: str) -> dict:
     (subagent) lines are dropped: they belong in their own trajectory.
     """
     steps: list[dict] = []
-    model = version = session_id = None
+    model = version = session_id = cwd = None
     current_msg_id = None
     orphans = 0
 
@@ -86,6 +86,8 @@ def claude_code_to_atif(rows: list[dict], session_ref: str) -> dict:
         if row.get("type") not in ("user", "assistant") or row.get("isSidechain"):
             continue
         session_id = session_id or row.get("sessionId")
+        if not cwd and isinstance(row.get("cwd"), str):
+            cwd = row["cwd"]
         version = version or row.get("version")
         msg = row.get("message") or {}
         ts = row.get("timestamp")
@@ -154,7 +156,12 @@ def claude_code_to_atif(rows: list[dict], session_ref: str) -> dict:
         "agent": {"name": "claude-code", "version": version or "unknown", "model_name": model},
         "steps": steps,
         "final_metrics": _final_metrics(steps),
-        "extra": {"source_ref": session_ref, "adapter": "claude_code", "orphan_results": orphans},
+        "extra": {
+            "source_ref": session_ref,
+            "adapter": "claude_code",
+            "orphan_results": orphans,
+            "cwd": cwd,
+        },
     }
 
 
@@ -259,7 +266,12 @@ def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
         },
         "steps": steps,
         "final_metrics": _final_metrics(steps),
-        "extra": {"source_ref": session_ref, "adapter": "codex", "orphan_results": orphans},
+        "extra": {
+            "source_ref": session_ref,
+            "adapter": "codex",
+            "orphan_results": orphans,
+            "cwd": meta.get("cwd") if isinstance(meta.get("cwd"), str) else None,
+        },
     }
 
 

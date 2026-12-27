@@ -81,6 +81,32 @@ def test_apply_patch_resolves_relative_paths():
     assert filesystem.files["/work/a.py"] == "x = 10\ny = 2\n"
 
 
+@pytest.mark.parametrize(
+    ("fmt", "rows"),
+    [
+        ("codex", [{"type": "session_meta", "payload": {"cwd": r"C:\work\app"}}]),
+        (
+            "claude-code",
+            [
+                {"type": "user", "cwd": r"D:\other", "isSidechain": True},
+                {"type": "user", "cwd": r"C:\work\app", "message": {"content": "Fix the test"}},
+            ],
+        ),
+    ],
+)
+def test_session_import_keeps_the_starting_directory(tmp_path, fmt, rows):
+    import json
+
+    from repo2rlenv.pipelines.trajectory.pipeline import convert_sessions
+
+    session = tmp_path / "example.jsonl"
+    session.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    [path] = convert_sessions(session, fmt, tmp_path, limit=None)
+    trace = Trajectory.load(path)
+    trace.steps.append(tool_step(2, "Write", {"file_path": r"src\calc.py", "content": "ok"}, "ok"))
+    assert trace.replay()[1].files == {"/c/work/app/src/calc.py": "ok"}
+
+
 def test_windows_relative_paths_keep_the_drive_across_commands():
     trace = trajectory(
         tool_step(2, "Write", {"file_path": r".\src\calc.py", "content": "before\n"}, "ok"),
