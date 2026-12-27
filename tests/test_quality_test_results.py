@@ -27,8 +27,20 @@ def test_missing_collection_cannot_count_as_a_mutation():
         execution_contrast(healthy, defective)
 
 
+def test_skipped_regression_cannot_count_as_pass_to_pass():
+    passing = '<testcase classname="test_library" name="regression"/>'
+    skipped = '<testcase classname="test_library" name="regression"><skipped/></testcase>'
+    healthy = parse_junit(xml(extra=passing), returncode=0)
+    defective = parse_junit(xml("<failure/>", skipped), returncode=1)
+    with pytest.raises(ValueError, match="skipped"):
+        execution_contrast(healthy, defective)
+
+
 def test_valid_contrast_keeps_regressions():
-    extra = '<testcase classname="test_library" name="regression"/>'
+    extra = (
+        '<testcase classname="test_library" name="regression"/>'
+        '<testcase classname="test_library" name="optional"><skipped/></testcase>'
+    )
     healthy = parse_junit(xml(extra=extra), returncode=0)
     defective = parse_junit(xml("<failure/>", extra), returncode=1)
     assert execution_contrast(healthy, defective) == {
