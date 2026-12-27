@@ -51,6 +51,8 @@ from repo2rlenv.log_parsers.pytest_parser import TestStatus
 _NAME_RE = re.compile(
     r"^(?P<method>[^\s()]+) \((?P<dotted>[\w.]+)\)(?: .+)?$",
 )
+# Bare test header printed by `TextTestRunner.startTest` (always module.Class).
+_HEADER_RE = re.compile(r"^(?P<method>[^\s()]+) \((?P<dotted>\w+(?:\.\w+)+)\)$")
 
 _STATUS_WORDS: dict[str, TestStatus] = {
     "ok": "PASSED",
@@ -110,6 +112,24 @@ def _split_result(stripped: str) -> tuple[str, str, str]:
     return head, sep, tail
 
 
+def _starts_next_header(rest: str) -> bool:
+    first = rest.partition(" ... ")[0]
+    if first.endswith(" ..."):
+        first = first[:-4]
+    return _HEADER_RE.match(first) is not None
+
+
+def _unwrap_concatenated(stripped: str, claimed: str | None) -> tuple[str, str | None]:
+    """Skip `<prev> ... ` prefixes left by Python < 3.11 failing subtests."""
+    while " ... " in stripped:
+        left, _, rest = stripped.partition(" ... ")
+        if (claimed is None and not _NAME_RE.match(left)) or not _starts_next_header(rest):
+            break
+        stripped = rest
+        claimed = None
+    return stripped, claimed
+
+
 def parse_unittest(log: str) -> dict[str, TestStatus]:
     """Return {test_name -> status} parsed from unittest/Django output.
 
@@ -133,6 +153,8 @@ def parse_unittest(log: str) -> dict[str, TestStatus]:
         if not stripped:
             continue
 
+        stripped, claimed = _unwrap_concatenated(stripped, claimed)
+
         # A named subtest message or skip reason may itself contain ` ... `.
         head, sep, tail = _split_result(stripped)
         if sep:
@@ -147,10 +169,12 @@ def parse_unittest(log: str) -> dict[str, TestStatus]:
             continue
 
         if stripped.endswith(" ..."):
-            # Parent of subtests (`test_x (pkg.C.test_x) ... `): not a docstring header.
+            # Parent of subtests (`test_x (pkg.C.test_x) ... `) or a docstring
+            # test whose first output started with a newline (`Doc. ... \n...`).
             m = _NAME_RE.match(stripped.removesuffix(" ..."))
-            if m:
-                running = _canonical(m["method"], m["dotted"])
+            name = _canonical(m["method"], m["dotted"]) if m else claimed
+            if name is not None:
+                running = name
             continue
 
         if running is not None:
