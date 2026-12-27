@@ -191,7 +191,7 @@ repo2rlenv pull [--task NAME] [--registry-url URL] [--force] DATASET [LOCAL_DIR]
 | `--registry-url URL` | Harbor's public registry | Harbor only: a custom registry. Requires the `harbor` CLI on your `PATH`. |
 | `--force` | off | Delete the local copy and download again. |
 
-A Hub pull flattens the published `tasks/<id>/` layout back to `LOCAL_DIR/<id>/`, ready for `harbor run -p`. A GitHub pull is a shallow `git clone`.
+A Hub pull flattens the published `tasks/<id>/` layout back to `LOCAL_DIR/<id>/`, ready for `harbor run -p`. A GitHub pull is a shallow `git clone`. For a GitHub tree URL such as `https://github.com/owner/repo/tree/release/v1`, the entire path after `/tree/` names the branch or tag (`release/v1` here). An explicit `@ref` takes precedence.
 
 ```bash
 repo2rlenv pull FineEnvs/repo2rlenv-pr-runtime ./pr-runtime --task encode__httpx-3367
