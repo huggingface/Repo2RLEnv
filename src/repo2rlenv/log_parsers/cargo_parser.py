@@ -38,6 +38,18 @@ are keyed by file and item (`src/lib.rs - add`) and the worst status among
 an item's doctests wins. Otherwise a patch that shifts lines would lose the
 doctest from FAIL_TO_PASS / PASS_TO_PASS at grading time.
 
+When tests run one at a time (`--test-threads=1`, or a single CPU), libtest
+prints `test NAME ... ` before the test starts. Under `--nocapture` the test's
+own output follows on that line, and the status ends up alone on a later line:
+
+    test tests::loads_config ... reading config.toml
+    ok
+
+The status belongs to the test that is still running. The test may have printed
+the word itself, so it only counts once libtest prints `test result: `, and
+every test libtest lists under `failures:` is FAILED. If the binary crashes
+first, such a status is dropped.
+
 New tasks run `cargo test --message-format=json`: Cargo's JSON messages
 (https://doc.rust-lang.org/cargo/reference/external-tools.html#json-messages)
 tie each test binary's `Running` header to its package and target, so results
@@ -62,6 +74,13 @@ from repo2rlenv.log_parsers.pytest_parser import TestStatus, _record_worst
 _CARGO_TEST_RE = re.compile(
     r"^test\s+(?P<name>\S.*?) \.\.\. (?P<status>ok|FAILED|ignored)\b",
 )
+# `test NAME ... ` with no status yet: the test is running and may print output.
+_STARTED_RE = re.compile(r"^test\s+(?P<name>\S.*?) \.\.\.(?: |$)")
+# `test NAME ... okno newline` may be a result with another test's output glued
+# on, or the start of a test that printed `okno newline`. Leave it alone.
+_GLUED_STATUS_RE = re.compile(r"ok|FAILED|ignored")
+# libtest prints this at the start of every run.
+_RUN_START_RE = re.compile(r"^running \d+ tests?\b")
 # ` - should panic`, ` - compile fail` (doctest), ` - compile` (no_run doctest)
 _TEST_MODE_RE = re.compile(r" - (?:should panic|compile fail|compile)$")
 # `src/lib.rs - math::div (line 10)`; crate-level docs have no item.
@@ -80,6 +99,16 @@ _RUNNING_RE = re.compile(r"^\s*Running\s+\S.*\((?P<executable>[^()]+)\)\s*$")
 _DOCTESTS_RE = re.compile(r"^\s*Doc-tests\s+(?P<lib>\S+)\s*$")
 _LIB_KINDS = frozenset({"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"})
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _test_name(name: str) -> str:
+    """The identity of a libtest name: no test mode, and no doctest `(line N)`."""
+    name = _TEST_MODE_RE.sub("", name).rstrip()
+    doctest = _DOCTEST_RE.match(name)
+    if doctest:
+        item = doctest.group("item")
+        name = f"{doctest.group('file')} - {item}" if item else doctest.group("file")
+    return name
 
 
 def _file_name(path: str) -> str:
@@ -119,9 +148,10 @@ def parse_cargo_test(log: str) -> dict[str, TestStatus]:
 
     With Cargo's JSON messages, tests are keyed `<unit>::<test>` and a target
     with explicit build-failure evidence gets a unit-level ERROR (see the
-    module docstring). Lines that don't match the `test NAME ... STATUS` shape
-    are ignored: build output, failure detail blocks and the final summary.
-    Keep this implementation in sync with the standalone task verifier.
+    module docstring). A status on a later line than its test's name counts once
+    libtest prints its summary. Other lines are ignored, such as build output
+    and failure detail blocks. Keep this implementation in sync with the
+    standalone task verifier.
     """
     out: dict[str, TestStatus] = {}
     if not log:
@@ -133,6 +163,17 @@ def parse_cargo_test(log: str) -> dict[str, TestStatus]:
     build_errors: set[str] = set()
     build_failed = False
     unit: str | None = None
+    # The test whose `test NAME ... ` line has no status yet, the statuses found
+    # on later lines, and the names under the last `failures:` line.
+    running: str | None = None
+    pending: list[tuple[str, TestStatus]] = []
+    listed: list[str] | None = None
+
+    def record(name: str, status: TestStatus) -> None:
+        _record_worst(legacy, name, status)
+        if unit is not None:
+            _record_worst(out, f"{unit}::{name}", status)
+
     for raw in log.split("\n"):
         if raw.startswith("{"):
             try:
@@ -168,24 +209,51 @@ def parse_cargo_test(log: str) -> dict[str, TestStatus]:
         m = _RUNNING_RE.match(raw)
         if m:
             unit = executables.get(_file_name(m.group("executable").strip()))
+            # The previous binary stopped before its summary.
+            running = listed = None
+            pending.clear()
             continue
         m = _DOCTESTS_RE.match(raw)
         if m:
             lib = m.group("lib")
             unit = f"{libraries[lib]}/doc/{lib}" if lib in libraries else None
+            running = listed = None
+            pending.clear()
             continue
+        if _RUN_START_RE.match(raw):
+            # Also covers a crash with no header after it that names a binary.
+            running = listed = None
+            pending.clear()
+            continue
+        if raw.startswith("test result: "):
+            for name, status in pending:
+                record(name, status)
+            # A test may print a status itself, so libtest's own list decides.
+            for name in listed or ():
+                record(name, "FAILED")
+            running = listed = None
+            pending.clear()
+            continue
+        if raw.rstrip() in ("failures:", "successes:"):
+            running = None
+            listed = [] if raw.startswith("failures:") else None
+            continue
+        if listed is not None and raw.startswith("    "):
+            listed.append(_test_name(raw.strip()))
         m = _CARGO_TEST_RE.match(raw)
-        if not m:
+        if m:
+            running = listed = None
+            record(_test_name(m.group("name")), _STATUS_MAP[m.group("status")])
             continue
-        name = _TEST_MODE_RE.sub("", m.group("name")).rstrip()
-        status = _STATUS_MAP[m.group("status")]
-        doctest = _DOCTEST_RE.match(name)
-        if doctest:
-            item = doctest.group("item")
-            name = f"{doctest.group('file')} - {item}" if item else doctest.group("file")
-        _record_worst(legacy, name, status)
-        if unit is not None:
-            _record_worst(out, f"{unit}::{name}", status)
+        started = _STARTED_RE.match(raw)
+        if started:
+            running = listed = None
+            if _GLUED_STATUS_RE.match(raw, started.end()):
+                continue
+            running = _test_name(started.group("name"))
+            raw = raw[started.end() :]
+        if running is not None and raw.strip() in _STATUS_MAP:
+            pending.append((running, _STATUS_MAP[raw.strip()]))
     if not structured:
         return legacy
     if build_failed:

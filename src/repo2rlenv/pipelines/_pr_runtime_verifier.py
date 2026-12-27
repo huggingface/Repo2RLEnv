@@ -436,12 +436,25 @@ def parse_go_test(log: str) -> dict[str, str]:
 
 # Keep these patterns in sync with log_parsers/cargo_parser.py.
 _CARGO_TEST_RE = re.compile(r"^test\s+(?P<name>\S.*?) \.\.\. (?P<status>ok|FAILED|ignored)\b")
+_CARGO_STARTED_RE = re.compile(r"^test\s+(?P<name>\S.*?) \.\.\.(?: |$)")
+_CARGO_GLUED_RE = re.compile(r"ok|FAILED|ignored")
+_CARGO_RUN_START_RE = re.compile(r"^running \d+ tests?\b")
 _CARGO_MODE_RE = re.compile(r" - (?:should panic|compile fail|compile)$")
 _CARGO_DOCTEST_RE = re.compile(r"^(?P<file>\S+) - (?:(?P<item>.+?) )?\(line \d+\)$")
 _CARGO_STATUS = {"ok": PASSED, "FAILED": FAILED, "ignored": SKIPPED}
 _CARGO_RUNNING_RE = re.compile(r"^\s*Running\s+\S.*\((?P<executable>[^()]+)\)\s*$")
 _CARGO_DOCTESTS_RE = re.compile(r"^\s*Doc-tests\s+(?P<lib>\S+)\s*$")
 _CARGO_LIB_KINDS = frozenset({"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"})
+
+
+def _cargo_name(name: str) -> str:
+    """The identity of a libtest name: no test mode, and no doctest `(line N)`."""
+    name = _CARGO_MODE_RE.sub("", name).rstrip()
+    doctest = _CARGO_DOCTEST_RE.match(name)
+    if doctest:
+        item = doctest.group("item")
+        name = f"{doctest.group('file')} - {item}" if item else doctest.group("file")
+    return name
 
 
 def _file_name(path: str) -> str:
@@ -477,9 +490,13 @@ def parse_cargo_test(log: str) -> dict[str, str]:
 
     Test modes (` - should panic`) are dropped from names, and doctests are
     keyed without their `(line N)` so line shifts don't change identity; the
-    worst status among an item's doctests wins. With Cargo's JSON messages,
-    tests are keyed by target and a failed target's build gets a unit-level
-    ERROR. Keep this implementation in sync with log_parsers/cargo_parser.py.
+    worst status among an item's doctests wins. When tests run one at a time
+    under `--nocapture`, a test's output sits between its name and its status,
+    so a status alone on a line belongs to the test still running. It counts
+    once libtest prints its summary, and every test listed under `failures:` is
+    FAILED. With Cargo's JSON messages, tests are keyed by target and a failed
+    target's build gets a unit-level ERROR. Keep this implementation in sync
+    with log_parsers/cargo_parser.py.
     """
     out: dict[str, str] = {}
     if not log:
@@ -491,6 +508,17 @@ def parse_cargo_test(log: str) -> dict[str, str]:
     build_errors: set[str] = set()
     build_failed = False
     unit: str | None = None
+    # The test whose `test NAME ... ` line has no status yet, the statuses found
+    # on later lines, and the names under the last `failures:` line.
+    running: str | None = None
+    pending: list[tuple[str, str]] = []
+    listed: list[str] | None = None
+
+    def record(name: str, status: str) -> None:
+        _record_worst(legacy, name, status)
+        if unit is not None:
+            _record_worst(out, f"{unit}::{name}", status)
+
     for raw in log.split("\n"):
         if raw.startswith("{"):
             try:
@@ -525,24 +553,51 @@ def parse_cargo_test(log: str) -> dict[str, str]:
         m = _CARGO_RUNNING_RE.match(raw)
         if m:
             unit = executables.get(_file_name(m.group("executable").strip()))
+            # The previous binary stopped before its summary.
+            running = listed = None
+            pending.clear()
             continue
         m = _CARGO_DOCTESTS_RE.match(raw)
         if m:
             lib = m.group("lib")
             unit = f"{libraries[lib]}/doc/{lib}" if lib in libraries else None
+            running = listed = None
+            pending.clear()
             continue
+        if _CARGO_RUN_START_RE.match(raw):
+            # Also covers a crash with no header after it that names a binary.
+            running = listed = None
+            pending.clear()
+            continue
+        if raw.startswith("test result: "):
+            for name, status in pending:
+                record(name, status)
+            # A test may print a status itself, so libtest's own list decides.
+            for name in listed or ():
+                record(name, FAILED)
+            running = listed = None
+            pending.clear()
+            continue
+        if raw.rstrip() in ("failures:", "successes:"):
+            running = None
+            listed = [] if raw.startswith("failures:") else None
+            continue
+        if listed is not None and raw.startswith("    "):
+            listed.append(_cargo_name(raw.strip()))
         m = _CARGO_TEST_RE.match(raw)
-        if not m:
+        if m:
+            running = listed = None
+            record(_cargo_name(m.group("name")), _CARGO_STATUS[m.group("status")])
             continue
-        name = _CARGO_MODE_RE.sub("", m.group("name")).rstrip()
-        status = _CARGO_STATUS[m.group("status")]
-        doctest = _CARGO_DOCTEST_RE.match(name)
-        if doctest:
-            item = doctest.group("item")
-            name = f"{doctest.group('file')} - {item}" if item else doctest.group("file")
-        _record_worst(legacy, name, status)
-        if unit is not None:
-            _record_worst(out, f"{unit}::{name}", status)
+        started = _CARGO_STARTED_RE.match(raw)
+        if started:
+            running = listed = None
+            if _CARGO_GLUED_RE.match(raw, started.end()):
+                continue
+            running = _cargo_name(started.group("name"))
+            raw = raw[started.end() :]
+        if running is not None and raw.strip() in _CARGO_STATUS:
+            pending.append((running, _CARGO_STATUS[raw.strip()]))
     if not structured:
         return legacy
     if build_failed:
