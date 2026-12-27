@@ -89,6 +89,41 @@ def test_repair_finds_the_failing_then_passing_check():
     assert "a + b" in candidate.files_at_success["calc.py"]
 
 
+@pytest.mark.parametrize("lost_before", [False, True])
+def test_repair_rejects_apparent_deletion_or_addition_of_a_lost_file(lost_before):
+    # The edit refers to content missing from the recording.
+    edit = {"file_path": "/app/lib/helper.py", "old_string": "unseen", "new_string": "new"}
+    write = {"file_path": "/app/lib/helper.py", "content": "known"}
+    before, after = ("Write", write), ("Edit", edit)
+    if lost_before:
+        before, after = after, before
+    trace = trajectory(
+        WRITE_BUGGY_CODE,
+        tool_step(3, *before, "ok"),
+        RUN_TESTS_FAILING,
+        FIX_CODE,
+        tool_step(6, *after, "ok"),
+        {**RUN_TESTS_PASSING, "step_id": 7},
+    )
+    assert Repair().find_candidates(trace) == []
+
+
+@pytest.mark.parametrize("lost_path", ["/app/obsolete.py", "/other/obsolete.py"])
+def test_repair_keeps_explicit_deletion_after_unreconstructed_edit(lost_path):
+    patch = "*** Begin Patch\n*** Delete File: /app/obsolete.py\n*** End Patch"
+    trace = trajectory(
+        WRITE_BUGGY_CODE,
+        tool_step(3, "Write", {"file_path": "/app/obsolete.py", "content": "old"}, "ok"),
+        RUN_TESTS_FAILING,
+        FIX_CODE,
+        tool_step(6, "Edit", {"file_path": lost_path, "old_string": "a", "new_string": "b"}, "ok"),
+        tool_step(7, "apply_patch", {"input": patch}, "ok"),
+        {**RUN_TESTS_PASSING, "step_id": 8},
+    )
+    (candidate,) = Repair().find_candidates(trace)
+    assert candidate.changed_files == ["calc.py", "obsolete.py"]
+
+
 def test_repair_ignores_fixes_that_only_change_tests():
     weaken_test = tool_step(
         5,

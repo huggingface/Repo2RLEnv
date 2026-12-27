@@ -104,6 +104,7 @@ class VirtualFilesystem:
                 )
             elif action == "Delete File":
                 self.files.pop(path, None)
+                self.lost_files.discard(path)
             else:
                 move_to = re.search(r"^\*\*\* Move to: (.+)$", body, flags=re.M)
                 self._apply_hunks(path, re.sub(r"^\*\*\* Move to: .+$", "", body, flags=re.M))

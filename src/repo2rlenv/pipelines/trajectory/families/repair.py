@@ -201,6 +201,10 @@ class Repair(Family):
         )
         if not changed or all(TEST_FILE.search(path) for path in changed):
             return None  # nothing changed, or only the tests did
+        # A missing snapshot for a lost file can look like an addition or deletion.
+        lost = failing_run.lost_files | passing_run.lost_files
+        if any(posixpath.join(root, path) in lost for path in changed):
+            return None
         setup = [
             (run.command, run.cwd)
             for run in runs[:failure_index]
