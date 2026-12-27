@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from repo2rlenv.auth import resolve_hf_token
+from repo2rlenv.manifest import ManifestCheck, check_manifest
 from repo2rlenv.spec.input import AuthSpec
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ class PullResult:
     local_dir: Path
     task_count: int
     snapshot_path: Path  # actual on-disk location after snapshot_download
+    manifest_check: ManifestCheck | None = None  # Hub pulls only
 
 
 def _build_manifest(tasks_dir: Path, *, repo_id: str, pipeline: str) -> str:
@@ -406,6 +408,31 @@ def _read_task_metadata(task_toml: Path) -> dict[str, Any]:
     return data.get("metadata", {}).get("repo2env", {}) or {}
 
 
+def _read_manifest(path: Path) -> Any:
+    """Parse a manifest.json. None when it is absent or not JSON."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _require_matching_manifest(manifest: Any, task_dirs: list[Path], *, cause: str) -> None:
+    """Refuse to publish validation results next to files they don't describe."""
+    check = check_manifest(manifest, {task.name: task for task in task_dirs})
+    if check.problems:
+        raise RuntimeError(
+            f"manifest.json has validation results, but {cause}: {check.summary()}. "
+            "Validate these files again and update manifest.json, or remove it to "
+            "publish without validation results."
+        )
+    if check.unchecked:
+        logger.warning(
+            "manifest.json has validation results but no checksums for %d task(s); "
+            "cannot tell whether those files changed since validation",
+            len(check.unchecked),
+        )
+
+
 def push_to_hub(
     local_dataset_dir: Path,
     repo_id: str,
@@ -446,7 +473,18 @@ def push_to_hub(
     )
 
     # Even an empty remote dataset can reveal the project name.
-    publishable_image_refs(_list_task_dirs(local_dataset_dir))
+    source_tasks = _list_task_dirs(local_dataset_dir)
+    publishable_image_refs(source_tasks)
+    # A manifest with a `validation` block (stamped after an oracle gate) is
+    # published as is. Check it before creating a repo or pushing an image.
+    src_manifest = local_dataset_dir / "manifest.json"
+    enriched = _read_manifest(src_manifest)
+    if not isinstance(enriched, dict) or "validation" not in enriched:
+        enriched = None
+    if enriched is not None:
+        _require_matching_manifest(
+            enriched, source_tasks, cause="it does not match the tasks in this directory"
+        )
     token = resolve_hf_token(auth)
     if not token:
         raise RuntimeError("no HF token resolved. Run `huggingface-cli login` or set HF_TOKEN.")
@@ -531,31 +569,26 @@ def push_to_hub(
         # from the staged task.toml files so every published dataset carries it.
         # Top-level file → survives the tasks/** clean-sync on re-push.
         #
-        # Exception: if the source dir already carries an *enriched* manifest (one
-        # with a `validation` block — e.g. stamped launch-side after an oracle gate
-        # with per-task build/oracle status + checksums), preserve it verbatim.
-        # `push` can't run an oracle, so it must not clobber validation provenance.
-        src_manifest = local_dataset_dir / "manifest.json"
-        enriched = False
-        if src_manifest.exists():
-            try:
-                enriched = "validation" in json.loads(src_manifest.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                enriched = False
+        # Exception: an *enriched* manifest is preserved verbatim. `push` can't run
+        # an oracle, so it must not clobber validation provenance. Nor may it attach
+        # those results to changed files: image preparation rewrites Dockerfiles,
+        # so the staged copies are checked again.
         manifest_summary: dict[str, Any] | None = None
-        if enriched:
-            manifest_text = src_manifest.read_text(encoding="utf-8")
-            (staging / "manifest.json").write_text(manifest_text, encoding="utf-8")
+        if enriched is not None:
+            _require_matching_manifest(
+                enriched,
+                _list_task_dirs(tasks_dir),
+                cause="preparing the container images changed validated files",
+            )
+            (staging / "manifest.json").write_text(
+                src_manifest.read_text(encoding="utf-8"), encoding="utf-8"
+            )
             logger.info("preserving enriched manifest.json (has validation block)")
-            try:
-                m = json.loads(manifest_text)
-                manifest_summary = {
-                    "task_count": m.get("task_count"),
-                    "validation": m.get("validation", {}),
-                    "repo_distribution": m.get("repo_distribution", {}),
-                }
-            except (OSError, ValueError):
-                manifest_summary = None
+            manifest_summary = {
+                "task_count": enriched.get("task_count"),
+                "validation": enriched.get("validation", {}),
+                "repo_distribution": enriched.get("repo_distribution", {}),
+            }
         else:
             (staging / "manifest.json").write_text(
                 _build_manifest(tasks_dir, repo_id=repo_id, pipeline=pipeline or "pr_diff"),
@@ -637,6 +670,7 @@ def pull_from_hub(
     task: str | None = None,
     force: bool = False,
     revision: str | None = None,
+    verify: bool = False,
 ) -> PullResult:
     """Pull a Repo2RLEnv-published dataset from HF Hub into a local directory.
 
@@ -652,6 +686,8 @@ def pull_from_hub(
         force: re-download even if a local snapshot already exists.
         revision: specific git ref on the Hub dataset (tag / branch / commit).
             None ⇒ default branch / latest commit.
+        verify: raise unless every pulled task has recorded checksums that match.
+            The result is reported in `manifest_check` either way.
 
     Returns a PullResult with the count of task directories materialized.
     """
@@ -667,10 +703,11 @@ def pull_from_hub(
 
     allow_patterns = None
     if task:
-        # Match the task subdir + the registry/README so a single-task pull
+        # Match the task subdir + the manifest/registry/README so a single-task pull
         # still produces a coherent dataset directory.
         allow_patterns = [
             f"tasks/{task}/**",
+            "manifest.json",
             "registry.json",
             "README.md",
         ]
@@ -699,12 +736,29 @@ def pull_from_hub(
                 f"(no `tasks/` subdir under {snapshot})"
             )
 
+        pulled = [
+            child
+            for child in sorted(staged_tasks.iterdir())
+            if child.is_dir() and (child / "task.toml").exists()
+        ]
+        # The manifest comes from the same snapshot, so it is the one published
+        # with these files, whatever revision was asked for.
+        manifest_check = check_manifest(
+            _read_manifest(snapshot / "manifest.json"),
+            {child.name: child for child in pulled},
+            complete=task is None,
+        )
+        if verify and pulled and manifest_check.status != "verified":
+            raise RuntimeError(
+                "manifest checksums could not be verified: "
+                + (
+                    manifest_check.summary()
+                    or f"none recorded for {len(manifest_check.unchecked)} task(s)"
+                )
+            )
+
         task_count = 0
-        for child in sorted(staged_tasks.iterdir()):
-            if not child.is_dir():
-                continue
-            if not (child / "task.toml").exists():
-                continue
+        for child in pulled:
             target = local_dir / child.name
             if target.exists():
                 shutil.rmtree(target)
@@ -733,6 +787,7 @@ def pull_from_hub(
         local_dir=local_dir,
         task_count=task_count,
         snapshot_path=local_dir,
+        manifest_check=manifest_check,
     )
 
 

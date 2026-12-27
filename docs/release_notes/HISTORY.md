@@ -22,6 +22,10 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 - **Pytest grading.** A failing subtest now fails its parent even when pytest
   also prints `PASSED`. This applies during mining and to newly exported runtime
   verifiers. Thanks to @JYunth ([#376](https://github.com/huggingface/Repo2RLEnv/pull/376)).
+- **Validation results on the Hub.** `push` stops when checksums in a validated
+  `manifest.json` don't match the files being published. `pull` compares them
+  after download, and `pull --verify` fails unless every task matches. See
+  [Validation results](../guides/publishing.mdx#validation-results).
 - **Batch processing.** `validate` reports malformed `task` and `metadata` tables
   and continues checking the next task. Trajectory conversion skips JSONL values
   that aren't objects and counts them in `unparsed_lines`. Thanks to @Pybsama
