@@ -166,7 +166,11 @@ def _check(path: Path, show_excerpts: bool) -> dict:
             tests = json.loads(listed)
         except ValueError:
             tests = None
-        if not (isinstance(tests, list) and tests and all(isinstance(t, str) for t in tests)):
+        if not (
+            isinstance(tests, list)
+            and tests
+            and all(isinstance(t, str) and t.strip() for t in tests)
+        ):
             problems.append(f"{TESTS} does not list any test names")
             tests = []
 

@@ -190,6 +190,7 @@ def test_only_failures_and_unchecked_tasks_set_the_exit_code(add_task, capsys):
         ("solution/patch.diff", "not a diff", "solution/patch.diff has no code changes to compare"),
         ("tests/f2p.json", None, "tests/f2p.json is missing"),
         ("tests/f2p.json", "[]", "tests/f2p.json does not list any test names"),
+        ("tests/f2p.json", '["  "]', "tests/f2p.json does not list any test names"),
         ("tests/f2p.json", "{", "tests/f2p.json does not list any test names"),
     ],
 )
