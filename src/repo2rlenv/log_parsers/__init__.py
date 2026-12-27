@@ -18,6 +18,7 @@ Public API:
   * `parse_logs(language, test_cmds, log)` — dispatch by runner. Inspects
     the test_cmds string for runner keywords first; falls back to the
     LanguageHint when ambiguous. Returns the parser's status map.
+  * `resolve_runner(test_cmds, language)` — the runner `parse_logs` picks.
 
 Acknowledgment: pytest parser shape adapted from SWE-bench's
 harness/log_parsers/python.py. Other parsers are original implementations
@@ -43,6 +44,7 @@ __all__ = [
     "parse_logs",
     "parse_pytest",
     "parse_unittest",
+    "resolve_runner",
 ]
 
 # Preserve the historical substring match for pytest so saved wrapper commands
@@ -85,6 +87,24 @@ def _detect_runner(test_cmds: list[str]) -> str:
     return "unknown"
 
 
+def resolve_runner(test_cmds: list[str], language: str | None = None) -> str:
+    """The runner whose parser `parse_logs` uses for these commands.
+
+    `_detect_runner`, falling back on the language when test_cmds doesn't name
+    a runner (e.g. a wrapper script). The task verifier is passed this result
+    rather than detecting the runner again, since it doesn't know the language.
+    """
+    runner = _detect_runner(test_cmds)
+    if runner == "unknown" and language:
+        runner = {
+            "python": "pytest",
+            "go": "go",
+            "rust": "cargo",
+            "node": "jest",
+        }.get(language.lower(), "unknown")
+    return runner
+
+
 # Kept equal to `_pr_runtime_verifier.MAX_LINE`.
 MAX_LINE = 4096
 
@@ -113,16 +133,7 @@ def parse_logs(
     # Same bound as the task verifier: no test result line is this long, and
     # it caps what any parser's regex can cost on output the tests printed.
     log = "\n".join(line if len(line) <= MAX_LINE else "" for line in log.split("\n"))
-    runner = _detect_runner(test_cmds)
-    # Language fallback when test_cmds is unhelpful (e.g. a wrapper script)
-    if runner == "unknown" and language:
-        lang_default = {
-            "python": "pytest",
-            "go": "go",
-            "rust": "cargo",
-            "node": "jest",
-        }.get(language.lower(), "unknown")
-        runner = lang_default
+    runner = resolve_runner(test_cmds, language)
 
     if runner == "pytest":
         return parse_pytest(log)

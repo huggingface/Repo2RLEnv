@@ -11,6 +11,8 @@ runs against real repos. These tests pin the pure-Python bits:
 
 from __future__ import annotations
 
+import json
+import shlex
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +21,9 @@ import pytest
 
 from repo2rlenv.bootstrap.spec import BootstrapResult, LanguageHint
 from repo2rlenv.github import PullRequestSummary
+from repo2rlenv.log_parsers import parse_logs
+from repo2rlenv.pipelines import _pr_runtime_verifier
+from repo2rlenv.pipelines._mutants import Edit, Mutants
 from repo2rlenv.pipelines.pr_runtime import (
     PRRuntimePipeline,
     _build_instruction,
@@ -319,6 +324,76 @@ def test_build_eval_script_graded_reads_artifacts_from_tests_dir():
     assert '"$R2E_PY" -B -I -S "$SCRIPT_DIR/verifier.py"' in script
     assert '"$SCRIPT_DIR/f2p.json"' in script and '"$SCRIPT_DIR/p2p.json"' in script
     assert "base64" not in script  # no baked blobs
+
+
+@pytest.mark.parametrize(
+    ("test_cmds", "language", "log"),
+    [
+        pytest.param(
+            # `npm test` frozen to its script body: no runner named any more.
+            ['export PATH="$PWD/node_modules/.bin:$PATH" && ( kcd-scripts test )'],
+            "node",
+            "PASS src/__tests__/sum.js\n  sum\n    ✓ adds (2 ms)\n    ✓ subtracts (1 ms)\n",
+            id="npm-script",
+        ),
+        pytest.param(
+            ["make test"],
+            "python",
+            "tests/test_sum.py::test_adds PASSED [ 50%]\n"
+            "tests/test_sum.py::test_subtracts PASSED [100%]\n",
+            id="wrapper",
+        ),
+    ],
+)
+def test_verifier_parses_the_log_as_validation_did(tmp_path, test_cmds, language, log):
+    """Validation falls back on the language when the command names no runner.
+    The verifier must use the same parser, or the reference fix scores 0."""
+    statuses = parse_logs(test_cmds, log, language=language)
+    assert len(statuses) == 2
+    script = build_eval_script(
+        base_commit="a" * 40,
+        test_patch="",
+        test_cmds=test_cmds,
+        language=language,
+        fail_to_pass=sorted(statuses),
+    )
+    (tmp_path / "f2p.json").write_text(json.dumps(sorted(statuses)))
+    (tmp_path / "p2p.json").write_text("[]")
+    (tmp_path / "test_output.log").write_text(log, encoding="utf-8")
+    # The verifier call exactly as test.sh makes it, with its paths moved here.
+    call = next(line for line in script.splitlines() if "verifier.py" in line and "--f2p" in line)
+    for variable, value in {
+        "$SCRIPT_DIR": tmp_path,
+        "/logs/verifier": tmp_path,
+        "$TEST_EXIT_CODE": 0,
+        "$R2E_TIMED_OUT": 0,
+    }.items():
+        call = call.replace(variable, str(value))
+    argv = shlex.split(call)
+    assert _pr_runtime_verifier.main(argv[argv.index(f"{tmp_path}/verifier.py") + 1 :]) == 0
+    details = json.loads((tmp_path / "reward-details.json").read_text())
+    assert details["parse_status"] == "ok"
+    assert details["reward"] == 1.0
+
+
+def test_the_mutant_check_reads_run_a_with_the_same_runner():
+    mutants = Mutants(
+        originals={},
+        edits=[Edit("tests/test_sum.py", "test_adds", 0, 1, "x")],
+        ids_by_function={"test_adds": ["tests/test_sum.py::test_adds"]},
+    )
+    script = build_eval_script(
+        base_commit="a" * 40,
+        test_patch="",
+        test_cmds=["make test"],
+        language="python",
+        fail_to_pass=["tests/test_sum.py::test_adds"],
+        mutants=mutants,
+    )
+    calls = [line for line in script.splitlines() if '"$SCRIPT_DIR/verifier.py" --' in line]
+    assert len(calls) == 2
+    assert any("--claimed" in call for call in calls)
+    assert all("--runner pytest" in call for call in calls)
 
 
 def test_an_unsafe_image_leaves_the_run_ungraded():
