@@ -590,7 +590,9 @@ repo2rlenv quality controls ./tasks --oracle jobs/oracle --nop jobs/nop
 Every task needs a matching checksum and clean trials scoring 1 for the
 reference and 0 for the untouched task. Repeat
 `--control LABEL AGENT EXPECTED JOB` to check additional agent jobs against
-a 0 or 1 expectation. The command reports mismatches as JSON and exits 1 if
+a 0 or 1 expectation. Add `--target LABEL TASK CHECKSUM` to apply that
+control only to the named task at its current checksum; oracle and nop still
+apply to every task. The command reports mismatches as JSON and exits 1 if
 any control fails. See the [worked example](../guides/run-with-harbor.mdx#audit-completed-jobs).
 
 ### quality instruction-leaks

@@ -155,7 +155,9 @@ def cmd_controls(args: argparse.Namespace) -> int:
     from repo2rlenv.quality.controls import control_report
 
     try:
-        report = control_report(args.dataset, args.oracle, args.nop, extra=args.control)
+        report = control_report(
+            args.dataset, args.oracle, args.nop, extra=args.control, targets=args.target
+        )
     except (OSError, ValueError) as exc:
         console.json({"error": str(exc)})
         return 1
@@ -210,7 +212,14 @@ def add_quality_parser(subparsers):
         action="append",
         nargs=4,
         metavar=("LABEL", "AGENT", "EXPECTED", "JOB"),
-        help="Additional binary control for every task (repeatable)",
+        help="Additional binary control, for every task unless targeted (repeatable)",
+    )
+    controls.add_argument(
+        "--target",
+        action="append",
+        nargs=3,
+        metavar=("LABEL", "TASK", "CHECKSUM"),
+        help="Apply the additional control LABEL only to this task revision (repeatable)",
     )
     controls.set_defaults(func=cmd_controls)
 

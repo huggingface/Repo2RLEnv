@@ -52,10 +52,32 @@ def _problem(result: Path, trial: dict, checksum: str, agent: str, expected: int
     return None
 
 
+def _targets(targets: list[list[str]], extra_labels: set[str]) -> dict[str, dict[str, str]]:
+    by_label: dict[str, dict[str, str]] = defaultdict(dict)
+    for label, task, checksum in targets:
+        if label not in extra_labels:
+            raise ValueError(
+                f"Target label {label!r} is not an additional --control; oracle and nop apply to every task"
+            )
+        if task in by_label[label]:
+            raise ValueError(f"Duplicate target for control {label!r}: {task}")
+        by_label[label][task] = checksum
+    return by_label
+
+
 def control_report(
-    dataset: Path, oracle: Path, nop: Path, *, extra: list[list[str]] | None = None
+    dataset: Path,
+    oracle: Path,
+    nop: Path,
+    *,
+    extra: list[list[str]] | None = None,
+    targets: list[list[str]] | None = None,
 ) -> dict:
-    """Require all attempts in each supplied job to pass the binary control."""
+    """Require all attempts in each supplied job to pass the binary control.
+
+    An additional control applies to every task unless ``targets`` names the tasks
+    (with their current checksums) it applies to.
+    """
     controls = {"oracle": ("oracle", _trials(oracle), 1), "nop": ("nop", _trials(nop), 0)}
     for label, agent, reward, job in extra or []:
         if not label.strip() or label in controls or not agent.strip() or reward not in {"0", "1"}:
@@ -63,6 +85,7 @@ def control_report(
                 "Use a unique control label, agent, binary reward (0 or 1) and job directory"
             )
         controls[label] = (agent, _trials(Path(job)), int(reward))
+    targeted = _targets(targets or [], set(controls) - {"oracle", "nop"})
     tasks = []
     seen = set()
     for config in sorted(dataset.rglob("task.toml")):
@@ -73,7 +96,11 @@ def control_report(
         checksum = task.checksum
         row = {"task": task.name, "checksum": checksum, "reason": None}
         failures = []
-        for label, (agent, trials, expected) in controls.items():
+        applied = [
+            label for label in controls if label not in targeted or task.name in targeted[label]
+        ]
+        for label in applied:
+            agent, trials, expected = controls[label]
             if task.name not in trials:
                 failures.append({"reason": f"{label}_missing"})
                 continue
@@ -89,10 +116,21 @@ def control_report(
         if failures:
             row.update(failures[0])
         if extra:
+            row["controls"] = applied
             row["failures"] = failures
         tasks.append(row)
     if not tasks:
         raise ValueError(f"No task.toml files under {dataset}")
+    checksums = {task["task"]: task["checksum"] for task in tasks}
+    for label, wanted in targeted.items():
+        for name, checksum in wanted.items():
+            if name not in checksums:
+                raise ValueError(f"Control {label!r} targets an unknown task: {name}")
+            if checksum != checksums[name]:
+                raise ValueError(
+                    f"Control {label!r} targets {name} at checksum {checksum}, "
+                    f"but the dataset has {checksums[name]}"
+                )
     return {
         "total": len(tasks),
         "failed": sum(t["reason"] is not None for t in tasks),

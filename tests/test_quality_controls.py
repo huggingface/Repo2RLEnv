@@ -123,3 +123,133 @@ def test_alternative_controls_report_both_mismatches(controls, capsys):
 def test_invalid_extra_control(controls, label, expected):
     with pytest.raises(ValueError, match="unique control"):
         control_report(*controls, extra=[[label, "agent", expected, "job"]])
+
+
+def _second_task(controls, tmp_path):
+    task, oracle, nop = controls
+    other = write_harbor_task(
+        HarborTask(
+            name="other",
+            org="tests",
+            description="Other",
+            instruction="Add two.",
+            oracle_diff="",
+            repo2env={},
+            environment_dockerfile="FROM python:3.12-slim\n",
+            test_script="#!/bin/bash\nexit 0\n",
+        ),
+        task.parent,
+    )
+    checksum = parse_task(other).checksum
+    for job, reward in [(oracle, 1), (nop, 0)]:
+        trial = json.loads((job / "trial/result.json").read_text())
+        trial.update(task_name="tests/other", task_checksum=checksum)
+        trial["verifier_result"]["rewards"]["reward"] = reward
+        (job / "other").mkdir()
+        (job / "other/result.json").write_text(json.dumps(trial))
+    return task, other, oracle, nop
+
+
+def _probe(tmp_path, name, task, reward):
+    trial = tmp_path / name / "trial"
+    trial.mkdir(parents=True)
+    (trial / "result.json").write_text(
+        json.dumps(
+            {
+                "task_name": task.name,
+                "task_checksum": task.checksum,
+                "config": {"agent": {"import_path": f"probes:{name}"}},
+                "finished_at": "2026-01-01T00:00:00Z",
+                "verifier_result": {"rewards": {"reward": reward}},
+            }
+        )
+    )
+    return str(tmp_path / name)
+
+
+def test_targeted_controls_apply_only_to_their_task(controls, tmp_path):
+    first, second, oracle, nop = _second_task(controls, tmp_path)
+    one, two = parse_task(first), parse_task(second)
+    extra = [
+        ["error-only", "probes:Wrap", "0", _probe(tmp_path, "Wrap", one, 0)],
+        ["alias", "probes:Alias", "1", _probe(tmp_path, "Alias", two, 0)],
+    ]
+    report = control_report(
+        first.parent,
+        oracle,
+        nop,
+        extra=extra,
+        targets=[["error-only", one.name, one.checksum], ["alias", two.name, two.checksum]],
+    )
+    rows = {row["task"]: row for row in report["tasks"]}
+    assert report["failed"] == 1
+    assert rows["tests/example"]["controls"] == ["oracle", "nop", "error-only"]
+    assert rows["tests/example"]["failures"] == []
+    assert rows["tests/other"]["controls"] == ["oracle", "nop", "alias"]
+    assert rows["tests/other"]["failures"] == [
+        {"reason": "alias_unexpected_reward", "trial": "trial", "expected": 1, "actual": 0}
+    ]
+
+
+def test_targets_keep_oracle_and_nop_required(controls, tmp_path):
+    first, _, oracle, nop = _second_task(controls, tmp_path)
+    one = parse_task(first)
+    (nop / "other/result.json").unlink()
+    report = control_report(
+        first.parent,
+        oracle,
+        nop,
+        extra=[["error-only", "probes:Wrap", "0", _probe(tmp_path, "Wrap", one, 0)]],
+        targets=[["error-only", one.name, one.checksum]],
+    )
+    assert {row["task"]: row["reason"] for row in report["tasks"]} == {
+        "tests/example": None,
+        "tests/other": "nop_missing",
+    }
+
+
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        (["oracle", "tests/example", None], "not an additional --control"),
+        (["missing", "tests/example", None], "not an additional --control"),
+        (["error-only", "tests/unknown", None], "unknown task: tests/unknown"),
+        (["error-only", "tests/example", "old"], "checksum old, but the dataset has"),
+    ],
+)
+def test_invalid_targets(controls, tmp_path, target, message):
+    task, oracle, nop = controls
+    parsed = parse_task(task)
+    target = [*target[:2], target[2] or parsed.checksum]
+    with pytest.raises(ValueError, match=message):
+        control_report(
+            task,
+            oracle,
+            nop,
+            extra=[["error-only", "probes:Wrap", "0", _probe(tmp_path, "Wrap", parsed, 0)]],
+            targets=[target],
+        )
+
+
+def test_duplicate_target(controls, tmp_path, capsys):
+    task, oracle, nop = controls
+    parsed = parse_task(task)
+    argv = [
+        "quality",
+        "controls",
+        str(task),
+        "--oracle",
+        str(oracle),
+        "--nop",
+        str(nop),
+        "--control",
+        "error-only",
+        "probes:Wrap",
+        "0",
+        _probe(tmp_path, "Wrap", parsed, 0),
+        *["--target", "error-only", parsed.name, parsed.checksum] * 2,
+    ]
+    assert main(argv) == 1
+    assert (
+        "Duplicate target for control 'error-only'" in json.loads(capsys.readouterr().out)["error"]
+    )
