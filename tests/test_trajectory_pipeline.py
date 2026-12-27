@@ -212,6 +212,24 @@ def test_repair_finds_the_failing_then_passing_check():
     assert "a + b" in candidate.files_at_success["calc.py"]
 
 
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("Edit", {"file_path": "/app/calc.py", "old_string": "a - b", "new_string": "a + b"}),
+        ("Write", {"file_path": "/app/calc.py", "content": "replacement"}),
+        ("apply_patch", {"input": "*** Begin Patch\n*** Delete File: /app/calc.py\n*** End Patch"}),
+    ],
+)
+def test_failed_file_tools_do_not_create_a_repair(tool, args):
+    rejected = tool_step(5, tool, args, "Permission denied", is_error=True)
+    trace = trajectory(WRITE_BUGGY_CODE, WRITE_TEST, RUN_TESTS_FAILING, rejected, RUN_TESTS_PASSING)
+
+    runs, _ = trace.replay()
+    assert [run.exit_code for run in runs] == [1, 0]
+    assert runs[1].files_before == runs[0].files_before
+    assert Repair().find_candidates(trace) == []
+
+
 @pytest.mark.parametrize("lost_before", [False, True])
 def test_repair_rejects_apparent_deletion_or_addition_of_a_lost_file(lost_before):
     # The edit refers to content missing from the recording.

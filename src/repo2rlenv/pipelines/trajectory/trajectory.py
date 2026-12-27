@@ -256,7 +256,7 @@ class Trajectory:
                         )
                     )
                     apply_shell_file_changes(filesystem, command, cwd)
-                else:
+                elif not (result.get("extra") or {}).get("is_error"):
                     apply_file_tool(filesystem, tool, args, output, bool(result), cwd)
         return shell_runs, filesystem
 
