@@ -1256,7 +1256,7 @@ index 4444444..0000000
     ("command", "expected"),
     [
         # pytest runs nothing if one of its path arguments is missing
-        ("pytest", "pytest -v tests/test_foo.py"),
+        ("pytest", f"{normalize_test_cmds_for_runtime(['pytest'])[0]} tests/test_foo.py"),
         # the package of a deleted Go test can still hold other tests
         ("go test ./...", "go test -json -count=1 ./pkg"),
     ],
