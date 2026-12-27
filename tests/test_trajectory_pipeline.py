@@ -81,6 +81,35 @@ def test_apply_patch_resolves_relative_paths():
     assert filesystem.files["/work/a.py"] == "x = 10\ny = 2\n"
 
 
+def test_windows_relative_paths_keep_the_drive_across_commands():
+    trace = trajectory(
+        tool_step(2, "Write", {"file_path": r".\src\calc.py", "content": "before\n"}, "ok"),
+        tool_step(3, "PowerShell", {"command": r"cd .\src; pytest"}, "Exit code 1"),
+        tool_step(
+            4,
+            "apply_patch",
+            {
+                "raw": "*** Begin Patch\n*** Update File: calc.py\n@@\n-before\n+after\n*** End Patch"
+            },
+            "ok",
+        ),
+        tool_step(
+            5, "powershell", {"workdir": r"..\..\..\tests", "command": "pytest"}, "Exit code 0"
+        ),
+    )
+    trace.data["extra"] = {"cwd": r"C:\work"}
+    runs, fs = trace.replay()
+    assert [run.cwd for run in runs] == ["/c/work/src", "/c/tests"]
+    assert fs.files == {"/c/work/src/calc.py": "after\n"}
+    assert not fs.lost_files
+
+
+def test_posix_filenames_can_contain_a_backslash():
+    trace = trajectory(tool_step(2, "Write", {"file_path": r"a\b", "content": "file"}, "ok"))
+    trace.data["extra"] = {"cwd": "/app"}
+    assert trace.replay()[1].files == {r"/app/a\b": "file"}
+
+
 def test_windows_drive_paths_and_powershell_replay():
     traj = Trajectory(
         {
@@ -92,7 +121,10 @@ def test_windows_drive_paths_and_powershell_replay():
                 tool_step(
                     2,
                     "Write",
-                    {"file_path": r"C:\work\app\calc.py", "content": "def add(a, b):\n    return a - b\n"},
+                    {
+                        "file_path": r"C:\work\app\calc.py",
+                        "content": "def add(a, b):\n    return a - b\n",
+                    },
                     "ok",
                 ),
                 tool_step(

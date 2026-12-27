@@ -13,6 +13,7 @@ just before it ran.
 from __future__ import annotations
 
 import json
+import ntpath
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -61,22 +62,24 @@ class ShellRun:
     lost_files: set[str]  # files changed in ways we could not rebuild
 
 
-def normalize_path(path: str) -> str:
-    """Normalize a path, mapping Windows drive paths (C:\\a\\b) to distinct POSIX paths (/c/a/b)."""
+def _resolve(path: str, cwd: str | None) -> str:
+    """Keep drive information until relative paths are resolved, even on Linux."""
     path = path.strip("\"'")
-    if match := WINDOWS_DRIVE_PATH.match(path):
-        drive = match.group(1).lower()
-        rest = (match.group(2) or "").replace("\\", "/")
-        return f"/{drive}/{rest}" if rest else f"/{drive}"
-    return path
+    if WINDOWS_DRIVE_PATH.match(path):
+        return ntpath.normpath(path)
+    if cwd and WINDOWS_DRIVE_PATH.match(cwd) and not path.startswith("/"):
+        return ntpath.normpath(ntpath.join(cwd, path))
+    return posixpath.normpath(posixpath.join(cwd or "", path))
 
 
 def absolute(path: str, cwd: str | None) -> str:
-    path = normalize_path(path)
-    norm_cwd = normalize_path(cwd) if cwd else None
-    if path.startswith("/") or not norm_cwd:
-        return posixpath.normpath(path)
-    return posixpath.normpath(posixpath.join(norm_cwd, path))
+    """Map each Windows drive to a distinct root in the replay filesystem."""
+    resolved = _resolve(path, cwd)
+    if match := WINDOWS_DRIVE_PATH.match(resolved):
+        drive = match.group(1).lower()
+        rest = (match.group(2) or "").replace("\\", "/")
+        return f"/{drive}/{rest}" if rest else f"/{drive}"
+    return resolved
 
 
 def leading_cd(command: str) -> str | None:
@@ -220,7 +223,7 @@ class Trajectory:
         filesystem, shell_runs, cwd = (
             VirtualFilesystem(),
             [],
-            posixpath.normpath(normalize_path(raw_cwd)) if raw_cwd else None,
+            _resolve(raw_cwd, None) if raw_cwd else None,
         )
         for step in self.steps:
             if until_step is not None and step["step_id"] >= until_step:
@@ -235,12 +238,8 @@ class Trajectory:
                 if tool in SHELL_TOOLS:
                     command = args.get("command") or args.get("cmd") or ""
                     command = " ".join(command) if isinstance(command, list) else command
-                    if args.get("workdir") or leading_cd(command):
-                        cwd = (
-                            posixpath.normpath(normalize_path(args["workdir"]))
-                            if args.get("workdir")
-                            else absolute(leading_cd(command), cwd)
-                        )
+                    if directory := args.get("workdir") or leading_cd(command):
+                        cwd = _resolve(directory, cwd)
                     exit_code = (
                         parse_exit_code(output, result.get("extra"), tool) if result else None
                     )
@@ -248,7 +247,7 @@ class Trajectory:
                         ShellRun(
                             step["step_id"],
                             command,
-                            cwd,
+                            absolute(cwd, None) if cwd else None,
                             exit_code,
                             output,
                             dict(filesystem.files),
@@ -304,9 +303,7 @@ def apply_file_tool(
                 "\n".join(LINE_NUMBER_PREFIX.sub("", line, count=1) for line in lines),
             )
     elif tool == "apply_patch":
-        patch_cwd = (
-            posixpath.normpath(normalize_path(args["workdir"])) if args.get("workdir") else cwd
-        )
+        patch_cwd = _resolve(args["workdir"], cwd) if args.get("workdir") else cwd
         fs.apply_patch(
             args.get("raw") or args.get("input") or args.get("patch") or "",
             patch_cwd,
