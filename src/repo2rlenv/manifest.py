@@ -50,8 +50,10 @@ def check_manifest(
     the other tasks are not reported as missing.
     """
     rows = manifest.get("tasks") if isinstance(manifest, dict) else None
-    if not isinstance(rows, list):
-        # Other tools publish manifests too; without rows there is nothing to compare.
+    if not isinstance(rows, list) or not any(
+        isinstance(row, dict) and row.get("checksums") for row in rows
+    ):
+        # An older manifest, or another tool's. Its rows may not use our task IDs.
         return ManifestCheck(unchecked=tuple(sorted(tasks)))
 
     problems: list[str] = []

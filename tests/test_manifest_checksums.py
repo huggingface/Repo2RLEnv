@@ -131,8 +131,16 @@ def test_task_set_problems_are_reported_in_a_stable_order(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     "manifest",
-    [None, [], {}, {"tasks": {"a": {}}}, {"tasks": [{"task_id": "a"}]}],
-    ids=["absent", "list", "no-tasks", "other-schema", "no-checksums"],
+    [
+        None,
+        [],
+        {},
+        {"tasks": {"a": {}}},
+        {"tasks": [{"task_id": "a"}]},
+        {"tasks": [{"name": "a"}, "b"]},
+        {"tasks": [{"task_id": "other"}]},
+    ],
+    ids=["absent", "list", "no-tasks", "other-schema", "no-checksums", "other-ids", "other-task"],
 )
 def test_missing_checksums_are_never_called_verified(tmp_path: Path, manifest: object) -> None:
     check = check_manifest(manifest, {"a": _task(tmp_path, "a")})
@@ -159,6 +167,10 @@ class _Api:
     def create_repo(self, *_a, **_k) -> None:
         self.calls.append("create_repo")
 
+    def dataset_info(self, *_a, **_k) -> SimpleNamespace:
+        self.calls.append("dataset_info")
+        return SimpleNamespace(private=False)
+
     def upload_folder(self, *, folder_path: str, **_k) -> SimpleNamespace:
         self.calls.append("upload_folder")
         root = Path(folder_path)
@@ -181,9 +193,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> _Api:
 
 def test_push_publishes_a_matching_manifest(tmp_path: Path, api: _Api) -> None:
     _task(tmp_path, "a")
-    _save(tmp_path, _manifest("a"))
+    saved = _save(tmp_path, _manifest("a"))
     push_to_hub(tmp_path, "owner/ds", AuthSpec())
-    assert json.loads(api.staged["manifest.json"]) == _manifest("a")
+    assert api.staged["manifest.json"] == saved
     # The staged bytes are the ones that were checked.
     assert {k: api.staged[f"tasks/a/{k}"] for k in FILES} == FILES
 
@@ -236,6 +248,53 @@ def test_push_refuses_files_changed_by_image_preparation(
     _save(tmp_path, manifest)
     push_to_hub(tmp_path, "owner/ds", AuthSpec(), inline_dockerfile=True)
     assert json.loads(api.staged["manifest.json"]) == manifest
+
+
+def test_push_to_the_default_registry_works_once_the_pinned_task_is_validated(
+    tmp_path: Path, api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pinning the image digest changes the Dockerfile once; the next push leaves it alone."""
+    dockerfile = _task(tmp_path, "a") / "environment/Dockerfile"
+    dockerfile.write_bytes(b"FROM local/r2e-bootstrap/o__r:abc\nRUN true\n")
+    manifest = _manifest("a")
+    manifest["tasks"][0]["checksums"]["environment/Dockerfile"] = _digest(dockerfile.read_bytes())
+    _save(tmp_path, manifest)
+    pinned = "cr.hf.co/owner/ds@sha256:" + "a" * 64
+    published: list[str] = []
+    repo = "repo2rlenv.registry.integration.ContainerRepo"
+    monkeypatch.setattr(f"{repo}.visibility", lambda *_a, **_k: "public")
+    monkeypatch.setattr(f"{repo}.resolve", lambda *_a: pinned)
+    monkeypatch.setattr(f"{repo}.publish", lambda _s, ref, _r: published.append(ref) or pinned)
+
+    with pytest.raises(RuntimeError, match=r"preparing the container images.*Dockerfile"):
+        push_to_hub(tmp_path, "owner/ds", AuthSpec())
+    assert "upload_folder" not in api.calls
+
+    validated = dockerfile.read_bytes()
+    assert validated.startswith(f"FROM {pinned}".encode())
+    manifest["tasks"][0]["checksums"]["environment/Dockerfile"] = _digest(validated)
+    saved = _save(tmp_path, manifest)
+    push_to_hub(tmp_path, "owner/ds", AuthSpec())
+    assert api.staged["tasks/a/environment/Dockerfile"] == validated
+    assert api.staged["manifest.json"] == saved
+    assert len(published) == 1
+
+
+def test_push_publishes_the_manifest_it_checked(
+    tmp_path: Path, api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _task(tmp_path, "a")
+    checked = _save(tmp_path, _manifest("a"))
+
+    def prepare(*_a, **_k) -> SimpleNamespace:
+        edited = _manifest("a")
+        edited["tasks"][0]["checksums"]["tests/verifier.py"] = _digest(b"not validated")
+        _save(tmp_path, edited)
+        return SimpleNamespace(mode="local_only", tasks_rewritten=0)
+
+    monkeypatch.setattr("repo2rlenv.registry.integration.prepare_dataset_for_push", prepare)
+    push_to_hub(tmp_path, "owner/ds", AuthSpec())
+    assert api.staged["manifest.json"] == checked
 
 
 def test_push_without_checksums_warns_and_a_plain_manifest_is_regenerated(
@@ -305,7 +364,7 @@ def test_verify_fails_before_any_task_is_written(tmp_path: Path, hub: dict) -> N
 def test_verify_fails_when_nothing_is_recorded(
     tmp_path: Path, hub: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("repo2rlenv.hub._read_manifest", lambda _path: None)
+    monkeypatch.setattr("repo2rlenv.hub._read_manifest", lambda _path: (b"", None))
     with pytest.raises(RuntimeError, match=r"none recorded for 2 task"):
         pull_from_hub("o/d", tmp_path, verify=True)
 

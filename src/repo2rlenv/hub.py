@@ -408,12 +408,13 @@ def _read_task_metadata(task_toml: Path) -> dict[str, Any]:
     return data.get("metadata", {}).get("repo2env", {}) or {}
 
 
-def _read_manifest(path: Path) -> Any:
-    """Parse a manifest.json. None when it is absent or not JSON."""
+def _read_manifest(path: Path) -> tuple[bytes, Any]:
+    """A manifest.json as (raw bytes, parsed). The latter is None if absent or not JSON."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        return raw, json.loads(raw)
     except (OSError, ValueError):
-        return None
+        return b"", None
 
 
 def _require_matching_manifest(manifest: Any, task_dirs: list[Path], *, cause: str) -> None:
@@ -477,8 +478,8 @@ def push_to_hub(
     publishable_image_refs(source_tasks)
     # A manifest with a `validation` block (stamped after an oracle gate) is
     # published as is. Check it before creating a repo or pushing an image.
-    src_manifest = local_dataset_dir / "manifest.json"
-    enriched = _read_manifest(src_manifest)
+    # Keep these bytes: publishing images can take minutes, and the file may change.
+    manifest_bytes, enriched = _read_manifest(local_dataset_dir / "manifest.json")
     if not isinstance(enriched, dict) or "validation" not in enriched:
         enriched = None
     if enriched is not None:
@@ -580,9 +581,7 @@ def push_to_hub(
                 _list_task_dirs(tasks_dir),
                 cause="preparing the container images changed validated files",
             )
-            (staging / "manifest.json").write_text(
-                src_manifest.read_text(encoding="utf-8"), encoding="utf-8"
-            )
+            (staging / "manifest.json").write_bytes(manifest_bytes)
             logger.info("preserving enriched manifest.json (has validation block)")
             manifest_summary = {
                 "task_count": enriched.get("task_count"),
@@ -744,7 +743,7 @@ def pull_from_hub(
         # The manifest comes from the same snapshot, so it is the one published
         # with these files, whatever revision was asked for.
         manifest_check = check_manifest(
-            _read_manifest(snapshot / "manifest.json"),
+            _read_manifest(snapshot / "manifest.json")[1],
             {child.name: child for child in pulled},
             complete=task is None,
         )
