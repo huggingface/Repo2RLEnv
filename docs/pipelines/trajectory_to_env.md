@@ -15,7 +15,7 @@ only if the reference scores full reward and degenerate attempts score 0.
 
 | | |
 |---|---|
-| Input | ATIF `.json` trajectories, or raw Claude Code, Codex or pi session logs (`.jsonl`) converted on the fly |
+| Input | ATIF `.json` trajectories, or raw Claude Code, Codex or pi session logs (`.jsonl` or `.jsonl.zst`) converted on the fly |
 | Task | Depends on the family: repair a failing check, build a project from its request, implement the next request, or answer a data question |
 | Reward | `repair` and `qa`: 1/0. `build` and `extend`: fraction of hidden tests passed |
 | Needs an LLM | `repair`: no. `build`, `extend`, `qa`: one call per candidate, cached on disk |
@@ -71,8 +71,12 @@ flowchart TD
   T -- fail --> X["Dropped, with a reason in report.json"]
 ```
 
-1. **Convert** session logs to ATIF-v1.7 when `format` isn't `atif`. Only what the
-   log recorded is emitted; missing fields stay absent.
+1. **Convert** session logs to ATIF-v1.7 when `format` isn't `atif`. The converter
+   preserves recorded fields and leaves missing fields absent. It sorts plain and
+   compressed logs together before applying `limit`. Reading `.jsonl.zst` requires
+   Python 3.14+ with `compression.zstd` and allows up to 256 MiB of decompressed
+   data per session. On older Python versions, run `zstd -d session.jsonl.zst`
+   and point the source at the resulting `session.jsonl` file.
 2. **Gate** each trajectory with [atif-scan](https://github.com/huggingface/atif-scan)
    when it is installed. Findings such as reward tampering or benchmark access drop
    the whole trajectory.

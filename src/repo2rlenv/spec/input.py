@@ -178,7 +178,7 @@ class RecordingSource(BaseModel):
 
 
 class TrajectorySource(BaseModel):
-    """Agent trajectories: ATIF .json files, or raw Claude Code / Codex / pi session .jsonl logs."""
+    """Agent trajectories: ATIF .json files, or raw Claude Code / Codex / pi logs (.jsonl or .jsonl.zst)."""
 
     model_config = ConfigDict(extra="forbid")
     kind: Literal["trajectory"] = "trajectory"
