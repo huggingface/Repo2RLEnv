@@ -726,10 +726,21 @@ def test_normalize_preserves_existing_verbose():
         ("pip install -v . && pytest -v", "pip install -v . && pytest -v -rfEp"),
         ("pytest -v -ra tests/", "pytest -v -rafEp tests/"),
         ("pytest -v -rfEp", "pytest -v -rfEp"),
+        ("pytest -v -r fE", "pytest -v -r fEp"),
+        ("pytest -ra", "pytest -rafEp -v"),
+        ("pytest -r=fE", "pytest -r=fEp -v"),
+        ("pip install pytest && pytest -q", "pip install pytest && pytest -v -rfEp"),
+        ("pytest -v -k 'safe -ra'", "pytest -v -rfEp -k 'safe -ra'"),
+        ('pytest -v -k "fEp"', 'pytest -v -rfEp -k "fEp"'),
+        ("pytest -q && echo done", "pytest -v -rfEp && echo done"),
+        ("pytest -v -- -ra", "pytest -v -rfEp -- -ra"),
+        ("pytest -v -ra; pytest -v", "pytest -v -rafEp; pytest -v -rfEp"),
+        ("pytest -v -rfEp; pytest -v", "pytest -v -rfEp; pytest -v -rfEp"),
     ],
 )
 def test_normalize_pytest_lists_passed_tests(command, expected):
     assert normalize_test_cmds_for_runtime([command]) == [expected]
+    assert normalize_test_cmds_for_runtime([expected]) == [expected]
 
 
 def test_normalize_unittest_gets_verbosity():
