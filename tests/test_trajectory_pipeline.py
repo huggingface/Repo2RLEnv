@@ -107,6 +107,27 @@ def test_session_import_keeps_the_starting_directory(tmp_path, fmt, rows):
     assert trace.replay()[1].files == {"/c/work/app/src/calc.py": "ok"}
 
 
+def test_codex_fork_keeps_its_own_starting_directory_and_session_id():
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    rows = [
+        {"type": "session_meta", "payload": {"id": "child", "cwd": "/child"}},
+        {"type": "session_meta", "payload": {"id": "parent", "cwd": "/parent"}},
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call",
+                "call_id": "patch",
+                "name": "apply_patch",
+                "input": "*** Begin Patch\n*** Add File: calc.py\n+x = 1\n*** End Patch",
+            },
+        },
+    ]
+    trace = Trajectory(codex_to_atif(rows, "fork.jsonl"))
+    assert trace.replay()[1].files == {"/child/calc.py": "x = 1\n"}
+    assert trace.session_id == "child"
+
+
 def test_windows_relative_paths_keep_the_drive_across_commands():
     trace = trajectory(
         tool_step(2, "Write", {"file_path": r".\src\calc.py", "content": "before\n"}, "ok"),
