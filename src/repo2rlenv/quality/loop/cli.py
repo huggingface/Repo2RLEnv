@@ -139,6 +139,18 @@ def cmd_quality(args) -> int:
         return report_error(exc, json_output=args.json, verbose=getattr(args, "verbose", False))
 
 
+def cmd_instruction_leaks(args: argparse.Namespace) -> int:
+    from repo2rlenv.quality.instruction_leaks import leak_report
+
+    try:
+        report = leak_report(args.dataset, show_excerpts=args.show_excerpts)
+    except (OSError, ValueError) as exc:
+        console.json({"error": str(exc)})
+        return 1
+    console.json(report)
+    return 1 if report["failed"] or report["incomplete"] else 0
+
+
 def cmd_controls(args: argparse.Namespace) -> int:
     from repo2rlenv.quality.controls import control_report
 
@@ -157,6 +169,18 @@ def add_quality_parser(subparsers):
     )
     actions = parser.add_subparsers(dest="quality_action", required=True)
     from repo2rlenv.quality.reviewer.cli import add_reviewer_parsers
+
+    leaks = actions.add_parser(
+        "instruction-leaks",
+        help="Report instructions that repeat the reference patch or hidden test names as JSON",
+    )
+    leaks.add_argument("dataset", type=Path)
+    leaks.add_argument(
+        "--show-excerpts",
+        action="store_true",
+        help="Include the matched text, which can reveal the reference patch or a hidden test",
+    )
+    leaks.set_defaults(func=cmd_instruction_leaks)
 
     controls = actions.add_parser(
         "controls", help="Check binary tasks against Harbor jobs and emit JSON"

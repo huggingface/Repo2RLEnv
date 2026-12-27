@@ -593,6 +593,38 @@ reference and 0 for the untouched task. Repeat
 a 0 or 1 expectation. The command reports mismatches as JSON and exits 1 if
 any control fails. See the [worked example](../guides/run-with-harbor.mdx#audit-completed-jobs).
 
+### quality instruction-leaks
+
+Check whether instructions give away the reference patch or a hidden test. This
+only reads local files and needs `repo2rlenv[harbor]`.
+
+```bash
+repo2rlenv quality instruction-leaks ./tasks
+```
+
+It compares each `instruction.md` with `solution/patch.diff` and
+`tests/f2p.json`, and reports matches as JSON with the task ID, checksum, rule
+and line number.
+
+| Rule | Level | What matches |
+|---|---|---|
+| `hidden_test_name` | `fail` | The name of a fail-to-pass test, without its path, parameters or subtest. Titles that aren't identifiers, as in Jest, are `review`. |
+| `copied_line` | `fail` | A line that is nothing but code the patch adds, from 20 characters. It is `review` if it is quoted in a sentence, has 16 to 19 characters, contains no `snake_case` or `camelCase` name, or is a declaration, import, comment or message. |
+| `new_identifier` | `review` | A `snake_case` or `camelCase` name that is new in the patch, outside code blocks. The request may have to name a new API. |
+| `fix_section` | `review` | A "Changes", "Solution" or "Fix" section that shares two or more words with the changed code. |
+
+Each task gets the first status that applies: `fail`, `incomplete` when a file
+listed in `not_checked` is missing or unusable, `review` or `no_match`. The
+command exits 1 if any task is `fail` or `incomplete`.
+
+`no_match` doesn't prove that there is no leak. Fixes explained in prose are
+usually missed, names are only compared with the patch rather than the whole
+repository, and multi-step tasks are reported as `incomplete`. The rules were
+tuned on Python and Go tasks.
+
+The matched text is left out unless you pass `--show-excerpts`. Line numbers are
+still hints, so don't give either report to a solver.
+
 ### quality step-coverage
 
 ```bash

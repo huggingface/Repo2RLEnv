@@ -41,6 +41,9 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   Thanks to @aminsamir45 ([#365](https://github.com/huggingface/Repo2RLEnv/pull/365),
   [#366](https://github.com/huggingface/Repo2RLEnv/pull/366),
   [#367](https://github.com/huggingface/Repo2RLEnv/pull/367)).
+- **[Instruction leaks](../reference/cli.mdx#quality-instruction-leaks).**
+  `quality instruction-leaks` reports instructions that repeat the reference
+  patch or name a hidden test. It works offline and doesn't change the tasks.
 - **`pr_diff` region overlap.** `region_overlap` compares line numbers before the
   change, so lines added or removed elsewhere in a file no longer shift the match.
   Some rewards change, and scores from before and after are not comparable. Exported
