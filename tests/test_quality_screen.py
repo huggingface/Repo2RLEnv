@@ -174,3 +174,28 @@ def test_ignored_kwargs_merge_attempts_that_differ_only_in_them(screen):
     assert [g["attempts"] for g in split["groups"]] == [1, 1, 1]
     assert sorted(g["attempts"] for g in merged["groups"]) == [1, 2]
     assert (split["ignored_kwargs"], merged["ignored_kwargs"]) == ([], ["config"])
+
+
+def test_multistep_costs_count_each_attempt_once(screen):
+    dataset, root, trial = screen
+    steps = [
+        {"agent_result": {"cost_usd": 0.5}},
+        {"agent_result": None},
+        {"agent_result": {"cost_usd": 0.25}},
+    ]
+    trial("job", "alpha", agent_result=None, step_results=steps)
+    trial("job", "alpha", agent_result={"cost_usd": 0.0}, step_results=steps)
+    trial("job", "alpha", agent_result=None, step_results=[{"agent_result": {}}])
+    report = screen_report(dataset, [root / "job"])
+    (group,) = report["groups"]
+    for row in (report, group):
+        assert row["cost_usd"] == 0.75
+        assert row["costed_attempts"] == 2
+
+
+def test_invalid_cost_metadata_does_not_discard_a_reward(screen):
+    dataset, root, trial = screen
+    trial("job", "alpha", agent_result="malformed")
+    report = screen_report(dataset, [root / "job"])
+    assert report["solved"] == 1
+    assert report["cost_usd"] is None

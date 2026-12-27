@@ -47,10 +47,22 @@ def _outcome(result: Path, trial: dict, success: float) -> tuple[str, str | None
 
 
 def _cost(trial: dict) -> float | None:
-    cost = (trial.get("agent_result") or {}).get("cost_usd")
-    if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
-        return float(cost)
-    return None
+    """Follow Harbor's TrialResult.compute_token_cost_totals for saved trial JSON."""
+    agent = trial.get("agent_result")
+    if agent is not None:
+        contexts = [agent]
+    else:
+        steps = trial.get("step_results")
+        if not isinstance(steps, list):
+            return None
+        contexts = [step.get("agent_result") for step in steps if isinstance(step, dict)]
+
+    total = None
+    for context in contexts:
+        cost = context.get("cost_usd") if isinstance(context, dict) else None
+        if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
+            total = (total or 0.0) + cost
+    return total
 
 
 def screen_report(
