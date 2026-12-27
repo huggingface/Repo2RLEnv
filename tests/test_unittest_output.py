@@ -597,6 +597,13 @@ def test_pre_311_failing_subtest_does_not_swallow_following_tests(parser):
         "Doc subfail before nodoc. ... test_after_d (pkg.Case) ... ok\n"
         "test_chain_1 (pkg.Case) ... test_chain_2 (pkg.Case) ... "
         "test_chain_3 (pkg.Case) ... skipped 'waiting ... later'\n"
+        "test_sub_e (pkg.Case)\n"
+        "Wait ... fail subtest. ... test_after_e (pkg.Case) ... ok\n"
+        "test_sub_f (pkg.Case)\n"
+        "Step A ... step B. ... test_after_f (pkg.Case)\n"
+        "Doc after ellipsis-doc subfail. ... ok\n"
+        "test_sub_g (pkg.Case)\n"
+        "Trailing ellipsis ... ... test_after_g (pkg.Case) ... ok\n"
         "\n"
         "======================================================================\n"
         "FAIL: test_sub_a (pkg.Case) (i=1)\n"
@@ -624,6 +631,21 @@ def test_pre_311_failing_subtest_does_not_swallow_following_tests(parser):
         "ERROR: test_chain_2 (pkg.Case) (i=1)\n"
         "----------------------------------------------------------------------\n"
         "RuntimeError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_e (pkg.Case) (i=1)\n"
+        "Wait ... fail subtest.\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_f (pkg.Case) (i=1)\n"
+        "Step A ... step B.\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_g (pkg.Case) (i=1)\n"
+        "Trailing ellipsis ...\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
     )
     assert parser(log) == {
         "pkg.Case.test_sub_a": "FAILED",
@@ -637,4 +659,10 @@ def test_pre_311_failing_subtest_does_not_swallow_following_tests(parser):
         "pkg.Case.test_chain_1": "FAILED",
         "pkg.Case.test_chain_2": "ERROR",
         "pkg.Case.test_chain_3": "SKIPPED",
+        "pkg.Case.test_sub_e": "FAILED",
+        "pkg.Case.test_after_e": "PASSED",
+        "pkg.Case.test_sub_f": "FAILED",
+        "pkg.Case.test_after_f": "PASSED",
+        "pkg.Case.test_sub_g": "FAILED",
+        "pkg.Case.test_after_g": "PASSED",
     }

@@ -122,11 +122,25 @@ def _starts_next_header(rest: str) -> bool:
 def _unwrap_concatenated(stripped: str, claimed: str | None) -> tuple[str, str | None]:
     """Skip `<prev> ... ` prefixes left by Python < 3.11 failing subtests."""
     while " ... " in stripped:
+        if claimed is not None:
+            # A docstring itself may contain ` ... ` before TextTestRunner's ` ... `.
+            search = 0
+            next_rest: str | None = None
+            while (idx := stripped.find(" ... ", search)) >= 0:
+                cand = stripped[idx + 5 :]
+                if _starts_next_header(cand):
+                    next_rest = cand
+                    break
+                search = idx + 4
+            if next_rest is None:
+                break
+            stripped = next_rest
+            claimed = None
+            continue
         left, _, rest = stripped.partition(" ... ")
-        if (claimed is None and not _NAME_RE.match(left)) or not _starts_next_header(rest):
+        if not _NAME_RE.match(left) or not _starts_next_header(rest):
             break
         stripped = rest
-        claimed = None
     return stripped, claimed
 
 

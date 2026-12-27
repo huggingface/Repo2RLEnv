@@ -329,11 +329,24 @@ def _ut_starts_next_header(rest: str) -> bool:
 
 def _ut_unwrap_concatenated(stripped: str, claimed: str | None) -> tuple[str, str | None]:
     while " ... " in stripped:
+        if claimed is not None:
+            search = 0
+            next_rest: str | None = None
+            while (idx := stripped.find(" ... ", search)) >= 0:
+                cand = stripped[idx + 5 :]
+                if _ut_starts_next_header(cand):
+                    next_rest = cand
+                    break
+                search = idx + 4
+            if next_rest is None:
+                break
+            stripped = next_rest
+            claimed = None
+            continue
         left, _, rest = stripped.partition(" ... ")
-        if (claimed is None and not _UT_NAME_RE.match(left)) or not _ut_starts_next_header(rest):
+        if not _UT_NAME_RE.match(left) or not _ut_starts_next_header(rest):
             break
         stripped = rest
-        claimed = None
     return stripped, claimed
 
 
