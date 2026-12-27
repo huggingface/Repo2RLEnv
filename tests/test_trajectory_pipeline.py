@@ -107,6 +107,37 @@ def test_session_import_keeps_the_starting_directory(tmp_path, fmt, rows):
     assert trace.replay()[1].files == {"/c/work/app/src/calc.py": "ok"}
 
 
+def test_codex_sibling_forks_keep_distinct_ids_in_the_same_directory():
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    for child_id in ("fork-a", "fork-b"):
+        rows = [
+            {"type": "session_meta", "payload": {"id": child_id, "cwd": "/repo"}},
+            {"type": "session_meta", "payload": {"id": "parent", "cwd": "/repo"}},
+        ]
+        assert codex_to_atif(rows, "rollout.jsonl")["session_id"] == child_id
+
+
+def test_codex_nested_fork_keeps_instructions_without_inheriting_cwd():
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    rows = [
+        {"type": "session_meta", "payload": {"id": "child"}},
+        {"type": "session_meta", "payload": {"id": "parent", "cwd": "/parent"}},
+        {"type": "turn_context", "payload": {"model": "example"}},
+        {
+            "type": "session_meta",
+            "payload": {"id": "root", "cwd": "/root", "base_instructions": {"text": "Run tests"}},
+        },
+    ]
+    trace = codex_to_atif(rows, "fork.jsonl")
+    assert trace["session_id"] == "child"
+    assert trace["extra"]["cwd"] is None
+    assert [(step["source"], step["message"]) for step in trace["steps"]] == [
+        ("system", "Run tests")
+    ]
+
+
 def test_codex_fork_keeps_its_own_starting_directory_and_session_id():
     from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
 
