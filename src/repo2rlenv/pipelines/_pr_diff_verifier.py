@@ -76,20 +76,92 @@ import urllib.request
 # Parsing helpers (shared by multiple components)
 # ---------------------------------------------------------------------------
 
-_DIFF_HEADER_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)$")
+_DIFF_HEADER = "diff --git "
+_HEADER_PATHS_RE = re.compile(r"a/(\S+) b/(\S+)")
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _FILE_MARKER_RE = re.compile(r"^(?:---|\+\+\+) ")
-_INDEX_RE = re.compile(r"^index ")
+_QUOTED_PATH_RE = re.compile(r'"(?:[^"\\]|\\(?:[abtnvfr"\\]|[0-3][0-7]{2}))+"')
+
+
+def _git_path(raw: str) -> str | None:
+    """Decode a path as Git prints it; ``None`` if its quoting is malformed.
+
+    Git quotes a name with a special or non-ASCII character and writes its
+    UTF-8 bytes as octal escapes: ``"caf\\303\\251.py"``.
+    """
+    if not raw.startswith('"'):
+        return raw or None
+    if not _QUOTED_PATH_RE.fullmatch(raw):
+        return None
+    name = raw[1:-1].encode("utf-8").decode("unicode_escape").encode("latin-1")
+    # Bytes that aren't UTF-8 stay distinct instead of collapsing into one name.
+    return name.decode("utf-8", "surrogateescape")
+
+
+def _header_path(names: str) -> str | None:
+    """The new path in ``a/<old> b/<new>``, or ``None`` if it is ambiguous.
+
+    Names with spaces are not quoted, so the split is only certain when both
+    sides are the same file. Git spells out renames and copies separately.
+    """
+    middle = len(names) // 2
+    if names[middle : middle + 1] == " ":
+        old, new = _git_path(names[:middle]), _git_path(names[middle + 1 :])
+        if old and new:
+            if old.startswith("a/") and new.startswith("b/") and old[2:] == new[2:]:
+                return new[2:] or None
+            if old == new:  # diff.noprefix
+                return new
+    m = _HEADER_PATHS_RE.fullmatch(names)
+    return m.group(2) if m else None
+
+
+def _read_diff(diff: str) -> tuple[dict[str, list[tuple[int, int]]], list[str], int]:
+    """Return ``(hunks, lines, changes)`` of a unified diff.
+
+    ``hunks`` maps each touched file to its pre-change line ranges. A file whose
+    name can't be read is kept under its whole header line, so it still counts
+    but can't pass for another file.
+
+    ``lines`` holds the +/- lines and the ``---`` / ``+++`` file markers, and
+    ``changes`` counts the former. Inside a hunk the header's line counts decide,
+    because a deleted ``-- comment`` looks just like a file marker.
+    """
+    files: list[tuple[str, list[tuple[int, int]]]] = []
+    lines: list[str] = []
+    changes = old_left = new_left = 0
+    # Not splitlines(): a form feed or U+2028 inside a line doesn't end it.
+    for line in diff.split("\n"):
+        sign = line[:1]
+        if (old_left > 0 or new_left > 0) and sign in ("", " ", "+", "-", "\\"):
+            old_left -= sign in ("", " ", "-")
+            new_left -= sign in ("", " ", "+")
+            if sign in ("+", "-"):
+                lines.append(line)
+                changes += 1
+        elif line.startswith(_DIFF_HEADER):
+            old_left = new_left = 0
+            files.append((_header_path(line[len(_DIFF_HEADER) :]) or line, []))
+        elif m := _HUNK_HEADER_RE.match(line):
+            start, old_left, new_left = int(m[1]), int(m[2] or "1"), int(m[4] or "1")
+            if files:
+                files[-1][1].append((start, start + max(old_left - 1, 0)))
+        elif _FILE_MARKER_RE.match(line):
+            lines.append(line.split("\t")[0].strip())
+        elif sign in ("+", "-"):
+            lines.append(line)
+            changes += 1
+        elif files and line.startswith(("rename to ", "copy to ")):
+            files[-1] = (_git_path(line.split(" to ", 1)[1]) or files[-1][0], files[-1][1])
+    hunks: dict[str, list[tuple[int, int]]] = {}
+    for path, ranges in files:
+        hunks.setdefault(path, []).extend(ranges)
+    return hunks, lines, changes
 
 
 def file_paths(diff: str) -> set[str]:
     """Return the set of ``b/<path>`` paths touched by a unified diff."""
-    paths: set[str] = set()
-    for line in diff.splitlines():
-        m = _DIFF_HEADER_RE.match(line)
-        if m:
-            paths.add(m.group(2))
-    return paths
+    return set(_read_diff(diff)[0])
 
 
 def hunk_ranges(diff: str) -> dict[str, list[tuple[int, int]]]:
@@ -100,21 +172,7 @@ def hunk_ranges(diff: str) -> dict[str, list[tuple[int, int]]]:
     also count the lines each patch added or removed further up the file.
     A pure insertion (``-N,0``) is the single point ``(N, N)``.
     """
-    out: dict[str, list[tuple[int, int]]] = {}
-    current_file: str | None = None
-    for line in diff.splitlines():
-        m = _DIFF_HEADER_RE.match(line)
-        if m:
-            current_file = m.group(2)
-            out.setdefault(current_file, [])
-            continue
-        m = _HUNK_HEADER_RE.match(line)
-        if m and current_file is not None:
-            old_start = int(m.group(1))
-            old_count = int(m.group(2) or "1")
-            end = old_start + max(old_count - 1, 0)
-            out[current_file].append((old_start, end))
-    return out
+    return _read_diff(diff)[0]
 
 
 def _normalize_changes_only(diff: str) -> list[str]:
@@ -129,19 +187,7 @@ def _normalize_changes_only(diff: str) -> list[str]:
     stays in the comparison; normalizes off the tab+timestamp suffix git
     sometimes appends.
     """
-    out: list[str] = []
-    for line in diff.splitlines():
-        if _DIFF_HEADER_RE.match(line) or _INDEX_RE.match(line):
-            continue
-        if _HUNK_HEADER_RE.match(line):
-            continue
-        if _FILE_MARKER_RE.match(line):
-            out.append(line.split("\t")[0].strip())
-            continue
-        # +/- lines (actual changes)
-        if line.startswith("+") or line.startswith("-"):
-            out.append(line)
-    return out
+    return _read_diff(diff)[1]
 
 
 # ---------------------------------------------------------------------------
@@ -155,20 +201,8 @@ def format_valid(predicted: str) -> float:
     Requires both a ``diff --git`` header and at least one real +/- line
     (not the ``---`` / ``+++`` file-marker lines).
     """
-    if not predicted.strip():
-        return 0.0
-    has_header = False
-    has_change = False
-    for line in predicted.splitlines():
-        if _DIFF_HEADER_RE.match(line):
-            has_header = True
-        elif (line.startswith("+") or line.startswith("-")) and not line.startswith(
-            ("+++ ", "--- ")
-        ):
-            has_change = True
-        if has_header and has_change:
-            return 1.0
-    return 0.0
+    hunks, _, changes = _read_diff(predicted)
+    return 1.0 if hunks and changes else 0.0
 
 
 def file_targeting(oracle: str, predicted: str) -> float:
@@ -199,11 +233,7 @@ def file_targeting(oracle: str, predicted: str) -> float:
 
 def _count_loc_changes(diff: str) -> int:
     """Number of real +/- lines (excluding file-marker lines)."""
-    n = 0
-    for line in diff.splitlines():
-        if (line.startswith("+") or line.startswith("-")) and not line.startswith(("+++ ", "--- ")):
-            n += 1
-    return n
+    return _read_diff(diff)[2]
 
 
 def size_sanity(oracle: str, predicted: str) -> float:

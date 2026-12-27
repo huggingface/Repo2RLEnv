@@ -8,11 +8,15 @@ without spinning up Docker.
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
 from unittest import mock
 
 import pytest
 
+from repo2rlenv.pipelines._pr_diff_capture import capture
 from repo2rlenv.pipelines._pr_diff_verifier import (
+    _count_loc_changes,
     _judge_config_from_env,
     _normalize_changes_only,
     combine,
@@ -818,3 +822,194 @@ def test_similarity_stays_fast_on_repeated_lines():
     assert 0 <= value <= 1
     # Exact matching takes ~35 s on this input; the fallback is near-instant.
     assert time.monotonic() - start < 5
+
+
+# ---------------------------------------------------------------------------
+# File names and changed lines as Git writes them
+# ---------------------------------------------------------------------------
+
+
+def _git_diff(repo: Path, base: dict[str, str], edited: dict[str, str | None]) -> str:
+    """Commit ``base``, apply ``edited`` (``None`` deletes) and capture the patch."""
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=Example", "-c", "user.email=example@example.com"]
+        command = ["git", "-C", str(repo), *identity, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+    def write(files: dict[str, str | None]) -> None:
+        for name, content in files.items():
+            path = repo / name
+            if content is None:
+                path.unlink()
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content.encode())
+
+    repo.mkdir()
+    write(base)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    write(edited)
+    return capture(repo, git("rev-parse", "HEAD").strip()).decode()
+
+
+_NAMES = [
+    "src/a.py",
+    "My App/b.py",
+    "café.py",
+    "中文 file.py",
+    'say "hi".py',
+    "back\\slash.py",
+    "tab\there.py",
+    "trailing ",
+    "x b/x",
+    "zz b/src/a.py",
+]
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_git_file_name_is_read_back(tmp_path: Path, name: str) -> None:
+    diff = _git_diff(tmp_path / "r", {name: "1\n2\n"}, {name: "1\nTWO\n"})
+    assert file_paths(diff) == {name}
+    assert hunk_ranges(diff) == {name: [(1, 2)]}
+    assert format_valid(diff) == 1.0
+
+
+@pytest.mark.parametrize("name", ["My App/b.py", "café.py"])
+def test_git_new_deleted_empty_and_renamed_files(tmp_path: Path, name: str) -> None:
+    text = "".join(f"line {i}\n" for i in range(20))
+    moved = f"moved {name}"
+    new = _git_diff(tmp_path / "new", {"x": "1\n"}, {name: "1\n2\n"})
+    assert hunk_ranges(new) == {name: [(0, 0)]}
+    deleted = _git_diff(tmp_path / "deleted", {name: "1\n2\n"}, {name: None})
+    assert hunk_ranges(deleted) == {name: [(1, 2)]}
+    empty = _git_diff(tmp_path / "empty", {"x": "1\n"}, {name: ""})
+    assert hunk_ranges(empty) == {name: []}
+    binary = _git_diff(tmp_path / "binary", {name: "\0a"}, {name: "\0b"})
+    assert hunk_ranges(binary) == {name: []}
+    renamed = _git_diff(tmp_path / "renamed", {name: text}, {name: None, moved: text})
+    assert "rename to " in renamed
+    assert hunk_ranges(renamed) == {moved: []}
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("a/My App/run b/My App/run\nold mode 100644\nnew mode 100755", "My App/run"),
+        ("a/old name b/new name\ncopy from old name\ncopy to new name", "new name"),
+        ('a/x "b/caf\\303\\251"\nrename from x\nrename to "caf\\303\\251"', "café"),
+        ("a/x b/x b/x b/x\nrename from x\nrename to x b/x b/x", "x b/x b/x"),
+        ("My App/b.py My App/b.py", "My App/b.py"),  # diff.noprefix
+        ("b/x.py b/x.py", "b/x.py"),  # diff.noprefix, in a folder named b
+    ],
+)
+def test_file_paths_from_header_lines(header: str, expected: str) -> None:
+    assert file_paths(f"diff --git {header}\n") == {expected}
+
+
+def test_unreadable_name_counts_but_matches_no_other_file() -> None:
+    hunk = "@@ -1 +1 @@\n-old\n+new\n"
+    readable = f"diff --git a/z b/z\n{hunk}"
+    unreadable = [
+        f'diff --git "a/caf\\x" "b/caf\\x"\n{hunk}',  # not an escape Git writes
+        f"diff --git a/x b/y b/z\n{hunk}",  # two ways to split, and no rename lines
+    ]
+    for diff in unreadable:
+        for other in [readable, *(d for d in unreadable if d != diff)]:
+            assert file_targeting(diff, other) == file_targeting(other, diff) == 0.0
+            assert region_overlap(diff, other) == region_overlap(other, diff) == 0.0
+
+
+def test_names_that_are_not_utf8_stay_distinct() -> None:
+    names = [r"\351.py", r"\350.py", r"\303\251.py"]
+    paths = [file_paths(f'diff --git "a/{n}" "b/{n}"\n') for n in names]
+    assert len(set.union(*paths)) == 3
+
+
+def test_changed_lines_that_look_like_file_markers_count(tmp_path: Path) -> None:
+    base = {"a.sql": "-- one\n-- two\nselect 1;\n", "b.sql": "select 1;\n"}
+    edited = {"a.sql": "++ three\nselect 1;\n", "b.sql": "select 2;\n"}
+    diff = _git_diff(tmp_path / "r", base, edited)
+    assert "\n--- one\n--- two\n+++ three\n" in diff
+    assert _count_loc_changes(diff) == 5
+    assert hunk_ranges(diff) == {"a.sql": [(1, 3)], "b.sql": [(1, 1)]}
+    assert format_valid("diff --git a/x b/x\n@@ -1 +0,0 @@\n--- note\n") == 1.0
+
+
+@pytest.mark.parametrize(
+    ("hunks", "expected"),
+    [
+        ("@@ -0,0 +1 @@\n+++ i;\n", 1),  # new file with one line, `++ i;`
+        ("@@ -1 +1 @@\n-end\n\\ No newline at end of file\n+++ i;\n", 2),
+        # The next file's markers are not changes, with or without a Git header.
+        ("@@ -1 +1 @@\n-old\n+new\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-old\n+new\n", 4),
+        ("@@ -1,3 +1,3 @@\ndiff --git a/y b/y\n--- a/y\n+++ b/y\n", 0),
+    ],
+)
+def test_changed_lines_end_with_the_hunk(hunks: str, expected: int) -> None:
+    assert _count_loc_changes(f"diff --git a/x b/x\n--- a/x\n+++ b/x\n{hunks}") == expected
+
+
+def test_hunk_ranges_keeps_both_sections_of_a_type_change() -> None:
+    """Git writes a file replaced by a symlink as a deletion and a new file."""
+    deleted = "diff --git a/x b/x\n@@ -1,3 +0,0 @@\n-1\n-2\n-3\n"
+    created = "diff --git a/x b/x\n@@ -0,0 +1 @@\n+target\n"
+    assert hunk_ranges(deleted + created) == {"x": [(1, 3), (0, 0)]}
+
+
+def test_only_a_newline_ends_a_changed_line(tmp_path: Path) -> None:
+    """A page break or U+2028 inside a line must not shift the hunk's count."""
+    diff = _git_diff(
+        tmp_path / "r",
+        {"x": "-- a\f-- b\u2028c\n-- d\nend"},
+        {"x": "end\n"},
+    )
+    assert "\\ No newline at end of file" in diff
+    assert _count_loc_changes(diff) == 4  # two comments, and `end` gains its newline
+    assert "--- d" in _normalize_changes_only(diff)
+
+
+def _reward(tmp_path: Path, monkeypatch, oracle: str, predicted: str) -> dict:
+    from repo2rlenv.pipelines import _pr_diff_verifier as verifier
+
+    monkeypatch.setattr(verifier, "llm_judge", lambda **kwargs: (0.8, "ok"))
+    monkeypatch.setattr(verifier, "_read_weights_from_env", lambda: verifier._DEFAULT_WEIGHTS)
+    return _run_main(tmp_path, oracle, predicted)
+
+
+def test_reward_for_editing_the_wrong_spaced_file(tmp_path: Path, monkeypatch) -> None:
+    """Both patches fix src/a.py. The oracle also edits b.py, the prediction z.py."""
+    base = dict.fromkeys(["src/a.py", "My App/b.py", "My App/z.py"], "x\ny\n")
+    fix = {"src/a.py": "x\nY\n"}
+    oracle = _git_diff(tmp_path / "o", base, {**fix, "My App/b.py": "x\nY\n"})
+    predicted = _git_diff(tmp_path / "p", base, {**fix, "My App/z.py": "x\nY\n"})
+    result = _reward(tmp_path, monkeypatch, oracle, predicted)
+    assert result["components"] == {
+        "format_valid": 1.0,
+        "size_sanity": 1.0,  # 4 changed lines each
+        "file_targeting": 0.5,  # one shared, one missed, one extra: 2 / (2 + 1 + 1)
+        "region_overlap": 0.5,  # one of the oracle's two hunks
+        "similarity": 0.75,  # 8 lines each, all but z.py's two markers match
+        "llm_judge": 0.8,
+    }
+    # 0.08 + 0.12 * 0.5 + 0.20 * 0.5 + 0.10 * 0.75 + 0.50 * 0.8
+    assert result["final_reward"] == pytest.approx(0.715)
+
+
+def test_deleted_sql_comments_do_not_trigger_the_size_cap(tmp_path: Path, monkeypatch) -> None:
+    """Both delete 30 comments. The oracle adds 3 lines, the prediction 31."""
+    base = {"q.sql": "".join(f"-- note {i}\n" for i in range(30)) + "select 0;\n"}
+
+    def added(count: int) -> dict[str, str]:
+        return {"q.sql": "select 0;\n" + "".join(f"select {i + 1};\n" for i in range(count))}
+
+    oracle = _git_diff(tmp_path / "o", base, added(3))
+    predicted = _git_diff(tmp_path / "p", base, added(31))
+    result = _reward(tmp_path, monkeypatch, oracle, predicted)
+    assert result["components"]["size_sanity"] == pytest.approx(33 / 61, abs=1e-6)
+    # 35 and 63 lines with the markers; the oracle's 35 all match.
+    assert result["components"]["similarity"] == pytest.approx(2 * 35 / 98, abs=1e-6)
+    expected = 0.08 * 33 / 61 + 0.12 + 0.20 + 0.10 * 70 / 98 + 0.50 * 0.8
+    assert result["final_reward"] == pytest.approx(expected, abs=1e-6)  # 0.834707, not 0.40
