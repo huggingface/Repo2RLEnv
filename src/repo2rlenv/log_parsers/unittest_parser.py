@@ -8,7 +8,7 @@ ellipsis:
     test_error (tests.test_math.MathTests.test_error) ... ERROR
     test_skipped (tests.test_math.MathTests.test_skipped) ... skipped 'later'
 
-Two shapes need care:
+Three shapes need care:
 
   * A test with a docstring prints the name, then the docstring and the
     status on the NEXT line, because `getDescription` joins them with a
@@ -21,6 +21,9 @@ Two shapes need care:
     FAIL_TO_PASS with a name that never appears again. Named subtests add a
     message before their parameters (`[edge case] (value=(1, 2))`), so the
     whole suffix is matched loosely and discarded.
+  * A test that writes to the terminal, e.g. a log message, puts its output
+    after the ellipsis, and the status ends up alone on a later line. It
+    belongs to the test that was still running.
 
 Test names are canonicalized to the dotted id you could re-run, so the key
 is stable across Python versions: 3.11+ prints the full path inside the
@@ -59,6 +62,8 @@ _STATUS_WORDS: dict[str, TestStatus] = {
 
 # Failure blocks below the run repeat each name: `FAIL: test_x (pkg.Class.test_x)`.
 _BLOCK_RE = re.compile(r"^(?P<status>FAIL|ERROR):\s+(?P<name>.+?)\s*$")
+# The rules around the failure blocks and above the `Ran N tests` footer.
+_SEPARATORS = ("=" * 70, "-" * 70)
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -117,6 +122,8 @@ def parse_unittest(log: str) -> dict[str, TestStatus]:
 
     # A name printed without a status is only claimed by the very next line.
     pending: str | None = None
+    # The test whose line has no status yet, because of output or subtests.
+    running: str | None = None
     for raw in log.split("\n"):
         if "\x1b" in raw:
             raw = _ANSI_RE.sub("", raw)
@@ -130,26 +137,35 @@ def parse_unittest(log: str) -> dict[str, TestStatus]:
         head, sep, tail = _split_result(stripped)
         if sep:
             m = _NAME_RE.match(head)
-            if m:
-                status = _status_for(tail)
-                if status is None:
-                    # Parent of subtests: its own results follow, indented.
-                    continue
-                _record(out, _canonical(m["method"], m["dotted"]), status)
-            elif claimed is not None:
-                # `<docstring> ... ok` for the name on the previous line.
+            # `<docstring> ... ok` belongs to the name on the previous line.
+            name = _canonical(m["method"], m["dotted"]) if m else claimed
+            if name is not None:
                 status = _status_for(tail)
                 if status is not None:
-                    _record(out, claimed, status)
+                    _record(out, name, status)
+                running = name if status is None else None
             continue
 
         if stripped.endswith(" ..."):
             # Parent of subtests (`test_x (pkg.C.test_x) ... `): not a docstring header.
+            m = _NAME_RE.match(stripped.removesuffix(" ..."))
+            if m:
+                running = _canonical(m["method"], m["dotted"])
             continue
+
+        if running is not None:
+            status = _status_for(stripped)
+            if status is not None:
+                # Keep the test open: it may have printed this word itself.
+                _record(out, running, status)
+                continue
+            if stripped.startswith(_SEPARATORS):
+                running = None
 
         m = _NAME_RE.match(stripped)
         if m:
             pending = _canonical(m["method"], m["dotted"])
+            running = None
             continue
 
         m = _BLOCK_RE.match(line)
