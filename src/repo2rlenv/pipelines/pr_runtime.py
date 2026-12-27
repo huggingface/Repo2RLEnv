@@ -1142,6 +1142,7 @@ def _count_new_test_funcs(test_patch: str) -> int:
     return sum(1 for line in test_patch.splitlines() if _NEW_TEST_FUNC_RE.match(line))
 
 
+_GO_TEST_ARGS_RE = re.compile(r"(\s+(?:--?args|--)(?:\s|$))")
 _PYTEST_COMMAND_RE = re.compile(r"\b(?:pytest|py[.]test)\b")
 
 
@@ -1222,7 +1223,7 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
         elif re.search(r"\bgo\s+test\b", cleaned):
             # Go accepts both one- and two-dash flags. Everything after -args,
             # --args or -- belongs to the test binary and must stay unchanged.
-            parts = re.split(r"(\s+(?:--?args|--)(?:\s|$))", cleaned, maxsplit=1)
+            parts = _GO_TEST_ARGS_RE.split(cleaned, maxsplit=1)
             driver = re.sub(
                 r"\s+--?json(?:=(?:true|false|True|False|TRUE|FALSE|t|f|T|F|1|0))?(?=\s|$)",
                 "",
@@ -1384,17 +1385,20 @@ def targeted_test_cmds_for_pr(test_cmds: list[str], test_files: list[str]) -> li
 
         # --- go test ---
         elif re.search(r"\bgo\s+test\b", cmd) and go_pkgs:
-            # Replace `./...` with the targeted packages; if neither is present,
-            # append the packages
-            if "./..." in cmd and re.search(r"\bcd\s", cmd):
+            # Target only the driver. Anything after -args, --args or -- is
+            # passed to the test binary, including a literal ./... argument.
+            parts = _GO_TEST_ARGS_RE.split(cmd, maxsplit=1)
+            driver = parts[0]
+            if "./..." in driver and re.search(r"\bcd\s", driver):
                 # Unquoted, so the substitution expands to one argument per package.
-                cmd = re.sub(
-                    r"""(["']?)\./\.\.\.\1""", lambda _: _go_packages_under_cwd(go_pkgs), cmd
+                parts[0] = re.sub(
+                    r"""(["']?)\./\.\.\.\1""", lambda _: _go_packages_under_cwd(go_pkgs), driver
                 )
-            elif "./..." in cmd:
-                cmd = cmd.replace("./...", " ".join(go_pkgs))
-            elif not re.search(r"\b\./\S+\b", cmd):
-                cmd = cmd.rstrip() + " " + " ".join(go_pkgs)
+            elif "./..." in driver:
+                parts[0] = driver.replace("./...", " ".join(go_pkgs))
+            elif not re.search(r"""\bgo\s+test\b.*\s["']?\./""", driver):
+                parts[0] = driver.rstrip() + " " + " ".join(go_pkgs)
+            cmd = "".join(parts)
 
         # --- jest / npx jest / mocha / vitest ---
         elif re.search(r"\b(?:jest|mocha|vitest)\b", cmd) and js_files:
