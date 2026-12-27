@@ -10,8 +10,8 @@ _STARTED = []
 
 
 class _Sandbox:
-    def __init__(self, name, platform="linux/amd64"):
-        self.name, self.platform = name, platform
+    def __init__(self, name, platform="linux/amd64", network=None):
+        self.name, self.platform, self.network = name, platform, network
         self.container_id = name
         self.committed, self.cleaned = [], False
 
@@ -23,8 +23,8 @@ class _Sandbox:
         self.cleaned = True
 
 
-def _fake_start(image, repo_dir, *, platform):
-    sandbox = _Sandbox(f"stage{len(_STARTED)}", platform)
+def _fake_start(image, repo_dir, *, platform, network):
+    sandbox = _Sandbox(f"stage{len(_STARTED)}", platform, network)
     sandbox.image = image
     _STARTED.append(sandbox)
     return sandbox
@@ -48,13 +48,14 @@ def test_fresh_mode_snapshots_once_and_gives_each_stage_its_own_container(monkey
         "run",
         lambda args, **kwargs: docker.append(args[1:]) or subprocess.CompletedProcess(args, 0),
     )
-    anchor = _Sandbox("anchor", platform="linux/arm64")
+    anchor = _Sandbox("anchor", platform="linux/arm64", network="none")
     host = validate._StageHost(anchor, fresh=True)
     first, second = host.stage(), host.stage()
     assert first is not second and first is not anchor
     assert len(anchor.committed) == 1  # one snapshot per candidate
     assert {s.image for s in (first, second)} == set(anchor.committed)
     assert first.platform == "linux/arm64"
+    assert first.network == second.network == "none"  # a stage can't regain the network
     assert first.cleaned and not second.cleaned  # the previous stage is discarded
     assert host.reader() is second  # mutants read the latest stage's tree
     host.close()

@@ -242,10 +242,13 @@ class DockerSandbox:
         with DockerSandbox.start(...) as sb: ...
     """
 
-    def __init__(self, container_id: str, repo_mount: str, platform: str):
+    def __init__(
+        self, container_id: str, repo_mount: str, platform: str, network: str | None = None
+    ):
         self.container_id = container_id
         self.repo_mount = repo_mount
         self.platform = platform
+        self.network = network
         self._alive = True
 
     @classmethod
@@ -259,6 +262,7 @@ class DockerSandbox:
         env: dict[str, str] | None = None,
         timeout: int = 600,
         on_phase=None,
+        network: str | None = None,
     ) -> DockerSandbox:
         if not is_docker_available():
             raise DockerError("Docker daemon is not running (or `docker` is not on PATH).")
@@ -318,6 +322,8 @@ class DockerSandbox:
             "-w",
             workdir,
         ]
+        if network is not None:
+            args.extend(["--network", network])
         for k, v in (env or {}).items():
             args.extend(["-e", f"{k}={v}"])
         args.extend([base_image, "sleep", "infinity"])
@@ -345,7 +351,12 @@ class DockerSandbox:
                 on_phase("sandbox_done", {"detail": name})
             except Exception:
                 pass
-        return cls(container_id=cid, repo_mount=str(repo_dir.resolve()), platform=platform)
+        return cls(
+            container_id=cid,
+            repo_mount=str(repo_dir.resolve()),
+            platform=platform,
+            network=network,
+        )
 
     def exec(self, command: str, *, timeout: int = 300) -> ExecResult:
         """Run a shell command inside the container. State persists across calls."""

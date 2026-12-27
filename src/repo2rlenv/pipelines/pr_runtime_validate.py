@@ -174,7 +174,13 @@ class _StageHost:
         with tempfile.TemporaryDirectory(prefix="r2e-stage-") as directory:
             marker = Path(directory)
             (marker / ".keep").write_text("")
-            self.current = DockerSandbox.start(self.image, marker, platform=self.sandbox.platform)
+            self.current = DockerSandbox.start(
+                self.image,
+                marker,
+                platform=self.sandbox.platform,
+                # A stage must not regain the network its candidate was denied.
+                network=self.sandbox.network,
+            )
         return self.current
 
     def reader(self) -> DockerSandbox:
