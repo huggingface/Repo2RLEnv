@@ -230,6 +230,19 @@ def test_failed_file_tools_do_not_create_a_repair(tool, args):
     assert Repair().find_candidates(trace) == []
 
 
+@pytest.mark.parametrize("extra", [None, {"is_error": False}, {"is_error": "false"}, "opaque"])
+def test_replay_skips_only_the_failed_call_in_a_step(extra):
+    step = tool_step(2, "Write", {"path": "/a", "content": "a"}, "denied", is_error=True)
+    other = tool_step(3, "Write", {"path": "/b", "content": "b"}, "ok")
+    step["tool_calls"].extend(other["tool_calls"])
+    # Results can arrive in a different order from the calls.
+    result = other["observation"]["results"][0]
+    result["extra"] = extra
+    step["observation"]["results"].insert(0, result)
+
+    assert trajectory(step).replay()[1].files == {"/b": "b"}
+
+
 @pytest.mark.parametrize("lost_before", [False, True])
 def test_repair_rejects_apparent_deletion_or_addition_of_a_lost_file(lost_before):
     # The edit refers to content missing from the recording.
