@@ -145,10 +145,20 @@ and `.env.example`. Harbor is a separate CLI: pass its needed variables explicit
 
 ## Platform support
 
-Use Linux or macOS; WSL is the Windows route for full controller workflows.
-Native Windows CI covers CLI startup, discovery, emission and static checks.
-It does not establish full remote-controller portability. Choosing a cloud worker
-does not remove the controller's host requirements.
+Run Tasksmith, research recipes and the quality loop on Linux, macOS or WSL.
+Even with a [remote worker](guides/remote-execution.mdx#limits), the controller
+runs on your machine.
+
+On native Windows, CI installs the base wheel and [checks the CLI](https://github.com/huggingface/Repo2RLEnv/blob/main/tests/check_cli_install.py).
+
+| `repo2rlenv` command | What the check does |
+|---|---|
+| `--version` | Compares the CLI output with the installed package version. |
+| `--help` | Checks that `generate` appears in the command list. |
+| `pipelines list`, `pipelines describe` | Reads the catalog and each implemented recipe in JSON format. |
+| `validate PATH --deep` | Checks a local task written by the Python emitter. |
+| `tasksmith`, `quality` | Opens help and checks the JSON error from `show` for a missing path. |
+| `generate`, `push`, `pull` | Opens help only. |
 
 ## Verify your install
 
