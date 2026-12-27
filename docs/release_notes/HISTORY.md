@@ -24,8 +24,11 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   verifiers. Thanks to @JYunth ([#376](https://github.com/huggingface/Repo2RLEnv/pull/376)).
 - **Validation results on the Hub.** `push` stops when checksums in a validated
   `manifest.json` don't match the files being published. `pull` compares them
-  after download, and `pull --verify` fails unless every task matches. See
+  after download, and `pull --verify` fails unless every task has checksums and
+  they all match. Files without a checksum aren't checked. See
   [Validation results](../guides/publishing.mdx#validation-results).
+- **Hub downloads.** `pull --force` keeps the old copy of a Hub dataset until the
+  new one has been downloaded and checked.
 - **Batch processing.** `validate` reports malformed `task` and `metadata` tables
   and continues checking the next task. Trajectory conversion skips JSONL values
   that aren't objects and counts them in `unparsed_lines`. Thanks to @Pybsama

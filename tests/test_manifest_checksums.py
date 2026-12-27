@@ -361,6 +361,58 @@ def test_verify_fails_before_any_task_is_written(tmp_path: Path, hub: dict) -> N
     assert list(tmp_path.iterdir()) == []
 
 
+def _existing_copy(root: Path) -> dict[str, bytes]:
+    """A dataset pulled earlier: one task the Hub still has, one it doesn't, and a note."""
+    _task(root, "a", {"tests/verifier.py": b"earlier copy"})
+    _task(root, "gone")
+    (root / "notes.txt").write_bytes(b"mine")
+    return _files(root)
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("failure", ["mismatch", "download", "empty"])
+def test_a_failed_pull_keeps_the_existing_copy(
+    tmp_path: Path, hub: dict, monkeypatch: pytest.MonkeyPatch, failure: str, force: bool
+) -> None:
+    before = _existing_copy(tmp_path)
+
+    def download(*, local_dir: str, **_k) -> str:
+        if failure == "download":
+            (Path(local_dir) / "tasks/a").mkdir(parents=True)
+            raise ConnectionError("interrupted")
+        (Path(local_dir) / "tasks").mkdir(parents=True)
+        return local_dir
+
+    if failure != "mismatch":
+        monkeypatch.setattr("huggingface_hub.snapshot_download", download)
+    with pytest.raises((RuntimeError, ConnectionError)):
+        pull_from_hub("o/d", tmp_path, revision="new", force=force, verify=True)
+    assert _files(tmp_path) == before
+    assert not (tmp_path / ".r2e_snapshot").exists()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_force_replaces_the_existing_copy_after_a_verified_pull(
+    tmp_path: Path, hub: dict, force: bool
+) -> None:
+    _existing_copy(tmp_path)
+    pull_from_hub("o/d", tmp_path, revision="old", force=force, verify=True)
+    names = {path.split("/")[0] for path in _files(tmp_path)}
+    assert names == ({"a", "b"} if force else {"a", "b", "gone", "notes.txt"})
+    assert (tmp_path / "a/tests/verifier.py").read_bytes() == FILES["tests/verifier.py"]
+
+
+def test_verified_does_not_cover_unlisted_files(tmp_path: Path) -> None:
+    """The documented limit: only recorded checksums are compared."""
+    task = _task(tmp_path, "a")
+    (task / "environment/docker-compose.yaml").write_bytes(b"added later")
+    assert check_manifest(_manifest("a"), {"a": task}).status == "verified"
+
+
 def test_verify_fails_when_nothing_is_recorded(
     tmp_path: Path, hub: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

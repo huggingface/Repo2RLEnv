@@ -1431,7 +1431,8 @@ def _dispatch(argv: list[str]) -> int:
     pl.add_argument(
         "--verify",
         action="store_true",
-        help="(HF only) fail unless every task has manifest checksums and they all match",
+        help="(HF only) fail unless every task has manifest checksums and they all match; "
+        "files without a checksum are not checked",
     )
     pl.set_defaults(func=cmd_pull)
 

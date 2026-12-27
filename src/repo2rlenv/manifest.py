@@ -1,8 +1,9 @@
 """Compare the file checksums in a dataset's ``manifest.json`` with its files.
 
 An enriched manifest records oracle results next to a SHA-256 for each task file
-they apply to (``tasks[].checksums``). A match shows only that these are the files
-the manifest describes. It doesn't show that a task is sound or its grader fair.
+they apply to (``tasks[].checksums``). Only the listed files are compared, so a match
+doesn't cover a task's other files. Nor does it show that a task is sound or its
+grader fair.
 """
 
 from __future__ import annotations

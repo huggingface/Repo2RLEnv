@@ -682,11 +682,13 @@ def pull_from_hub(
         local_dir: where to materialize the flattened tasks.
         auth: optional AuthSpec; falls back to env-resolved HF token.
         task: if set, fetch only that single task subdir (faster, smaller).
-        force: re-download even if a local snapshot already exists.
+        force: replace everything in `local_dir`. The old copy is deleted only
+            after the download, and any verification, has succeeded.
         revision: specific git ref on the Hub dataset (tag / branch / commit).
             None ⇒ default branch / latest commit.
         verify: raise unless every pulled task has recorded checksums that match.
-            The result is reported in `manifest_check` either way.
+            Files without a recorded checksum are not checked. The result is
+            reported in `manifest_check` either way.
 
     Returns a PullResult with the count of task directories materialized.
     """
@@ -696,8 +698,6 @@ def pull_from_hub(
     token = resolve_hf_token(auth)
     # token is optional for public datasets; pass-through if present
 
-    if force and local_dir.exists():
-        shutil.rmtree(local_dir)
     local_dir.mkdir(parents=True, exist_ok=True)
 
     allow_patterns = None
@@ -755,6 +755,11 @@ def pull_from_hub(
                     or f"none recorded for {len(manifest_check.unchecked)} task(s)"
                 )
             )
+
+        if force and pulled:
+            for old in local_dir.iterdir():
+                if old != snapshot_dir:
+                    _remove_scratch_path(old)
 
         task_count = 0
         for child in pulled:
