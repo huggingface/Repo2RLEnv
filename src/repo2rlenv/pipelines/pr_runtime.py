@@ -1164,6 +1164,44 @@ _GO_TEST_ARGS_RE = re.compile(r"(\s+(?:--?args|--)(?:\s|$))")
 _PYTEST_COMMAND_RE = re.compile(r"\b(?:pytest|py[.]test)\b")
 
 
+# Keep offsets into the original command. Rejoining shlex tokens would strip
+# quoting from filters and shell operators.
+_QUOTED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""")
+_PYTEST_REPORT_RE = re.compile(r"\s-r(?:=|\s+)?([a-zA-Z]+)(?=\s|$)")
+_PYTEST_VERBOSE_RE = re.compile(r"\s(?:-v+|--verbose)(?=\s|$)")
+
+
+def _normalize_pytest(cmd: str) -> str:
+    """Edit each pytest invocation independently, leaving quoted text and `--` arguments alone."""
+    masked = _QUOTED.sub(lambda m: "_" * len(m[0]), cmd)
+    edits: list[tuple[int, int, str]] = []
+    for part in re.finditer(r"[^;&|\n]+", masked):
+        runner = _PYTEST_COMMAND_RE.search(part[0])
+        if not runner or re.search(r"\bpip[\d.]*\s+install\b", part[0][: runner.start()]):
+            continue
+        offset = part.start() + runner.end()
+        args = re.split(r"\s--(?=\s|$)", part[0][runner.end() :], maxsplit=1)[0].rstrip()
+        for flag in re.finditer(r"\s+(?:--collect-only|--co|-q|--quiet)(?=\s|$)", args):
+            edits.append((offset + flag.start(), offset + flag.end(), ""))
+
+        verbose = _PYTEST_VERBOSE_RE.search(args)
+        # pytest only uses the last -r. Keep the caller's selections and add
+        # failures, errors and passes so live logging cannot hide their names.
+        reports = list(_PYTEST_REPORT_RE.finditer(args))
+        if reports:
+            last = reports[-1]
+            missing = "".join(c for c in "fEp" if c not in last[1])
+            edits.append((offset + last.start(1), offset + last.end(1), last[1] + missing))
+        if not verbose or not reports:
+            pos = offset + (verbose.end() if verbose else len(args))
+            flags = ("" if verbose else " -v") + ("" if reports else " -rfEp")
+            edits.append((pos, pos, flags))
+
+    for start, end, text in sorted(edits, reverse=True):
+        cmd = cmd[:start] + text + cmd[end:]
+    return cmd
+
+
 def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
     """Adapt bootstrap-recorded test commands for actual per-PR execution.
 
@@ -1177,6 +1215,8 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
         - Drop `--collect-only` / `--co` so pytest actually runs tests
         - Drop `-q` / `--quiet`: suppresses per-test names; cancels `-v` in pytest 9
         - Add `-v` if no verbosity flag is present
+        - Add `-rfEp`: also list passed tests in the summary, since live
+          logging and `-s` move the status off the test's verbose line
       python unittest / Django:
         - Add a verbosity flag when none is present, since these runners
           print only dots at the default level: `-v` for unittest, `-v 2`
@@ -1218,13 +1258,7 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
 
         # --- pytest ---
         if _PYTEST_COMMAND_RE.search(cleaned):
-            cleaned = re.sub(r"\s+--collect-only\b", "", cleaned)
-            cleaned = re.sub(r"\s+--co\b", "", cleaned)  # pytest's short form
-            # Strip -q/--quiet: it suppresses per-test names that the log parser needs.
-            # -q and -v cancel each other in pytest 9 (verbosity counter), so -q must go.
-            cleaned = re.sub(r"\s+(?:-q|--quiet)\b", "", cleaned)
-            if not re.search(r"\s-v\b|\s--verbose\b|-vv\b", cleaned):
-                cleaned = cleaned.rstrip() + " -v"
+            cleaned = _normalize_pytest(cleaned)
 
         # --- python unittest / Django (manage.py test, tests/runtests.py) ---
         elif re.search(r"\bunittest\b|manage\.py\s+test\b|runtests\.py", cleaned):
