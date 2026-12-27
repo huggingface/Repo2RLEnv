@@ -34,7 +34,7 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   The mutation check now rejects changes that skip passing tests.
   Thanks to @aminsamir45 ([#382](https://github.com/huggingface/Repo2RLEnv/pull/382)),
   @anticipate218 ([#392](https://github.com/huggingface/Repo2RLEnv/pull/392))
-  and @yuecao365 ([#384](https://github.com/huggingface/Repo2RLEnv/pull/384)) for the instruction checks below.
+  and @yuecao365 ([#384](https://github.com/huggingface/Repo2RLEnv/pull/384)) for `quality instruction-leaks`.
 - **Trajectory replay.** Import `.jsonl.zst` sessions on Python 3.14, replay
   PowerShell recordings with Windows drive paths, and avoid treating missing
   snapshots as edits. Thanks to @DX39062 ([#391](https://github.com/huggingface/Repo2RLEnv/pull/391)),
@@ -55,7 +55,7 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   @Pybsama ([#383](https://github.com/huggingface/Repo2RLEnv/pull/383),
   [#393](https://github.com/huggingface/Repo2RLEnv/pull/393)),
   @Atharva-cell-ops ([#388](https://github.com/huggingface/Repo2RLEnv/pull/388))
-  and @davidcelekli ([#381](https://github.com/huggingface/Repo2RLEnv/pull/381)) for the diff parsing fix below.
+  and @davidcelekli ([#381](https://github.com/huggingface/Repo2RLEnv/pull/381)) for handling spaces and quotes in diff paths.
 - **Repository selection.** GitLab projects keep their full parent groups.
   SWE-gen resolves issue links against the source PR. Commit runtime includes
   both boundary dates as full UTC days. Thanks to @therajchhetri, @Pybsama and
