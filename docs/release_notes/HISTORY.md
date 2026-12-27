@@ -29,6 +29,33 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   same base revision. Thanks to @whoashish115
   ([#373](https://github.com/huggingface/Repo2RLEnv/pull/373)) and @davidcelekli
   ([#379](https://github.com/huggingface/Repo2RLEnv/pull/379)).
+- **Offline quality checks.** `quality screen` groups saved Harbor attempts by
+  solver and task revision. It reports costs and keeps ungraded runs separate.
+  The mutation check now rejects changes that skip passing tests.
+  Thanks to @aminsamir45 ([#382](https://github.com/huggingface/Repo2RLEnv/pull/382)),
+  @anticipate218 ([#392](https://github.com/huggingface/Repo2RLEnv/pull/392))
+  and @yuecao365 ([#384](https://github.com/huggingface/Repo2RLEnv/pull/384)) for the instruction checks below.
+- **Trajectory replay.** Import `.jsonl.zst` sessions on Python 3.14, replay
+  PowerShell recordings with Windows drive paths, and avoid treating missing
+  snapshots as edits. Thanks to @DX39062 ([#391](https://github.com/huggingface/Repo2RLEnv/pull/391)),
+  @shobhitagnihotri69 ([#387](https://github.com/huggingface/Repo2RLEnv/pull/387))
+  and @LeON-Nie-code ([#386](https://github.com/huggingface/Repo2RLEnv/pull/386)).
+- **Runtime grading.** Validation and grading use the same test runner.
+  Deleted files no longer block pytest, and Go package selection preserves test
+  binary arguments. Thanks to @JYunth ([#390](https://github.com/huggingface/Repo2RLEnv/pull/390)),
+  @whoashish115 ([#385](https://github.com/huggingface/Repo2RLEnv/pull/385))
+  and @Honorllq ([#396](https://github.com/huggingface/Repo2RLEnv/pull/396)).
+- **Test results.** The parsers track Jest skips and todos by title and keep
+  unittest and pytest results when tests print output.
+  Thanks to @Advaita-G ([#389](https://github.com/huggingface/Repo2RLEnv/pull/389)),
+  @loka0001 ([#394](https://github.com/huggingface/Repo2RLEnv/pull/394))
+  and @hassaanch23 ([#395](https://github.com/huggingface/Repo2RLEnv/pull/395)).
+- **Task portability.** GitHub tree URLs select the requested branch or tag.
+  Windows exports use LF for Linux task scripts. Thanks to
+  @Pybsama ([#383](https://github.com/huggingface/Repo2RLEnv/pull/383),
+  [#393](https://github.com/huggingface/Repo2RLEnv/pull/393)),
+  @Atharva-cell-ops ([#388](https://github.com/huggingface/Repo2RLEnv/pull/388))
+  and @davidcelekli ([#381](https://github.com/huggingface/Repo2RLEnv/pull/381)) for the diff parsing fix below.
 - **Repository selection.** GitLab projects keep their full parent groups.
   SWE-gen resolves issue links against the source PR. Commit runtime includes
   both boundary dates as full UTC days. Thanks to @therajchhetri, @Pybsama and

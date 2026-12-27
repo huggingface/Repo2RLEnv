@@ -95,6 +95,14 @@ These reports concern the [published task folders](https://huggingface.co/datase
 | [23 instructions were flagged](https://github.com/huggingface/Repo2RLEnv/issues/354) | Compare each request with its issue and the behavior its tests enforce. |
 | [A Go task rewards a different change](https://github.com/huggingface/Repo2RLEnv/issues/353) | In `gorilla__mux-732`, changing error handling earned full credit for an optimization request. [Check alternative solutions](../guides/run-with-harbor.mdx#audit-completed-jobs) before accepting a verifier. |
 
+**Check the files before a rerun.** In all 100 tasks, the
+[published manifest](https://huggingface.co/datasets/FineEnvs/repo2rlenv-pr-runtime/blob/abade24929575ad10549108f51c681c96b32a667/manifest.json)
+has stale SHA-256 values for `environment/Dockerfile` and `tests/verifier.py`.
+The other four entries per task match. The task files themselves are identical
+to the [revision used for validation](https://huggingface.co/datasets/FineEnvs/repo2rlenv-pr-runtime/tree/6f3480c8f888f999c766d10c5b85b00f3647f491/tasks).
+Use the pinned files to recompute hashes. Each Dockerfile also matches
+`metadata.repo2env.reproducibility.inline_recipe_sha256` in its task manifest.
+
 For a new evaluation, retain the dataset revision, task hashes, runtime version
 and fresh control results. Publish solver outcomes separately from quality labels.
 The [publishing guide](../guides/publishing.mdx) explains how to preserve bundle identity.
