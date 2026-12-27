@@ -18,6 +18,7 @@ from repo2rlenv.pipelines.pr_runtime import (
     PRRuntimePipeline,
     _diff_blocks,
     _files_in_patch,
+    _targetable_test_files,
     normalize_test_cmds_for_runtime,
     targeted_test_cmds_for_pr,
 )
@@ -82,7 +83,7 @@ def _build_chain(
         for item in rounds:
             commands = targeted_test_cmds_for_pr(
                 normalize_test_cmds_for_runtime(pipeline._test_cmds()),
-                _files_in_patch(item.cumulative_tests),
+                _targetable_test_files(item.cumulative_tests),
             )
             config = dict(
                 sandbox=sandbox,
