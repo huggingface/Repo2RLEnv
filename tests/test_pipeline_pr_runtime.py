@@ -875,6 +875,26 @@ def test_targeted_go_test_handles_multiple_packages():
     assert "./pkg/b" in out[0]
 
 
+@pytest.mark.parametrize("separator", ["-args", "--args", "--"])
+@pytest.mark.parametrize(
+    ("packages", "expected"),
+    [("", " ./pkg"), (" ./...", " ./pkg"), (" ./pinned", " ./pinned")],
+)
+def test_targeted_go_keeps_test_binary_arguments(separator, packages, expected):
+    """Only the Go driver takes packages, even if a test argument looks like one."""
+    suffix = f" {separator} -fixture ./..."
+    commands = normalize_test_cmds_for_runtime([f"go test{packages}{suffix}"])
+    targeted = targeted_test_cmds_for_pr(commands, ["pkg/parser_test.go"])
+    assert targeted == [f"go test -json -count=1{expected}{suffix}"]
+    assert targeted_test_cmds_for_pr(targeted, ["pkg/parser_test.go"]) == targeted
+
+
+def test_targeted_go_inserts_package_before_test_binary_flags():
+    assert targeted_test_cmds_for_pr(["go test -args -update"], ["pkg/parser_test.go"]) == [
+        "go test ./pkg -args -update"
+    ]
+
+
 def test_targeted_jest_appends_test_files():
     """Jest accepts positional file paths like pytest."""
     out = targeted_test_cmds_for_pr(["jest --verbose"], ["src/foo.test.ts", "src/bar.test.js"])
