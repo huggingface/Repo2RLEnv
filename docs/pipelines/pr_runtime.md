@@ -593,7 +593,7 @@ and [`log_parsers/`](https://github.com/huggingface/Repo2RLEnv/tree/main/src/rep
 
 A file is a test file if any directory in its path is `test`, `tests`, `testing`,
 `e2e` or `__tests__`, or if its name matches `test_*.py`/`.js`/`.ts`, `*_test.py`,
-`*_test.go`, `*.test.ts`/`.js` or `*.spec.ts`/`.js`. Files under `docs/`, `doc/`,
+`tests.py`, `*_test.go`, `*.test.ts`/`.js` or `*.spec.ts`/`.js`. Files under `docs/`, `doc/`,
 `documentation/`, `examples/` or `example/` never count, so `src/click/testing.py`
 and `docs/testing.md` stay in the source patch. A rename counts as a test if either
 path does.
