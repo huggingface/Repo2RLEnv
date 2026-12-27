@@ -691,26 +691,45 @@ def test_count_new_test_funcs_go_and_js():
 def test_normalize_strips_collect_only():
     """Bootstrap often records `--collect-only` for the fast smoke gate; we need
     actual test execution at validation time."""
-    assert normalize_test_cmds_for_runtime(["pytest --collect-only"]) == ["pytest -v"]
+    assert normalize_test_cmds_for_runtime(["pytest --collect-only"]) == ["pytest -v -rfEp"]
     assert normalize_test_cmds_for_runtime(["pytest --collect-only tests/"]) == [
-        "pytest tests/ -v"
-    ] or normalize_test_cmds_for_runtime(["pytest --collect-only tests/"]) == ["pytest  tests/ -v"]
+        "pytest tests/ -v -rfEp"
+    ] or normalize_test_cmds_for_runtime(["pytest --collect-only tests/"]) == [
+        "pytest  tests/ -v -rfEp"
+    ]
 
 
 def test_normalize_strips_short_co():
-    assert normalize_test_cmds_for_runtime(["pytest --co"]) == ["pytest -v"]
+    assert normalize_test_cmds_for_runtime(["pytest --co"]) == ["pytest -v -rfEp"]
 
 
 def test_normalize_pytest_alias_gets_verbose_output():
-    assert normalize_test_cmds_for_runtime(["py.test -q"]) == ["py.test -v"]
+    assert normalize_test_cmds_for_runtime(["py.test -q"]) == ["py.test -v -rfEp"]
     assert normalize_test_cmds_for_runtime([".venv/bin/py.test --quiet tests/"]) == [
-        ".venv/bin/py.test tests/ -v"
+        ".venv/bin/py.test tests/ -v -rfEp"
     ]
 
 
 def test_normalize_preserves_existing_verbose():
-    assert normalize_test_cmds_for_runtime(["pytest -v tests/"]) == ["pytest -v tests/"]
-    assert normalize_test_cmds_for_runtime(["pytest -vv"]) == ["pytest -vv"]
+    assert normalize_test_cmds_for_runtime(["pytest -v tests/"]) == ["pytest -v -rfEp tests/"]
+    assert normalize_test_cmds_for_runtime(["pytest -vv"]) == ["pytest -vv -rfEp"]
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("pytest -v && ruff check", "pytest -v -rfEp && ruff check"),
+        (
+            "pytest -v tests/a.py; pytest -vv tests/b.py",
+            "pytest -v -rfEp tests/a.py; pytest -vv -rfEp tests/b.py",
+        ),
+        ("pip install -v . && pytest -v", "pip install -v . && pytest -v -rfEp"),
+        ("pytest -v -ra tests/", "pytest -v -rafEp tests/"),
+        ("pytest -v -rfEp", "pytest -v -rfEp"),
+    ],
+)
+def test_normalize_pytest_lists_passed_tests(command, expected):
+    assert normalize_test_cmds_for_runtime([command]) == [expected]
 
 
 def test_normalize_unittest_gets_verbosity():
@@ -804,9 +823,9 @@ def test_normalize_strips_trailing_pipe_head_or_tail():
     Regression test for v0.8.2 e2e finding on pallets/click bootstrap.
     """
     assert normalize_test_cmds_for_runtime(["python -m pytest -q 2>&1 | head -50"]) == [
-        "python -m pytest -v"
+        "python -m pytest -v -rfEp"
     ]
-    assert normalize_test_cmds_for_runtime(["pytest 2>&1 | tail -n 100"]) == ["pytest -v"]
+    assert normalize_test_cmds_for_runtime(["pytest 2>&1 | tail -n 100"]) == ["pytest -v -rfEp"]
 
 
 def test_normalize_strips_quiet_flag():
@@ -816,11 +835,13 @@ def test_normalize_strips_quiet_flag():
     Regression test: bootstrap agents often save `pytest -q` or `pytest --quiet`
     because --collect-only exits 0 and -q reduces noise during exploration.
     """
-    assert normalize_test_cmds_for_runtime(["python -m pytest -q"]) == ["python -m pytest -v"]
+    assert normalize_test_cmds_for_runtime(["python -m pytest -q"]) == ["python -m pytest -v -rfEp"]
     assert normalize_test_cmds_for_runtime(["python -m pytest --quiet tests/"]) == [
-        "python -m pytest tests/ -v"
+        "python -m pytest tests/ -v -rfEp"
     ]
-    assert normalize_test_cmds_for_runtime(["pytest -q --tb=short"]) == ["pytest --tb=short -v"]
+    assert normalize_test_cmds_for_runtime(["pytest -q --tb=short"]) == [
+        "pytest --tb=short -v -rfEp"
+    ]
 
 
 def test_normalize_strips_dev_null_redirect():
@@ -828,11 +849,11 @@ def test_normalize_strips_dev_null_redirect():
     assert normalize_test_cmds_for_runtime(["go test ./... > /dev/null"]) == [
         "go test -json -count=1 ./..."
     ]
-    assert normalize_test_cmds_for_runtime(["pytest &> /dev/null"]) == ["pytest -v"]
+    assert normalize_test_cmds_for_runtime(["pytest &> /dev/null"]) == ["pytest -v -rfEp"]
 
 
 def test_normalize_strips_bare_2_redirect_1():
-    assert normalize_test_cmds_for_runtime(["pytest 2>&1"]) == ["pytest -v"]
+    assert normalize_test_cmds_for_runtime(["pytest 2>&1"]) == ["pytest -v -rfEp"]
 
 
 def test_normalize_npm_test_unchanged_when_wrapper():
@@ -1227,7 +1248,7 @@ def test_configured_test_cmds_replace_the_bootstrap_ones(monkeypatch, tmp_path):
 
     pipeline.run(tmp_path)
 
-    assert validated == [["pytest -m unit -v tests/test_foo.py"]]
+    assert validated == [["pytest -m unit -v -rfEp tests/test_foo.py"]]
 
 
 def test_an_interrupted_run_resumes_without_revalidating_settled_prs(monkeypatch, tmp_path):

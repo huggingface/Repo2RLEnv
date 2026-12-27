@@ -1143,6 +1143,26 @@ def _count_new_test_funcs(test_patch: str) -> int:
 _PYTEST_COMMAND_RE = re.compile(r"\b(?:pytest|py[.]test)\b")
 
 
+# A `-r` or verbosity flag, with the pytest command it belongs to.
+_PYTEST_REPORT_RE = re.compile(rf"({_PYTEST_COMMAND_RE.pattern}[^&|;\n]*\s-r[A-Za-z]+)\b")
+_PYTEST_VERBOSE_RE = re.compile(rf"({_PYTEST_COMMAND_RE.pattern}[^&|;\n]*?\s(?:-v+|--verbose))\b")
+
+
+def _list_passed_tests(cmd: str) -> str:
+    """Have pytest list passed tests in its short summary, next to the failures
+    and errors it lists by default.
+
+    Extends the command's own `-r` flag, because pytest only reads the last one.
+    Otherwise the flag goes right after the verbosity flag rather than at the
+    end, where `pytest -v && ruff check` would pass it to the next command.
+    """
+    if "fEp" in cmd:
+        return cmd
+    if _PYTEST_REPORT_RE.search(cmd):
+        return _PYTEST_REPORT_RE.sub(r"\1fEp", cmd)
+    return _PYTEST_VERBOSE_RE.sub(r"\1 -rfEp", cmd)
+
+
 def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
     """Adapt bootstrap-recorded test commands for actual per-PR execution.
 
@@ -1156,6 +1176,8 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
         - Drop `--collect-only` / `--co` so pytest actually runs tests
         - Drop `-q` / `--quiet`: suppresses per-test names; cancels `-v` in pytest 9
         - Add `-v` if no verbosity flag is present
+        - Add `-rfEp`: also list passed tests in the summary, since live
+          logging and `-s` move the status off the test's verbose line
       python unittest / Django:
         - Add a verbosity flag when none is present, since these runners
           print only dots at the default level: `-v` for unittest, `-v 2`
@@ -1204,6 +1226,7 @@ def normalize_test_cmds_for_runtime(test_cmds: list[str]) -> list[str]:
             cleaned = re.sub(r"\s+(?:-q|--quiet)\b", "", cleaned)
             if not re.search(r"\s-v\b|\s--verbose\b|-vv\b", cleaned):
                 cleaned = cleaned.rstrip() + " -v"
+            cleaned = _list_passed_tests(cleaned)
 
         # --- python unittest / Django (manage.py test, tests/runtests.py) ---
         elif re.search(r"\bunittest\b|manage\.py\s+test\b|runtests\.py", cleaned):

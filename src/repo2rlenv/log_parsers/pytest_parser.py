@@ -40,6 +40,8 @@ _PROGRESS = (
     r"|\d+(?:\.\d+)?(?:us|ms|s)|\d+m \d+s|\d+h \d+m"
 )
 _PROGRESS_RE = re.compile(_PROGRESS)
+# What can follow a status that names no test: a parenthesized note, a progress field, or both.
+_NO_NAME_RE = re.compile(rf"(?:\(.*\))?\s*(?:{_PROGRESS})?")
 _WHITESPACE_RE = re.compile(r"\s")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -208,8 +210,9 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
             work = line[len(leading_status) :].strip()
             # unittest's footer is `FAILED (failures=1, errors=1)`, which is a
             # count, not a node ID. Without this it lands as a test named
-            # `(errors=1)` whenever a unittest log reaches this parser.
-            if work.startswith("(") and work.endswith(")"):
+            # `(errors=1)` whenever a unittest log reaches this parser. Live
+            # logging also puts `PASSED   [ 50%]` on a line of its own.
+            if _NO_NAME_RE.fullmatch(work):
                 continue
             if leading_status == "SKIPPED" and re.match(r"^\[\d+\](?:\s|$)", work):
                 # Folded skips report a file location, not a parametrized ID.

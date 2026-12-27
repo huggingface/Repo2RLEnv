@@ -13,6 +13,7 @@ import pytest
 from repo2rlenv.log_parsers import parse_logs
 from repo2rlenv.log_parsers.pytest_parser import parse_pytest
 from repo2rlenv.pipelines import _pr_runtime_verifier as verifier
+from repo2rlenv.pipelines.pr_runtime import normalize_test_cmds_for_runtime
 
 
 @pytest.fixture(params=[parse_pytest, verifier.parse_pytest], ids=["canonical", "standalone"])
@@ -136,6 +137,45 @@ def test_distinct_parameters_and_last_write_wins(parser):
 )
 def test_empty_malformed_and_unrelated_lines(parser, log):
     assert parser(log) == {}
+
+
+@pytest.mark.parametrize("progress", ["[ 33%]", "[1/3]", "12ms"])
+def test_status_on_its_own_line_is_not_a_test(parser, progress):
+    log = f"PASSED        {progress}\nFAILED        {progress}\nSKIPPED (later (maybe))   {progress}\n"
+    assert parser(log) == {}
+
+
+@pytest.mark.parametrize(
+    ("ini", "flags", "emit"),
+    [
+        ("[pytest]\nlog_cli = true\n", "", 'logging.warning("working")'),
+        ("[pytest]\n", " -s", 'print("working")'),
+    ],
+    ids=["live-logging", "capture-disabled"],
+)
+def test_output_between_name_and_status_keeps_every_result(
+    parser, tmp_path: Path, ini, flags, emit
+):
+    (tmp_path / "pytest.ini").write_text(ini, encoding="utf-8")
+    (tmp_path / "test_m.py").write_text(
+        "import logging\n"
+        f"def test_passes():\n    {emit}\n"
+        f"def test_fails():\n    {emit}\n    assert False\n",
+        encoding="utf-8",
+    )
+    [command] = normalize_test_cmds_for_runtime([f"pytest{flags}"])
+    result = subprocess.run(
+        [sys.executable, "-m", *command.split(), "-p", "no:cacheprovider"],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTEST_ADDOPTS=""),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert parser(result.stdout) == {
+        "test_m.py::test_passes": "PASSED",
+        "test_m.py::test_fails": "FAILED",
+    }
 
 
 @pytest.mark.parametrize("report_flag", ["-ra", "-rA"])

@@ -88,6 +88,7 @@ _PYTEST_PROGRESS = (
     r"|\d+(?:\.\d+)?(?:us|ms|s)|\d+m \d+s|\d+h \d+m"
 )
 _PYTEST_PROGRESS_RE = re.compile(_PYTEST_PROGRESS)
+_PYTEST_NO_NAME_RE = re.compile(rf"(?:\(.*\))?\s*(?:{_PYTEST_PROGRESS})?")
 _WHITESPACE_RE = re.compile(r"\s")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -238,8 +239,9 @@ def parse_pytest(log: str) -> dict[str, str]:
                 break
         if leading is not None:
             work = line[len(leading) :].strip()
-            # unittest's `FAILED (failures=1)` footer is a count, not a node ID.
-            if work.startswith("(") and work.endswith(")"):
+            # Neither unittest's `FAILED (failures=1)` footer nor live logging's
+            # `PASSED   [ 50%]` line names a test.
+            if _PYTEST_NO_NAME_RE.fullmatch(work):
                 continue
             if leading == SKIPPED and re.match(r"^\[\d+\](?:\s|$)", work):
                 # Folded skips report a file location, not a parametrized ID.

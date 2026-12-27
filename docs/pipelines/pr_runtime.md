@@ -605,7 +605,7 @@ adapts them so they emit per-test lines, then targets them at the PR's test file
 
 | Runner | Adjustment | Targeting |
 |---|---|---|
-| pytest | Drop `--collect-only`, `--co`, `-q`; add `-v` | Append the changed `.py` test files |
+| pytest | Drop `--collect-only`, `--co`, `-q`; add `-v` and `-rfEp` (list passed tests in the summary) | Append the changed `.py` test files |
 | `go test` | Add `-json` and `-count=1` | Replace `./...` with the changed test packages |
 | `cargo test` | Drop `-q`; add `--no-fail-fast` and `--message-format=json` | Whole suite (Rust filters by name, not file) |
 | Jest, Mocha | Drop `--silent`; add `--verbose` | Append the changed JS/TS test files |
