@@ -1,27 +1,31 @@
 ---
 title: "Introduction"
-description: "Build Harbor tasks from repositories, pull requests, agent sessions and task seeds."
+description: "Build and evaluate RL environments for coding agents in the Harbor task format."
 ---
 
-Repo2RLEnv builds **RL training and evaluation tasks for coding agents**. It turns
-existing code and task material into a [Harbor task](concepts/tasks.mdx): an
-instruction, a starting environment, a verifier and a reference solution.
+Start with a repository, a recorded agent session, a skill or a problem you
+want an agent to solve. Repo2RLEnv packages the goal, starting workspace,
+reference solution and verifier in the [Harbor task format](concepts/tasks.mdx).
 
-Repo2RLEnv generates and reviews the tasks. **Harbor runs agents against them.**
-You can keep tasks locally or publish them on the Hugging Face Hub.
+**Harbor runs the agent.** The agent sees the goal and workspace. After it
+finishes, the private verifier scores the result. You can keep the environment
+locally or publish it on the Hugging Face Hub.
 
 ## Pick your starting point
 
 | You have | Start here |
 |---|---|
-| A repository and want a first export | [Quickstart](quickstart.mdx): mine PRs with `pr_diff`, without executing target code |
-| Merged PRs that need individual investigation | [Tasksmith](pipelines/tasksmith.md): author, build and review on a remote worker |
-| A research method you want to reproduce | [Research recipes](pipelines/owned_recipes.md): SWE-smith, R2E, SETA and other in-repo implementations |
-| Recorded agent sessions | [Trajectory to environment](pipelines/trajectory_to_env.md): repair, build, extend and question-answering tasks |
-| Existing Harbor tasks | [Run with Harbor](guides/run-with-harbor.mdx) or [review their quality](concepts/quality.mdx) |
+| A repository | [Quickstart](quickstart.mdx) finds merged PRs without running the repository’s code. |
+| A recorded agent session | [Trajectory to environment](pipelines/trajectory_to_env.md) recovers a repair, build, extension or question. |
+| A folder with `SKILL.md` | [Skill2Env](pipelines/skill2env.md) turns a workflow into an offline exercise with hidden tests. |
+| A merged PR | [Tasksmith](pipelines/tasksmith.md) investigates the change, builds the environment and reviews the verifier. |
+| A terminal recording | [TerminalWorld](pipelines/terminalworld.md) reconstructs a shell workflow and checks its outcome. |
+| A programming problem | [FrontierSmith](pipelines/frontiersmith.md) creates an optimization challenge with graded rewards. |
+| A published research method | [Research recipes](pipelines/owned_recipes.md) covers SWE-smith, R2E, SETA and other implementations. |
+| An existing environment | [Run it with Harbor](guides/run-with-harbor.mdx) or [review its quality](concepts/quality.mdx). |
 
 [Choose a pipeline](choose-a-pipeline.mdx) compares all routes. Native generators
-use local Docker when they execute code; Tasksmith and research recipes use Modal
+use local Docker when they execute code. Tasksmith and research recipes use Modal
 or Daytona workers. Supported GPU trials use Modal.
 
 ## What you get
@@ -36,7 +40,7 @@ task/
 ```
 
 Most rewards come from deterministic tests or state checks. `pr_diff` combines
-patch similarity with a required correctness judge; SCALER and FrontierSmith use
+patch similarity with a required correctness judge. SCALER and FrontierSmith use
 reasoning and optimization scores. [Rewards](concepts/rewards.mdx) explains the differences.
 
 ## What counts as ready
@@ -49,7 +53,7 @@ blind rollouts and bounded repairs for supported tasks.
 [Evaluation labels](pipelines/task_evaluation_labels.md) preserve the outcome for
 the exact task revision. A task can be sound even when a solver fails it.
 Published dataset counts and validation evidence live in the
-[release inventory](pipelines/releases.md); measured costs live in
+[release inventory](pipelines/releases.md). Find measured costs in
 [yield and cost](pipelines/economics.md).
 
 ## Next steps

@@ -1,6 +1,6 @@
 ---
 title: "trajectory_to_env"
-description: "Turn recorded coding-agent trajectories into Harbor tasks, and keep only those whose trials pass in Docker."
+description: "Turn recorded agent sessions into RL environments in the Harbor task format. Keep environments that pass offline Docker trials."
 ---
 
 The input is a set of agent trajectories, not a repository. Each trajectory is

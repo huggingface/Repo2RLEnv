@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Repo2RLEnv · Artwork</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font:
+        16px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      color: #f2f5ff;
+      background: #090d1f;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 1128px;
+      padding: 0 20px;
+      margin: 30px auto 80px;
+    }
+    header,
+    section,
+    nav,
+    .links {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    h1,
+    h2,
+    p,
+    figure {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(22px, 4vw, 32px);
+      letter-spacing: -1.1px;
+    }
+    h1 b {
+      color: #ffe558;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.3px;
+    }
+    header {
+      margin-bottom: 18px;
+    }
+    header span {
+      display: inline-block;
+      margin-left: 8px;
+      font:
+        12px Menlo,
+        monospace;
+      letter-spacing: 0.14em;
+      color: #aaa5ff;
+    }
+    a {
+      color: #96f5d9;
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .links span {
+      display: inline-block;
+    }
+    small,
+    p,
+    figcaption {
+      color: #bfcae3;
+    }
+    a.primary {
+      padding: 8px 16px;
+      color: #091426;
+      background: #67ffd0;
+      font-weight: 650;
+      border-radius: 8px;
+    }
+    #frame,
+    .tile {
+      background: repeating-conic-gradient(#19203b 0% 25%, #11172e 0% 50%) 50% / 22px 22px;
+    }
+    #frame {
+      aspect-ratio: 3;
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    #frame img {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      inset: 0;
+    }
+    nav {
+      justify-content: flex-start;
+      font-size: 14px;
+      gap: 6px 20px;
+      margin: 16px 0 8px;
+    }
+    label {
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    input {
+      accent-color: #67ffd0;
+      vertical-align: middle;
+    }
+    p {
+      font-size: 14px;
+    }
+    article {
+      margin-top: 26px;
+      padding-top: 18px;
+      border-top: 1px solid #29314b;
+    }
+    .links {
+      justify-content: flex-start;
+      gap: 8px 20px;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+    .grid {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+      margin-top: 14px;
+    }
+    @media (min-width: 920px) {
+      #marks {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+    .tile {
+      height: 126px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .tile img {
+      max-height: 80%;
+      max-width: 85%;
+    }
+    figcaption {
+      display: flex;
+      align-items: center;
+      font-size: 14px;
+      gap: 12px;
+      margin: 8px 0;
+    }
+    figcaption a:first-of-type {
+      margin-left: auto;
+    }
+    details {
+      margin-top: 24px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+  </style>
+  <header>
+    <h1>Repo<b>2</b>RLEnv <span>ARTWORK / 01</span></h1>
+    <a class="primary" href="video/Repo2RLEnv.psd" download>Layered PSD ↓</a>
+  </header>
+  <div id="frame" role="group" aria-label="Preview of the banner layers">
+    <img src="video/layers/01-island.png" alt="An agent at a computer on a floating island" />
+    <img src="video/layers/02-stars.png" alt="" />
+    <img src="video/layers/03-wordmark.png" alt="Repo2RLEnv" />
+    <img src="video/layers/04-tagline.png" alt="Build RL environments for coding agents" />
+    <img src="video/layers/05-cursor.png" alt="" />
+  </div>
+  <nav aria-label="Layer visibility">
+    <label><input type="checkbox" checked /> Scene</label>
+    <label><input type="checkbox" checked /> Stars</label>
+    <label><input type="checkbox" checked /> Wordmark</label>
+    <label><input type="checkbox" checked /> Tagline</label>
+    <label><input type="checkbox" checked /> Cursor</label>
+  </nav>
+  <p>Toggle layers to preview a composition. Files keep their original content.</p>
+  <div class="links">
+    <a href="banner.png">README banner</a> <a href="banner-full-color.png">Full color</a>
+    <a href="video/banner-full-bleed.png">Full frame</a> <a href="video/layers/01-island.png">Original art</a>
+    <a href="banner.html">Editable layout</a> <a href="artwork-prompt.txt">Prompt</a>
+    <a href="palette.gpl" download>Palette</a> <a href="README.md">Guide</a>
+  </div>
+  <article>
+    <section>
+      <h2>Transparent artwork</h2>
+      <small>Free placement</small>
+    </section>
+    <div class="grid" id="marks"></div>
+  </article>
+  <article>
+    <section>
+      <h2>Video layers</h2>
+      <small>2172 × 724 · Stack from 01 to 05</small>
+    </section>
+    <div class="links" id="layers"></div>
+    <p>The robot, island and sky share one layer. The PSD keeps each title element separate.</p>
+  </article>
+  <article>
+    <h2>Diagrams</h2>
+    <div class="grid" id="diagrams"></div>
+  </article>
+  <details>
+    <summary>11 alternate layouts</summary>
+    <div id="variations" class="grid"></div>
+  </details>
+  <details>
+    <summary>Earlier designs</summary>
+    <div id="previous" class="grid"></div>
+  </details>
+  <details>
+    <summary>Desktop and mobile previews</summary>
+    <div class="links">
+      <a href="archive/preview/982light-page.png">Desktop · light</a>
+      <a href="archive/preview/982dark-page.png">Desktop · dark</a>
+      <a href="archive/preview/390dark-page.png">Phone · dark</a>
+      <a href="archive/preview/320light.png">Phone · light</a>
+    </div>
+  </details>
+  <script>
+    const layers = document.querySelectorAll("#frame img");
+    document.querySelectorAll("nav input").forEach((el, i) => {
+      el.onchange = () => (layers[i].hidden = !el.checked);
+      el.onchange();
+      const png = layers[i].getAttribute("src");
+      const group = document.createElement("span");
+      group.append(download(png, png.split("/").pop()));
+      if (i > 0) group.append(" · ", download(png.replace(".png", ".svg"), "SVG"));
+      document.getElementById("layers").append(group);
+    });
+    function download(path, label) {
+      const link = document.createElement("a");
+      link.href = path;
+      link.download = "";
+      link.textContent = label;
+      return link;
+    }
+    function cards(id, dir, entries) {
+      for (const [file, label, ext = "svg"] of entries) {
+        const base = dir + "/" + file;
+        const fig = document.createElement("figure");
+        const preview = document.createElement("a");
+        preview.href = base + ".png";
+        preview.className = "tile";
+        const image = new Image();
+        image.alt = label;
+        image.src = preview.href;
+        preview.append(image);
+        const caption = document.createElement("figcaption");
+        const source = download(base + "." + ext, ext.toUpperCase());
+        if (ext === "html") source.removeAttribute("download");
+        caption.append(label, download(base + ".png", "PNG"), source);
+        fig.append(preview, caption);
+        document.querySelector(id).append(fig);
+      }
+    }
+    cards("#marks", "marks", [
+      ["wordmark", "Wordmark"],
+      ["title", "Title"],
+      ["tagline", "Tagline"],
+      ["cursor", "Cursor"],
+    ]);
+    cards("#diagrams", "readme", [
+      ["workspace", "Workspace"],
+      ["grading", "Grading"],
+      ["tasksmith", "Tasksmith"],
+    ]);
+    cards(
+      "#variations",
+      "archive/variations",
+      "classic retro stack console alpha beta gamma delta mono sans mid"
+        .split(" ")
+        .map((n) => [n, n, "html"]),
+    );
+    cards("#previous", "archive/earlier", [
+      ["cube", "Cube"],
+      ["original", "Original", "html"],
+    ]);
+  </script>
+</html>

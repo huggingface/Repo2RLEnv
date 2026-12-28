@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="392" height="210" viewBox="0 0 392 210" role="img" aria-labelledby="title desc">
+  <title id="title">What the agent gets</title>
+  <desc id="desc">The agent reads instruction.md and works in the starting checkout built from environment/Dockerfile.</desc>
+  <rect x="1" y="1" width="390" height="208" rx="14" fill="#13152f" stroke="#484774"/>
+  <path d="M1 59H391" stroke="#383859"/>
+  <g fill="none" stroke="#b8a3ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="21" y="20" width="26" height="20" rx="4"/>
+    <path d="M27 26l4 4-4 4m8 0h5"/>
+    <path d="M34 59v92q0 6 6 6h11m-17-69q0 6 6 6h11" stroke="#7062ad"/>
+    <circle cx="51" cy="94" r="3" fill="#b8a3ff"/>
+    <circle cx="51" cy="157" r="3" fill="#b8a3ff"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="63" y="37" fill="#f6f5ff" font-size="20" font-weight="700">What the agent gets</text>
+    <g fill="#c8cef0" font-size="16">
+      <text x="65" y="122">The request to work on</text>
+      <text x="65" y="185">Builds the starting workspace</text>
+    </g>
+  </g>
+  <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18" fill="#d4c9ff" font-weight="bold">
+    <text x="65" y="100">instruction.md</text>
+    <text x="65" y="163">environment/Dockerfile</text>
+  </g>
+</svg>

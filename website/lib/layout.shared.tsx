@@ -1,3 +1,5 @@
+import Image from 'next/image';
+import terminal from '@/app/icon.svg';
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 import { appName, githubUrl } from './shared';
 import { GitHubStars } from '@/components/github-stars';
@@ -5,7 +7,12 @@ import { GitHubStars } from '@/components/github-stars';
 export function baseOptions(): BaseLayoutProps {
   return {
     nav: {
-      title: <span className="font-semibold tracking-tight">{appName}</span>,
+      title: (
+        <span className="inline-flex items-center gap-2 font-semibold tracking-tight">
+          <Image src={terminal} alt="" width={24} height={24} unoptimized />
+          {appName}
+        </span>
+      ),
     },
     links: [
       { text: 'Docs', url: '/introduction/', active: 'nested-url' },

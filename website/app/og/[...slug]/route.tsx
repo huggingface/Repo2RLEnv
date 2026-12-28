@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { ImageResponse } from 'next/og';
 import { notFound } from 'next/navigation';
 import { source } from '@/lib/source';
@@ -7,7 +9,10 @@ import { groups } from '@/lib/catalog';
 
 export const revalidate = false;
 
-// Social share image in the site's minimal look: white, ink, one emerald label.
+// Embed the same transparent mark offline for every static share image.
+const mark = readFileSync(resolve(process.cwd(), '../assets/marks/wordmark.png'));
+const wordmark = `data:image/png;base64,${mark.toString('base64')}`;
+
 export async function GET(_req: Request, { params }: { params: Promise<{ slug: string[] }> }) {
   const { slug } = await params;
   const page = source.getPage(slug.slice(0, -1));
@@ -16,8 +21,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
   const pipeline = pipelineFor(page);
   const section = pipeline
     ? groups.find((g) => g.id === pipeline.group)!.title
-    : page.slugs[0]?.replace(/[_-]/g, ' ') ?? 'docs';
-  const description = describe(page);
+    : page.slugs.length > 1 ? page.slugs[0].replace(/[_-]/g, ' ') : 'Documentation';
+  // The homepage and introduction share a card.
+  const overview = page.slugs.join('/') === 'introduction';
+  const title = overview ? 'Build RL environments for coding agents' : page.data.title;
+  const description = overview
+    ? 'Start with code, a session, a skill or a recording. Export the workspace, instruction, verifier and reference solution in the Harbor task format.'
+    : describe(page);
 
   return new ImageResponse(
     (
@@ -28,31 +38,32 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '72px 80px',
-          background: '#ffffff',
+          padding: '56px 72px',
+          backgroundColor: '#070b34',
           backgroundImage:
-            'linear-gradient(#f0f0f0 1px, transparent 1px), linear-gradient(90deg, #f0f0f0 1px, transparent 1px)',
+            'linear-gradient(#16194b 1px, transparent 1px), linear-gradient(90deg, #16194b 1px, transparent 1px)',
           backgroundSize: '36px 36px',
-          color: '#171717',
+          color: '#f2f5ff',
           fontFamily: 'sans-serif',
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ fontSize: 26, color: '#047857', letterSpacing: 1, textTransform: 'lowercase' }}>
+          <div style={{ display: 'flex', alignItems: 'center', fontSize: 26, color: '#67ffd0' }}>
+            <div style={{ width: 15, height: 15, backgroundColor: '#ffe558', marginRight: 16 }} />
             {section}
           </div>
           <div
             style={{
-              marginTop: 24,
-              fontSize: page.data.title.length > 40 ? 60 : 76,
+              marginTop: 20,
+              fontSize: title.length > 70 ? 44 : title.length > 40 ? 56 : 76,
               fontWeight: 700,
               letterSpacing: -2,
               lineHeight: 1.05,
             }}
           >
-            {page.data.title}
+            {title}
           </div>
-          <div style={{ marginTop: 28, fontSize: 30, lineHeight: 1.4, color: '#6b6b6b', maxWidth: 980 }}>
+          <div style={{ marginTop: 24, fontSize: 30, lineHeight: 1.32, color: '#c9ccf4', maxWidth: 980 }}>
             {description.length > 150 ? `${description.slice(0, 147)}…` : description}
           </div>
         </div>
@@ -61,13 +72,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTop: '1px solid #ebebeb',
+            borderTop: '1px solid #4c5284',
             paddingTop: 28,
             fontSize: 26,
           }}
         >
-          <div style={{ fontWeight: 700, letterSpacing: -0.5 }}>Repo2RLEnv</div>
-          <div style={{ color: '#6b6b6b' }}>huggingface.github.io/Repo2RLEnv</div>
+          <img src={wordmark} alt="Repo2RLEnv" width={316} height={61} />
+          <div style={{ color: '#c9ccf4' }}>huggingface.github.io/Repo2RLEnv</div>
         </div>
       </div>
     ),

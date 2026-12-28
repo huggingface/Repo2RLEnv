@@ -1,11 +1,13 @@
 ---
 title: "Quickstart"
-description: "Generate PR-diff tasks, check their files, then run their reference and baseline controls."
+description: "Generate RL environments from merged PRs, check their files and run the reference and baseline controls."
 ---
 
 This walkthrough uses `pr_diff` to turn merged PRs from `pallets/click` into
-Harbor tasks. **Generation needs Python 3.12+, Git and the GitHub CLI.** Executing
-the tasks later needs Docker and a model key for the correctness judge.
+RL environments in the Harbor task format.
+
+**Generation needs Python 3.12+, Git and the GitHub CLI.** Running
+the environments later requires Docker and a model key for the correctness judge.
 
 For test-based rewards, start with [pr_runtime](pipelines/pr_runtime.md) or
 [Tasksmith](pipelines/tasksmith.md). The examples below use patch similarity.

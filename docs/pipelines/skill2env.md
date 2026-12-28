@@ -1,6 +1,6 @@
 ---
 title: "Skill2Env"
-description: "Turn a reviewed agent skill into a Harbor terminal task with local fixtures, hidden tests, a reference solution and a private behavioral rubric."
+description: "Turn an agent skill into an offline terminal environment with local fixtures, hidden tests, a reference solution and a private rubric."
 ---
 
 **Start with a skill folder.** The `terminal_synth` recipe `skill2env` reads

@@ -3,72 +3,49 @@
 import { use, useEffect, useId, useState } from 'react';
 import { useTheme } from 'next-themes';
 
-// Neutral palette mirrored from app/global.css; emerald marks edges' labels
-// sparingly. Flat nodes, hairline borders, no shadows.
-const palette = {
-  light: {
+// Mermaid computes derived colors from hex values, so resolve the site's
+// color tokens on the client before rendering a diagram for each theme.
+function diagramColors() {
+  const style = getComputedStyle(document.documentElement);
+  const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
+  const surface = color('fd-card');
+  const ink = color('fd-foreground');
+  const muted = color('fd-muted');
+  const accent = color('brand');
+  const line = color('cursor');
+
+  return {
     background: 'transparent',
-    mainBkg: '#ffffff',
-    primaryColor: '#ffffff',
-    primaryBorderColor: '#d9d9d9',
-    primaryTextColor: '#171717',
-    secondaryColor: '#f7f7f7',
-    secondaryBorderColor: '#d9d9d9',
-    tertiaryColor: '#fafafa',
-    tertiaryBorderColor: '#e5e5e5',
-    clusterBkg: '#fafafa',
-    clusterBorder: '#e5e5e5',
-    lineColor: '#a3a3a3',
-    textColor: '#404040',
-    edgeLabelBackground: '#ffffff',
-    noteBkgColor: '#f7f7f7',
-    noteBorderColor: '#e5e5e5',
-    noteTextColor: '#404040',
-    actorBkg: '#ffffff',
-    actorBorder: '#d9d9d9',
-    actorTextColor: '#171717',
-    actorLineColor: '#d4d4d4',
-    signalColor: '#737373',
-    signalTextColor: '#404040',
-    labelBoxBkgColor: '#ffffff',
-    labelBoxBorderColor: '#d9d9d9',
-    labelTextColor: '#404040',
-    loopTextColor: '#404040',
-    activationBkgColor: '#f5f5f5',
-    activationBorderColor: '#d4d4d4',
-  },
-  dark: {
-    background: 'transparent',
-    mainBkg: '#141414',
-    primaryColor: '#141414',
-    primaryBorderColor: '#333333',
-    primaryTextColor: '#ededed',
-    secondaryColor: '#1a1a1a',
-    secondaryBorderColor: '#333333',
-    tertiaryColor: '#111111',
-    tertiaryBorderColor: '#2a2a2a',
-    clusterBkg: '#111111',
-    clusterBorder: '#2a2a2a',
-    lineColor: '#5c5c5c',
-    textColor: '#d4d4d4',
-    edgeLabelBackground: '#0f0f0f',
-    noteBkgColor: '#1a1a1a',
-    noteBorderColor: '#2a2a2a',
-    noteTextColor: '#d4d4d4',
-    actorBkg: '#141414',
-    actorBorder: '#333333',
-    actorTextColor: '#ededed',
-    actorLineColor: '#333333',
-    signalColor: '#8a8a8a',
-    signalTextColor: '#d4d4d4',
-    labelBoxBkgColor: '#141414',
-    labelBoxBorderColor: '#333333',
-    labelTextColor: '#d4d4d4',
-    loopTextColor: '#d4d4d4',
-    activationBkgColor: '#1a1a1a',
-    activationBorderColor: '#333333',
-  },
-};
+    mainBkg: surface,
+    primaryColor: surface,
+    primaryBorderColor: accent,
+    primaryTextColor: ink,
+    secondaryColor: muted,
+    secondaryBorderColor: accent,
+    tertiaryColor: muted,
+    tertiaryBorderColor: accent,
+    clusterBkg: muted,
+    clusterBorder: accent,
+    lineColor: line,
+    textColor: ink,
+    edgeLabelBackground: surface,
+    noteBkgColor: muted,
+    noteBorderColor: accent,
+    noteTextColor: ink,
+    actorBkg: surface,
+    actorBorder: accent,
+    actorTextColor: ink,
+    actorLineColor: accent,
+    signalColor: line,
+    signalTextColor: ink,
+    labelBoxBkgColor: surface,
+    labelBoxBorderColor: accent,
+    labelTextColor: ink,
+    loopTextColor: ink,
+    activationBkgColor: muted,
+    activationBorderColor: accent,
+  };
+}
 
 // Flat, rounded nodes; thin edges. Mermaid's classic look adds drop shadows.
 const themeCSS = `
@@ -83,11 +60,20 @@ const themeCSS = `
   marker path { stroke-width: 0 !important; }
 `;
 
+type Scheme = 'light' | 'dark';
+
 export function Mermaid({ chart }: { chart: string }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  if (!mounted) return <div className="r2r-mermaid min-h-24" aria-hidden />;
-  return <MermaidContent chart={chart} />;
+  const { resolvedTheme } = useTheme();
+  const [scheme, setScheme] = useState<Scheme>();
+
+  // Read CSS only after next-themes has applied the root class. Otherwise
+  // a toggle can cache a diagram with the previous theme's colors.
+  useEffect(() => {
+    if (resolvedTheme) setScheme(resolvedTheme === 'dark' ? 'dark' : 'light');
+  }, [resolvedTheme]);
+
+  if (!scheme) return <div className="r2r-mermaid min-h-24" aria-hidden />;
+  return <MermaidContent chart={chart} scheme={scheme} />;
 }
 
 const cache = new Map<string, Promise<unknown>>();
@@ -100,38 +86,35 @@ function cachePromise<T>(key: string, create: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-function MermaidContent({ chart }: { chart: string }) {
+function MermaidContent({ chart, scheme }: { chart: string; scheme: Scheme }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
-  const { resolvedTheme } = useTheme();
-  const scheme = resolvedTheme === 'dark' ? 'dark' : 'light';
   const { default: mermaid } = use(cachePromise('mermaid', () => import('mermaid')));
 
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'loose',
-    theme: 'base',
-    look: 'classic',
-    fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
-    themeVariables: { ...palette[scheme], fontSize: '13px' },
-    themeCSS,
-    flowchart: {
-      curve: 'basis',
-      padding: 12,
-      nodeSpacing: 28,
-      rankSpacing: 30,
-      // Wider labels make nodes wider and chains shorter.
-      wrappingWidth: 260,
-      diagramPadding: 8,
-      useMaxWidth: true,
-    },
-    sequence: { useMaxWidth: true, boxMargin: 8, messageMargin: 32, mirrorActors: false },
-  });
-
   const { svg, bindFunctions } = use(
-    cachePromise(`${chart}-${scheme}`, () =>
-      mermaid.render(id.replaceAll(':', ''), chart.replaceAll('\\n', '\n')),
-    ),
+    cachePromise(`${chart}-${scheme}`, () => {
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'loose',
+        theme: 'base',
+        look: 'classic',
+        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        themeVariables: { ...diagramColors(), fontSize: '13px' },
+        themeCSS,
+        flowchart: {
+          curve: 'basis',
+          padding: 12,
+          nodeSpacing: 28,
+          rankSpacing: 30,
+          // Wider labels make nodes wider and chains shorter.
+          wrappingWidth: 260,
+          diagramPadding: 8,
+          useMaxWidth: true,
+        },
+        sequence: { useMaxWidth: true, boxMargin: 8, messageMargin: 32, mirrorActors: false },
+      });
+      return mermaid.render(id.replaceAll(':', ''), chart.replaceAll('\\n', '\n'));
+    }),
   );
 
   return (
@@ -140,7 +123,7 @@ function MermaidContent({ chart }: { chart: string }) {
         id={`diagram-${id}`}
         className="r2r-mermaid__canvas"
         role="region"
-        aria-label="Pipeline diagram; scroll horizontally if needed"
+        aria-label="Pipeline diagram. Scroll horizontally if needed."
         tabIndex={0}
         ref={(container) => {
           if (container) {

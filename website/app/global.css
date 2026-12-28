@@ -2,74 +2,107 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 
-/*
- * Monochrome chrome (ink, white and neutral greys) with one accent:
- * emerald, the explainer films' "verified" colour. It marks where you are
- * (active nav, links, labels) and never fills large areas. Red means failure
- * only. Primary buttons stay ink.
- */
+/* The landing art uses the full palette. Reading surfaces use ink, lavender
+ * and mint with separate contrast values in each theme. */
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, 'SF Mono', Menlo, monospace;
 
-  --color-brand: #047857;
-  --color-brand-soft: #ecfdf5;
-  --color-status-failure: #e11d48;
-  --color-grid: #f0f0f0;
+  --color-brand: #5341b7;
+  --color-status-failure: #be2546;
+  --color-grid: #dbddf4;
+  --color-cursor: #078268;
+  --color-gold: #9d5600;
 
-  --color-fd-background: #ffffff;
-  --color-fd-foreground: #171717;
-  --color-fd-muted: #f7f7f7;
-  --color-fd-muted-foreground: #6b6b6b;
-  --color-fd-popover: #ffffff;
-  --color-fd-popover-foreground: #171717;
-  --color-fd-card: #ffffff;
-  --color-fd-card-foreground: #171717;
-  --color-fd-border: #ebebeb;
-  --color-fd-primary: #047857;
-  --color-fd-primary-foreground: #ffffff;
-  --color-fd-secondary: #f5f5f5;
-  --color-fd-secondary-foreground: #0a0a0a;
-  --color-fd-accent: #f2f2f2;
-  --color-fd-accent-foreground: #0a0a0a;
-  --color-fd-ring: #6ee7b7;
+  --color-fd-background: #fff;
+  --color-fd-foreground: #181b38;
+  --color-fd-muted: #f3f4fc;
+  --color-fd-muted-foreground: #555c78;
+  --color-fd-popover: #fff;
+  --color-fd-popover-foreground: #181b38;
+  --color-fd-card: #fff;
+  --color-fd-card-foreground: #181b38;
+  --color-fd-border: #dfe2f0;
+  --color-fd-primary: #5341b7;
+  --color-fd-primary-foreground: #fff;
+  --color-fd-secondary: #f1f2fb;
+  --color-fd-secondary-foreground: #171936;
+  --color-fd-accent: #eeecff;
+  --color-fd-accent-foreground: #342774;
+  --color-fd-ring: #6557c8;
 }
 
 .dark {
-  --color-brand: #34d399;
-  --color-brand-soft: #0c1f18;
-  --color-status-failure: #f43f5e;
-  --color-grid: #161616;
+  --color-brand: #b9b6ff;
+  --color-status-failure: #ff8b9e;
+  --color-grid: #292f56;
+  --color-cursor: #67ffd0;
+  --color-gold: #ffe558;
 
-  --color-fd-background: #0a0a0a;
-  --color-fd-foreground: #ededed;
-  --color-fd-muted: #141414;
-  --color-fd-muted-foreground: #a1a1a1;
-  --color-fd-popover: #111111;
-  --color-fd-popover-foreground: #ededed;
-  --color-fd-card: #111111;
-  --color-fd-card-foreground: #ededed;
-  --color-fd-border: #262626;
-  --color-fd-primary: #34d399;
-  --color-fd-primary-foreground: #04120c;
-  --color-fd-secondary: #171717;
-  --color-fd-secondary-foreground: #fafafa;
-  --color-fd-accent: #1c1c1c;
-  --color-fd-accent-foreground: #fafafa;
-  --color-fd-ring: #065f46;
+  --color-fd-background: #0b0f24;
+  --color-fd-foreground: #f2f5ff;
+  --color-fd-muted: #161c39;
+  --color-fd-muted-foreground: #b1b9d9;
+  --color-fd-popover: #141936;
+  --color-fd-popover-foreground: #f2f5ff;
+  --color-fd-card: #111631;
+  --color-fd-card-foreground: #f2f5ff;
+  --color-fd-border: #2c3457;
+  --color-fd-primary: #b9b6ff;
+  --color-fd-primary-foreground: #17132a;
+  --color-fd-secondary: #1a203e;
+  --color-fd-secondary-foreground: #f2f5ff;
+  --color-fd-accent: #24294f;
+  --color-fd-accent-foreground: #e7e7ff;
+  --color-fd-ring: #67ffd0;
+}
+
+#nd-sidebar {
+  background: color-mix(in srgb, var(--color-fd-muted) 60%, var(--color-fd-background));
 }
 
 .dark #nd-sidebar {
-  --color-fd-muted: #141414;
-  --color-fd-secondary: #171717;
-  --color-fd-muted-foreground: #a1a1a1;
+  --color-fd-muted: #161c39;
+  --color-fd-secondary: #1a203e;
+  --color-fd-muted-foreground: #b1b9d9;
 }
 
-/* Callouts: neutral by default; colour only where it carries status. */
+/* Keep the current page on Fumadocs' existing navigation rail. */
+:is(#nd-sidebar, #nd-sidebar-mobile) a[aria-current='page'] {
+  background-color: transparent;
+  font-weight: 600;
+}
+
+:is(#nd-sidebar, #nd-sidebar-mobile) a[aria-current='page']::before {
+  width: 2px;
+  border-radius: 1px;
+}
+
+/* Collapsible groups clip focus outlines outside the row. */
+:is(#nd-sidebar, #nd-sidebar-mobile) :is(a, button):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
+#nd-page > h1 {
+  letter-spacing: -.035em;
+  line-height: 1.25;
+}
+
+#nd-page > h1::after {
+  content: '';
+  display: inline-block;
+  width: .32em;
+  height: .8em;
+  margin-left: .26em;
+  vertical-align: -.06em;
+  background-color: var(--color-cursor);
+}
+
 @theme static {
-  --color-fd-info: #737373;
-  --color-fd-idea: #737373;
-  --color-fd-warning: #737373;
+  --color-fd-info: #8175ed;
+  --color-fd-idea: #8175ed;
+  --color-fd-warning: #cf8614;
   --color-fd-success: #059669;
   --color-fd-error: #e11d48;
 }
@@ -99,7 +132,7 @@ html > body[data-scroll-locked] {
   color: var(--color-fd-muted-foreground);
 }
 
-/* ---------- a faint grid behind the hero, faded at the edges ---------- */
+/* A grid behind the Tasksmith stages. */
 
 .hero-grid {
   background-image:
@@ -114,6 +147,15 @@ html > body[data-scroll-locked] {
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--color-brand);
+}
+
+.eyebrow::before {
+  content: '';
+  display: inline-block;
+  width: .5rem;
+  height: .5rem;
+  margin-right: .55rem;
+  background-color: var(--color-cursor);
 }
 
 /* ---------- diagrams: a framed figure on a faint dot grid ---------- */
@@ -173,7 +215,7 @@ a:has(> .github-stars) {
 .github-stars > .github-stars__star {
   width: 0.8rem;
   height: 0.8rem;
-  color: var(--color-brand);
+  color: var(--color-gold);
 }
 .github-stars__count {
   min-width: 3ch;

@@ -1,71 +1,85 @@
-<h1 align="center">Repo2RLEnv</h1>
-
-<p align="center">
-  <b>Build verifiable RL environments for coding agents.</b>
-</p>
+<h1 align="center">
+  <picture>
+    <source srcset="./assets/banner.png">
+    <img width="100%" src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/banner.png" alt="Repo2RLEnv — Build RL environments for coding agents">
+  </picture>
+</h1>
 
 <p align="center">
   <a href="https://pypi.org/project/repo2rlenv/"><img alt="PyPI" src="https://img.shields.io/pypi/v/repo2rlenv?color=blue"></a>
   <a href="https://pypi.org/project/repo2rlenv/"><img alt="Python versions" src="https://img.shields.io/pypi/pyversions/repo2rlenv"></a>
   <a href="https://github.com/huggingface/Repo2RLEnv/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/huggingface/Repo2RLEnv/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://huggingface.github.io/Repo2RLEnv/"><img alt="Docs" src="https://img.shields.io/badge/docs-huggingface.github.io-047857"></a>
-  <a href="https://huggingface.co/collections/FineEnvs/repo2rlenv-verifiable-rl-environments-6aa82300d7494c050f50508d"><img alt="Datasets on the Hub" src="https://img.shields.io/badge/%F0%9F%A4%97%20datasets-Hub-FFD21F"></a>
-  <a href="https://harborframework.com/"><img alt="Harbor task format" src="https://img.shields.io/badge/spec-Harbor-111111"></a>
-  <a href="https://github.com/huggingface/Repo2RLEnv/blob/main/THIRD_PARTY_NOTICES.md"><img alt="License: Apache-2.0 and MIT" src="https://img.shields.io/badge/license-Apache--2.0%20AND%20MIT-green"></a>
 </p>
 
 <p align="center">
-  <a href="https://huggingface.github.io/Repo2RLEnv/">Documentation</a> ·
-  <a href="#quickstart">Quickstart</a> ·
+  <a href="#quickstart"><strong>Quickstart</strong></a> ·
   <a href="#what-you-can-build">Pipelines</a> ·
   <a href="#datasets">Datasets</a> ·
-  <a href="https://huggingface.github.io/Repo2RLEnv/release_notes/HISTORY/">Changelog</a>
+  <a href="#for-coding-agents">Agents</a> ·
+  <a href="https://huggingface.github.io/Repo2RLEnv/">Docs</a>
 </p>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/banner.png" alt="Repo2RLEnv: source material to Harbor tasks" width="100%">
-</p>
+**Repo2RLEnv** generates RL environments in the [Harbor task format](https://github.com/harbor-framework/harbor)
+for training and evaluating coding agents.
 
-Repo2RLEnv turns repositories, pull requests, agent trajectories and task seeds into
-[Harbor](https://github.com/harbor-framework/harbor) tasks. Each task includes an
-instruction, a starting environment, a verifier and a reference solution.
-Repo2RLEnv generates and reviews the tasks; Harbor runs agents against them.
+Start with a repository, an agent trajectory, a skill, a terminal recording,
+a seed problem or an existing task. Each environment includes a goal, a starting
+workspace, a reference solution and a verifier that scores the agent’s work.
 
-```mermaid
-flowchart LR
-    S["Repo, PR, trajectory or seed"] --> G["Generate a Harbor task"]
-    G --> V["Check controls and review"]
-    V -->|"Repairable defect"| R["Repair a new revision"]
-    R --> V
-    V --> E["Keep task and evidence label"]
-    E --> U["Evaluate, train or publish"]
-```
+**Example from Hugging Face TRL** · [Instruction](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/blob/main/tasks/tasksmith-03a6a091b12f/instruction.md) · [Tests](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/tree/main/tasks/tasksmith-03a6a091b12f/tests) · [Files](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/tree/main/tasks/tasksmith-03a6a091b12f)
 
 ## Quickstart
 
-> **Usage reporting is on by default since 0.9.9.** Eligible operations send a small
-> report to FineEnvs. Set `REPO2RLENV_USAGE=0` before running the CLI or Python API
-> to opt out, or use `repo2rlenv --no-telemetry COMMAND` once.
-> [See exactly what is sent](https://huggingface.github.io/Repo2RLEnv/guides/usage-stats/).
+This example builds an RL environment from [Click #3941](https://github.com/pallets/click/pull/3941) using
+**Python 3.12+**, Git and the [GitHub CLI](https://cli.github.com/).
+You can generate it without Docker or a model key. The date range selects the PR’s merge day.
 
-**Python 3.12+ and the [GitHub CLI](https://cli.github.com) are required.** This
-example generates patch-similarity tasks without Docker or model calls:
+> [Usage reporting](https://huggingface.github.io/Repo2RLEnv/guides/usage-stats/) is on by default.
+> Set `REPO2RLENV_USAGE=0` before running the CLI or Python API to opt out.
 
 ```bash
 pip install repo2rlenv
 gh auth login
 
-repo2rlenv generate --repo pallets/click --pipeline pr_diff \
-  --pipeline-opt limit=3 --out ./tasks
+repo2rlenv generate \
+  --repo pallets/click \
+  --pipeline pr_diff \
+  --pipeline-opt since=2026-12-25 \
+  --pipeline-opt until=2026-12-25 \
+  --out ./tasks
+
 repo2rlenv validate ./tasks --oracle
+repo2rlenv tasks list ./tasks
 ```
 
-`limit` caps candidates, so this may export fewer than three tasks. `validate` is a
-file check; it does not run the environment.
+Look for `tasks/pallets__click-3941/`. Its status should be `unverified`.
+`validate --oracle` checks the task files, including the reference solution,
+without running the environment.
 
-To execute these tasks, install the tested Harbor integration and start Docker.
-Set `ANTHROPIC_API_KEY` in your shell: **PR-diff grading requires a model judge**,
-including when checking the reference solution.
+### Inside an RL environment
+
+**“Remove the unused private stream helpers.”** Harbor gives the agent that
+request and the pre-merge checkout. When the agent finishes, `pr_diff` compares
+its patch with the merged change and asks a model to judge correctness.
+
+<p align="center">
+  <picture>
+    <source srcset="./assets/readme/workspace.svg">
+    <img width="352" src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/readme/workspace.svg" alt="Agent side — instruction.md supplies the request and environment/Dockerfile builds the starting checkout">
+  </picture>
+  <picture>
+    <source srcset="./assets/readme/grading.svg">
+    <img width="352" src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/readme/grading.svg" alt="Private during the attempt — solution/solve.sh applies the reference patch and tests/test.sh grades the change">
+  </picture>
+</p>
+
+Open `task.toml` for the source revision, timeouts and [evaluation label](https://huggingface.github.io/Repo2RLEnv/pipelines/task_evaluation_labels/).
+
+<details>
+<summary><strong>Run the reference patch and an empty patch in Harbor</strong> · Docker and a model key</summary>
+
+Start Docker and set `ANTHROPIC_API_KEY` in your shell. The `pr_diff` judge can
+incur model charges. Only run trusted tasks with verifier credentials.
 
 ```bash
 pip install 'repo2rlenv[harbor]'
@@ -75,134 +89,211 @@ harbor run -p ./tasks -a nop --env docker \
   --ve ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
 ```
 
-An unavailable judge leaves the trial **ungraded**, not a zero reward. For
-test-based rewards, choose `pr_runtime` or Tasksmith instead.
-[Continue the quickstart →](https://huggingface.github.io/Repo2RLEnv/quickstart/)
+The reference patch (`oracle`) should earn a high score. An empty patch (`nop`)
+scores zero without a model call. A patch that needs a judge stays **ungraded**
+if the judge is unavailable.
+
+[Grading rules](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_diff/) ·
+[Run a coding agent](https://huggingface.github.io/Repo2RLEnv/guides/run-with-harbor/)
+
+</details>
 
 ## What you can build
 
-| Start with | Use | What the agent does |
-|---|---|---|
-| Merged PRs; no test execution during generation | [`pr_diff`](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_diff/) | Reproduce a change, scored by patch similarity and a correctness judge |
-| PRs or commits with runnable tests | [`pr_runtime`](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_runtime/), [`commit_runtime`](https://huggingface.github.io/Repo2RLEnv/pipelines/commit_runtime/), [`cve_patches`](https://huggingface.github.io/Repo2RLEnv/pipelines/cve_patches/) | Fix failing tests while preserving passing tests |
-| A merged Python PR needing custom task design | [Tasksmith](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith/) | Implement the requested behavior, checked by private tests |
-| Repository functions or APIs | [`code_instruct`](https://huggingface.github.io/Repo2RLEnv/pipelines/code_instruct/), [`equivalence_tests`](https://huggingface.github.io/Repo2RLEnv/pipelines/equivalence_tests/) | Implement functionality against generated or differential tests |
-| Recorded coding-agent sessions | [`trajectory_to_env`](https://huggingface.github.io/Repo2RLEnv/pipelines/trajectory_to_env/) | Repair, build, extend or answer a data question derived from the session |
-| Repositories, seeds, terminal recordings or existing tasks | [Research recipes](https://huggingface.github.io/Repo2RLEnv/pipelines/owned_recipes/) | Repository repair, reconstruction, terminal work, reasoning or optimization |
+| Input | Which pipeline fits? |
+| --- | --- |
+| Repository | [SWE-smith](https://huggingface.github.io/Repo2RLEnv/pipelines/repo_mutate/) introduces a bug to fix. [ProgramGen](https://huggingface.github.io/Repo2RLEnv/pipelines/programgen/) asks agents to rebuild programs. |
+| Agent session | [`trajectory_to_env`](https://huggingface.github.io/Repo2RLEnv/pipelines/trajectory_to_env/) extracts tasks from Claude Code, Codex or Pi logs. |
+| Agent skill | [Skill2Env](https://huggingface.github.io/Repo2RLEnv/pipelines/skill2env/) builds an offline environment from a `SKILL.md` folder. |
+| Terminal recording | [TerminalWorld](https://huggingface.github.io/Repo2RLEnv/pipelines/terminalworld/) recreates a terminal workflow and checks the resulting state. |
+| Seed problem | [FrontierSmith](https://huggingface.github.io/Repo2RLEnv/pipelines/frontiersmith/) generates optimization challenges. |
+| Existing task | [SETA Evol](https://huggingface.github.io/Repo2RLEnv/pipelines/task_evolve/) creates a variation with new instructions and tests. |
+| Function or API | [`code_instruct`](https://huggingface.github.io/Repo2RLEnv/pipelines/code_instruct/) writes an exercise. [`equivalence_tests`](https://huggingface.github.io/Repo2RLEnv/pipelines/equivalence_tests/) checks behavior against a reference. |
+| Merged PR | [`pr_diff`](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_diff/) compares patches. [`pr_runtime`](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_runtime/) runs tests. [Tasksmith](#tasksmith) designs private tests. |
+| Git history | [`commit_runtime`](https://huggingface.github.io/Repo2RLEnv/pipelines/commit_runtime/) and [`cve_patches`](https://huggingface.github.io/Repo2RLEnv/pipelines/cve_patches/) replay fixes with regression tests. |
 
-The recipes include **SWE-smith, SWE-gen, SWE-Next, R2E, R2E-Gym, SWE-Flow,
-CodeMidas, SETA Seed2Synth, SETA Evol, Skill2Env, TMax, Endless Terminals, TerminalWorld,
-CLI-Gym, DataArc, SCALER, FrontierSmith and ProgramGen**. Their implementation lives in this
-repository, with [upstream credits and retained licenses](THIRD_PARTY_NOTICES.md).
-[Skill2Env](docs/pipelines/skill2env.md) turns a reviewed `SKILL.md` folder into
-an offline Harbor task with hidden tests and a private behavioral rubric.
-Try the [100 published tasks](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env)
-or read the [results and costs](docs/pipelines/skill2env_results.md). All 100 passed
-baseline and reference checks. Independent quality review is still pending.
+<details>
+<summary><strong>Explore the 18 implemented research recipes</strong></summary>
 
-The experimental [ProgramGen reproduction](docs/pipelines/programgen.md) rebuilds
-libraries or native programs. Its [101 published Harbor tasks](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen)
-retain explicit repair and review labels; the guide records the validation blockers.
+- **Introduce or recover a change** ·
+  [SWE-smith](https://huggingface.github.io/Repo2RLEnv/pipelines/repo_mutate/),
+  [SWE-gen](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_to_env/),
+  [SWE-Next](https://huggingface.github.io/Repo2RLEnv/pipelines/swe_next/),
+  [R2E-Gym](https://huggingface.github.io/Repo2RLEnv/pipelines/r2e_gym/)
+- **Implement functions, features or programs** ·
+  [R2E](https://huggingface.github.io/Repo2RLEnv/pipelines/r2e/),
+  [SWE-Flow](https://huggingface.github.io/Repo2RLEnv/pipelines/repo_reconstruct/),
+  [CodeMidas](https://huggingface.github.io/Repo2RLEnv/pipelines/codemidas/),
+  [ProgramGen](https://huggingface.github.io/Repo2RLEnv/pipelines/programgen/)
+- **Work in a terminal** ·
+  [Skill2Env](https://huggingface.github.io/Repo2RLEnv/pipelines/skill2env/),
+  [CLI-Gym](https://huggingface.github.io/Repo2RLEnv/pipelines/env_repair/),
+  [Endless Terminals](https://huggingface.github.io/Repo2RLEnv/pipelines/endless_terminals/),
+  [TerminalWorld](https://huggingface.github.io/Repo2RLEnv/pipelines/terminalworld/),
+  [TMax](https://huggingface.github.io/Repo2RLEnv/pipelines/tmax/)
+- **Generate or vary tasks** ·
+  [SETA Seed2Synth](https://huggingface.github.io/Repo2RLEnv/pipelines/terminal_synth/),
+  [SETA Evol](https://huggingface.github.io/Repo2RLEnv/pipelines/task_evolve/),
+  [DataArc](https://huggingface.github.io/Repo2RLEnv/pipelines/dataarc/)
+- **Reason or optimize** ·
+  [SCALER](https://huggingface.github.io/Repo2RLEnv/pipelines/scaler/),
+  [FrontierSmith](https://huggingface.github.io/Repo2RLEnv/pipelines/frontiersmith/)
 
-```bash
-repo2rlenv pipelines list
-repo2rlenv pipelines describe repo_mutate --recipe swe_smith
-```
+The [implementations](https://huggingface.github.io/Repo2RLEnv/pipelines/owned_recipes/)
+live in this repository. Each guide covers the inputs, algorithm, prompts and upstream credit.
 
-Native generation uses local Docker when it executes code. Tasksmith and research
-recipes execute target code on **Modal or Daytona** workers; supported GPU trials
-use Modal. [Choose a pipeline](https://huggingface.github.io/Repo2RLEnv/choose-a-pipeline/)
-compares inputs, rewards and requirements.
+</details>
 
-## Tasksmith: an agent that builds environments
+Native pipelines that execute code use local Docker. Tasksmith and research
+recipes use [Modal or Daytona](https://huggingface.github.io/Repo2RLEnv/guides/remote-execution/).
+GPU trials use Modal. [Compare requirements →](https://huggingface.github.io/Repo2RLEnv/choose-a-pipeline/)
 
-Tasksmith uses **LangGraph with Pi or OpenCode** to investigate a merged PR,
-build its dependencies, design a human-readable task and verifier, and check the
-reference against the starting code. Review, verifier probes and a blind rollout
-then guide bounded repairs. Failed or incomplete attempts retain their diagnoses.
+## Tasksmith
 
-Start with the [one-PR walkthrough](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith/#run-one-pr),
-then use [batch campaigns](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith_parallel_campaigns/)
-to share bootstrap work and control spending.
+For merged Python PRs with gaps in test coverage,
+[Tasksmith](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith/)
+uses Pi or OpenCode to investigate the change and write private tests.
+LangGraph coordinates the build and review. When a check exposes a defect,
+Tasksmith can save a fix as a new revision and rerun the affected checks.
 
-## Check task quality
+<picture>
+  <source srcset="./assets/readme/tasksmith.svg">
+  <img width="100%" src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/readme/tasksmith.svg" alt="Tasksmith pins a PR, builds the workspace, writes a task and checks it. A defect starts a new revision. The outcome retains its evidence.">
+</picture>
 
-A generated task is not automatically suitable for training. Check that the
-reference works, the baseline fails as expected, and the verifier measures the
-instruction. The shared [quality loop](https://huggingface.github.io/Repo2RLEnv/pipelines/quality_loop/)
-can review files and rollouts, probe the verifier and repair supported offline tasks.
+[One PR](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith/#run-one-pr) ·
+[Evaluation suite](https://huggingface.github.io/Repo2RLEnv/tutorials/evaluate-your-codebase/) ·
+[Batch runs](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith_parallel_campaigns/)
+
+### Check task quality
+
+The [quality loop](https://huggingface.github.io/Repo2RLEnv/pipelines/quality_loop/)
+checks that the starting code fails and the reference passes. It tries a wrong
+patch and a valid alternative, then reviews a blind agent run.
 The optional [evidence reviewer](https://huggingface.github.io/Repo2RLEnv/pipelines/evidence_review/)
-records findings with source excerpts and proposed repairs.
+quotes the files or trace behind each finding.
 
-Tasks carry uniform labels: `unverified`, `verified`, `needs_repair` or `blocked`.
-Labels describe retained evidence for that task revision; solver success is a
-separate measurement. [Quality and verification →](https://huggingface.github.io/Repo2RLEnv/concepts/quality/)
+Each revision gets one of four labels — `unverified`, `verified`, `needs_repair` or `blocked`.
+
+> **A verified task can still be hard.** In the [HF ML campaign](https://huggingface.github.io/Repo2RLEnv/pipelines/tasksmith/#results),
+> all **50** tasks passed the recorded checks. Sonnet fully solved **19** in a blind rollout.
 
 ## Datasets
 
-Browse the [FineEnvs collection](https://huggingface.co/collections/FineEnvs/repo2rlenv-verifiable-rl-environments-6aa82300d7494c050f50508d)
-or [Harbor Visualizer](https://huggingface.co/spaces/HuggingFaceH4/harbor-visualiser).
-The [release inventory](https://huggingface.github.io/Repo2RLEnv/pipelines/releases/)
-records dataset revisions, counts and validation scope. The
-[yield and cost report](https://huggingface.github.io/Repo2RLEnv/pipelines/economics/)
-separates generation, quality review and solver costs.
+| Dataset | Validation |
+| --- | --- |
+| [HF_ML_Tasksmith](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith) · 50 | Verified tasks from Accelerate, Diffusers, PEFT, Transformers and TRL. |
+| [Skill2Env](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env) · 100 | Baseline and reference checks passed. Independent review is pending. |
+| [ProgramGen](https://huggingface.co/datasets/FineEnvs/repo2rlenv-programgen) · 101 | Experimental. Check the [repair and review labels](https://huggingface.github.io/Repo2RLEnv/pipelines/programgen_results/) before use. |
 
-**[HF_ML_Tasksmith](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith)** contains
-50 tasks from Accelerate, Diffusers, PEFT, Transformers and TRL, labeled verified
-under the campaign's recorded checks. Other collections include unverified tasks.
-Older published artifacts do not automatically receive new generator or verifier fixes.
+[FineEnvs collection](https://huggingface.co/collections/FineEnvs/repo2rlenv-verifiable-rl-environments) ·
+[Harbor Visualizer](https://huggingface.co/spaces/HuggingFaceH4/harbor-visualiser) ·
+[Release inventory](https://huggingface.github.io/Repo2RLEnv/pipelines/releases/) ·
+[Yield and cost per task](https://huggingface.github.io/Repo2RLEnv/pipelines/economics/)
 
-```bash
-hf download FineEnvs/HF_ML_Tasksmith tasks.tar.gz --repo-type dataset --local-dir ./hf-ml-tasksmith
-tar -xzf ./hf-ml-tasksmith/tasks.tar.gz -C ./hf-ml-tasksmith
-repo2rlenv tasks list ./hf-ml-tasksmith/tasks
-```
-
-## Build remotely with Hugging Face Jobs
-
-Have a trusted Dockerfile? Build it against a Git commit without a local Docker
-daemon or a model key. This starts a **paid** Job and publishes a private image.
+<details>
+<summary><strong>Download the 50 Tasksmith environments</strong></summary>
 
 ```bash
-repo2rlenv bootstrap --provider hf-jobs --repo my-org/my-repo --dockerfile ./Dockerfile
+hf download FineEnvs/HF_ML_Tasksmith \
+  tasks.tar.gz --repo-type dataset \
+  --local-dir ./hf-ml-tasksmith
+cd ./hf-ml-tasksmith
+tar -xzf tasks.tar.gz
+repo2rlenv tasks list ./tasks
 ```
 
-[HF Jobs setup and smoke tests](docs/reference/BOOTSTRAP.md#build-on-hugging-face-jobs)
-cover permissions, costs and reuse. Native candidate validation still uses Docker.
+Published datasets keep the verifier version they shipped with. See the
+[release inventory](https://huggingface.github.io/Repo2RLEnv/pipelines/releases/) for specific revisions.
 
-## Publish native tasks
+</details>
+
+## Build and publish images
+
+**Docker builds locally by default.** For a paid remote build, choose
+[HF Jobs](https://huggingface.github.io/Repo2RLEnv/reference/BOOTSTRAP/#build-on-hugging-face-jobs)
+with `--provider hf-jobs`. It publishes a private image by default.
+
+**HF Containers is the default registry.** When you [publish native environments](https://huggingface.github.io/Repo2RLEnv/guides/publishing/#container-images)
+with `repo2rlenv push`, local bootstrap images go to `cr.hf.co/<owner>/<dataset>`.
+Each environment pins its image by digest. The Click quickstart uses a public
+base image, so it needs no image upload.
+
+<details>
+<summary><strong>Set up the registry, publish a dataset or build remotely</strong></summary>
+
+Enable [HF Container Repos](https://huggingface.co/docs/hub/containers) and
+[sign in](https://huggingface.github.io/Repo2RLEnv/reference/REGISTRY_AUTH/)
+with write access to the dataset and container repository.
 
 ```bash
-repo2rlenv push ./tasks my-org/my-dataset --private
+hf auth login
+repo2rlenv push ./tasks \
+  my-org/my-dataset --private
 ```
 
-Local bootstrap images go to `cr.hf.co/my-org/my-dataset` by default. Enable
-[HF Container Repos](https://huggingface.co/docs/hub/containers) and sign in
-with write access. Tasks pin the image digest. Use `--inline-dockerfile` to
-publish a rebuild recipe instead. [Publishing guide](docs/guides/publishing.mdx)
+For local images, this creates or reuses `cr.hf.co/my-org/my-dataset`.
+Use `--image-registry` to choose another registry or `--inline-dockerfile`
+to publish a rebuild recipe. Tasksmith and research recipes use the
+[release workflow](https://huggingface.github.io/Repo2RLEnv/guides/publishing/#choose-a-command)
+with bundled build files.
 
-## Documentation
+**Optional paid build.** HF Jobs requires billing and private bucket access.
+Review the source and Dockerfile before submitting a job.
 
-- [Install](https://huggingface.github.io/Repo2RLEnv/installation/) and [choose a pipeline](https://huggingface.github.io/Repo2RLEnv/choose-a-pipeline/).
-- [How it works](https://huggingface.github.io/Repo2RLEnv/concepts/how-it-works/): stages, execution and evidence.
-- [Pipeline catalog](https://huggingface.github.io/Repo2RLEnv/pipelines/) and [exact prompts](https://huggingface.github.io/Repo2RLEnv/pipelines/prompt_reference/).
-- [Run with Harbor](https://huggingface.github.io/Repo2RLEnv/guides/run-with-harbor/), [remote workers](https://huggingface.github.io/Repo2RLEnv/guides/remote-execution/) and [publishing](https://huggingface.github.io/Repo2RLEnv/guides/publishing/).
-- [CLI reference](https://huggingface.github.io/Repo2RLEnv/reference/cli/), [design RFCs](https://huggingface.github.io/Repo2RLEnv/rfcs/) and [release history](https://huggingface.github.io/Repo2RLEnv/release_notes/HISTORY/).
+```bash
+repo2rlenv bootstrap \
+  --provider hf-jobs \
+  --repo my-org/my-repo \
+  --dockerfile ./Dockerfile
+```
 
-Docs describe current `main`; PyPI installs the latest published release. Use the
-[checkout installation](https://huggingface.github.io/Repo2RLEnv/installation/#from-a-checkout)
-for unreleased changes. A text index is available at
-[`llms.txt`](https://huggingface.github.io/Repo2RLEnv/llms.txt).
+</details>
+
+## For coding agents
+
+Discover pipelines, inspect one recipe and list generated tasks as JSON.
+
+```bash
+repo2rlenv pipelines list --json
+repo2rlenv pipelines describe \
+  repo_mutate --recipe swe_smith \
+  --json
+repo2rlenv tasks list ./tasks --json
+```
+
+- **Choose a recipe** from `recipes` where `implemented` is `true`. The catalog includes planned work.
+- **Parse progress** with `generate --json` for research recipes only. For native
+  pipelines, run `generate` first, then read `tasks list --json`.
+- **Select tasks** using `status`, `reason_codes` and `evidence`. Check the saved evidence before training.
+
+### Repository map
+
+- **Read** [`llms.txt`](https://huggingface.github.io/Repo2RLEnv/llms.txt), the [CLI](https://huggingface.github.io/Repo2RLEnv/reference/cli/),
+  [input and output formats](https://huggingface.github.io/Repo2RLEnv/reference/SPEC/) and [exact prompts](https://huggingface.github.io/Repo2RLEnv/pipelines/prompt_reference/).
+- **Trace** [generation](https://github.com/huggingface/Repo2RLEnv/tree/main/src/repo2rlenv/pipelines/) →
+  [Harbor export](https://github.com/huggingface/Repo2RLEnv/tree/main/src/repo2rlenv/emitter/) →
+  [quality checks](https://github.com/huggingface/Repo2RLEnv/tree/main/src/repo2rlenv/quality/).
+- **Test changes** using the [repository guide](https://github.com/huggingface/Repo2RLEnv/blob/main/CLAUDE.md) and [tests](https://github.com/huggingface/Repo2RLEnv/tree/main/tests/).
 
 ## Contributing
 
-[Report security issues privately](SECURITY.md). For routine changes, read [CONTRIBUTING.md](CONTRIBUTING.md). For a new generator, open an issue and
-start with an [RFC](https://huggingface.github.io/Repo2RLEnv/rfcs/) and the
-[pipeline contribution guide](https://huggingface.github.io/Repo2RLEnv/contributing/ADDING_A_PIPELINE/).
+[Documentation](https://huggingface.github.io/Repo2RLEnv/) follows `main`.
+[Install from a checkout](https://huggingface.github.io/Repo2RLEnv/installation/#from-a-checkout)
+for changes since the [latest release](https://huggingface.github.io/Repo2RLEnv/release_notes/HISTORY/).
+
+Read [CONTRIBUTING.md](https://github.com/huggingface/Repo2RLEnv/blob/main/CONTRIBUTING.md) before opening a PR.
+For a new pipeline,
+[open an issue](https://github.com/huggingface/Repo2RLEnv/issues/new/choose) and
+follow the [pipeline guide](https://huggingface.github.io/Repo2RLEnv/contributing/ADDING_A_PIPELINE/) to draft an [RFC](https://huggingface.github.io/Repo2RLEnv/rfcs/).
+[Report security issues privately](https://github.com/huggingface/Repo2RLEnv/blob/main/SECURITY.md).
+
+For slides, videos and demos, the [artwork gallery](assets/) includes the
+editable banner, transparent wordmark, diagrams and layered PSD.
 
 ## License and credits
 
-Repo2RLEnv's own code is [Apache-2.0](LICENSE). Bundled adaptations retain MIT
-and Apache-2.0 terms, so the distribution is `Apache-2.0 AND MIT`.
-[Third-party notices](THIRD_PARTY_NOTICES.md) document each source and attribution.
-Generated tasks and source repositories retain their own license terms.
+Repo2RLEnv's own code is [Apache-2.0](https://github.com/huggingface/Repo2RLEnv/blob/main/LICENSE).
+[Bundled adaptations](https://github.com/huggingface/Repo2RLEnv/blob/main/THIRD_PARTY_NOTICES.md)
+retain their licenses, so the distribution is `Apache-2.0 AND MIT`.
+Generated tasks and source repositories retain their own terms.

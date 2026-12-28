@@ -19,7 +19,7 @@ export const pageUrl = (url: string) => {
 };
 
 export const siteDescription =
-  'Turn repositories, pull requests and task seeds into verifiable RL environments for coding agents, in the Harbor task format.';
+  'Build RL environments in the Harbor task format from repositories, agent sessions, skills, terminal recordings and task seeds.';
 
 /** The catalogue entry for a pipeline page, if it is one. */
 export function pipelineFor(page: Page) {
