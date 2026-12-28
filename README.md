@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source srcset="./assets/readme/hero.svg">
-    <img width="100%" src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/readme/hero.svg" alt="Repo2RLEnv — RL environments for coding agents">
+    <source srcset="./assets/banner.png">
+    <img width="100%" src="https://raw.githubusercontent.com/huggingface/Repo2RLEnv/main/assets/banner.png" alt="Repo2RLEnv — Build RL environments for coding agents">
   </picture>
 </h1>
 

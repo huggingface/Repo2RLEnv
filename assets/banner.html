@@ -1,147 +1,109 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<title>Repo2RLEnv — banner</title>
-<style>
-  :root {
-    --bg: #07090f;
-    --raised: #0e1422;
-    --border: #283149;
-    --text: #f6f8fc;
-    --muted: #aab6c8;
-    --dim: #6c768c;
-    --lav: #b06bff;
-    --em: #10f0a4;
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
-  }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { background: #000; }
-
-  .banner {
-    position: relative; width: 1280px; height: 440px;
-    background: var(--bg); overflow: hidden; font-family: var(--mono); color: var(--text);
-  }
-  .grid {
-    position: absolute; inset: 0;
-    background-image:
-      linear-gradient(var(--border) 1px, transparent 1px),
-      linear-gradient(90deg, var(--border) 1px, transparent 1px);
-    background-size: 38px 38px; opacity: 0.12;
-    -webkit-mask-image: radial-gradient(ellipse at 50% 55%, #000 30%, transparent 78%);
-            mask-image: radial-gradient(ellipse at 50% 55%, #000 30%, transparent 78%);
-  }
-  .glow-em  { position:absolute; width:640px; height:640px; right:-160px; top:-200px;
-              background: radial-gradient(circle, rgba(16,240,164,0.14), transparent 60%); }
-  .glow-lav { position:absolute; width:560px; height:560px; left:-220px; bottom:-240px;
-              background: radial-gradient(circle, rgba(176,107,255,0.13), transparent 60%); }
-
-  /* Hugging Face mark, top-right */
-  .hf { position:absolute; top:30px; right:56px; display:flex; align-items:center; gap:11px; z-index:3; }
-  .hf .txt { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size:18px; font-weight:700; color: var(--muted); }
-
-  .flow { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:34px; padding: 0 70px; }
-  .stage { display:flex; flex-direction:column; align-items:center; gap:16px; }
-  .cap { font-size:22px; font-weight:700; color: var(--muted); letter-spacing:0.5px; }
-  .cap b { color: var(--text); }
-
-  /* repo card */
-  .repo { width: 244px; height: 174px; background: var(--raised); border:1.5px solid rgba(176,107,255,0.55);
-          border-radius:14px; overflow:hidden; box-shadow:0 0 36px rgba(176,107,255,0.18), 0 18px 44px rgba(0,0,0,0.5); }
-  .repo .hd { display:flex; align-items:center; gap:8px; padding:11px 14px; border-bottom:1px solid rgba(176,107,255,0.25);
-              background: rgba(176,107,255,0.08); font-size:12px; color:var(--text); }
-  .repo .body { padding:16px; display:flex; gap:14px; }
-
-  /* center engine */
-  .engine { display:flex; flex-direction:column; align-items:center; gap:9px; }
-  .ebox { background: var(--raised); border:1.5px solid rgba(16,240,164,0.55); border-radius:14px;
-          padding:18px 26px; box-shadow: 0 0 34px rgba(16,240,164,0.16); text-align:center; }
-  .ebox .w { font-size:34px; font-weight:800; letter-spacing:-1.4px; line-height:1; }
-  .ebox .w .em { color: var(--em); text-shadow:0 0 18px rgba(16,240,164,0.5); }
-  .ebox .sub { margin-top:8px; font-size:12px; color: var(--muted); letter-spacing:0.4px; }
-  .ebox .sub b { color: var(--lav); }
-
-  .arrow svg { display:block; }
-
-  /* env grid */
-  .envs { display:grid; grid-template-columns:repeat(6, 1fr); gap:9px; width:392px; }
-  .etile { height:44px; background:var(--raised); border:1px solid rgba(16,240,164,0.45);
-           border-radius:6px; position:relative; overflow:hidden; }
-  .etile::before { content:""; position:absolute; top:0; left:0; right:0; height:4px; background:var(--em); opacity:0.75; }
-  .etile::after { content:""; position:absolute; right:6px; bottom:6px; width:5px; height:5px; border-radius:1.5px; background:var(--em); }
-  .etile i { position:absolute; left:7px; top:14px; width:20px; height:2px; border-radius:1px; background:#6c768c; box-shadow:0 7px 0 #6c768c; }
-</style>
+  <meta charset="utf-8">
+  <title>Repo2RLEnv</title>
+  <style>
+    body { margin: 0; }
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 1.4% / 4.2%;
+      background: #050939 url("island.webp") center / cover no-repeat;
+    }
+  </style>
 </head>
 <body>
-  <div class="banner">
-    <div class="grid"></div>
-    <div class="glow-em"></div>
-    <div class="glow-lav"></div>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2172 724" width="2172" height="724">
+  <title>Repo2RLEnv</title>
+  <defs>
+    <!-- Custom 14-unit pixel lettering. -->
+    <path id="R" fill-rule="evenodd" d="M0 0H9V1H10V2H11V7H10V8H9V10H10V12H11V14H7V12H6V10H5V9H3V14H0ZM3 3V6H8V3Z"/>
+    <path id="e" fill-rule="evenodd" d="M0 6H1V5H2V4H8V5H9V6H10V10H3V12H9V14H2V13H1V12H0ZM3 6V8H7V6Z"/>
+    <path id="p" fill-rule="evenodd" d="M0 4H8V5H9V6H10V12H9V13H8V14H3V17H0ZM3 7V11H7V7Z"/>
+    <path id="o" fill-rule="evenodd" d="M0 6H1V5H2V4H8V5H9V6H10V12H9V13H8V14H2V13H1V12H0ZM3 7V11H7V7Z"/>
+    <path id="two" d="M0 2H1V1H2V0H9V1H10V2H11V7H10V8H8V9H6V10H4V11H11V14H0V10H1V9H2V8H4V7H6V6H8V3H3V5H0Z"/>
+    <path id="L" d="M0 0H3V11H10V14H0Z"/>
+    <path id="E" d="M0 0H10V3H3V6H9V8H3V11H10V14H0Z"/>
+    <path id="n" d="M0 4H8V5H9V6H10V14H7V7H3V14H0Z"/>
+    <path id="v" d="M0 4H3V9H4V11H6V9H7V4H10V10H9V12H8V13H7V14H3V13H2V12H1V10H0Z"/>
+    <g id="word">
+      <use xlink:href="#R"/>
+      <use xlink:href="#e" x="12"/>
+      <use xlink:href="#p" x="23.5"/>
+      <use xlink:href="#o" x="35"/>
+      <use xlink:href="#R" x="59.5"/>
+      <use xlink:href="#L" x="72"/>
+      <use xlink:href="#E" x="83.5"/>
+      <use xlink:href="#n" x="95"/>
+      <use xlink:href="#v" x="106.5"/>
+    </g>
+    <g id="word-shadow">
+      <use xlink:href="#word" fill="#6a62c6"/><use xlink:href="#two" x="46.5" fill="#bd552c"/>
+    </g>
+    <linearGradient id="cream" x1="0" x2="0" y1="0" y2="1">
+      <stop offset=".65" stop-color="#fffdf3"/><stop offset=".65" stop-color="#dbdfff"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" x2="0" y1="0" y2="1">
+      <stop offset=".65" stop-color="#ffe558"/><stop offset=".65" stop-color="#ffb536"/>
+    </linearGradient>
+  </defs>
+  <g aria-hidden="true">
+    <path fill="#5452a9" d="M217 134h5v5h-5zM590 48h7v7h-7zM833 561h5v5h-5zM59 354h6v6h-6zM371 620h7v7h-7zM970 135h6v6h-6zM757 113h5v5h-5z"/>
+    <path fill="#aaa5ff" d="M414 95h6v9h9v6h-9v9h-6v-9h-9v-6h9zM895 539h6v6h-6zM168 593h5v5h-5z"/>
+  </g>
+  <g id="art" transform="translate(104 169) scale(7.8 9)">
+    <use xlink:href="#word-shadow" y="1"/>
+    <use xlink:href="#word-shadow" y=".5"/>
+    <use xlink:href="#word" fill="url(#cream)"/>
+    <use xlink:href="#two" x="46.5" fill="url(#sun)"/>
+  </g>
+  <g font-family="Menlo, Consolas, monospace" font-size="64" letter-spacing="-1.7" fill="#f2f5ff">
+    <text x="102" y="447" textLength="772" lengthAdjust="spacingAndGlyphs">Build RL environments</text>
+    <text x="102" y="531" textLength="625" lengthAdjust="spacingAndGlyphs">for coding agents</text>
+    <path fill="#67ffd0" d="M747 483h30v55h-30z"/>
+  </g>
+</svg>
+<!--
+  Source for the README banner. Open this file in a browser and capture the
+  SVG at 2172 × 724 CSS pixels (1x) on a transparent background. Export as
+  an indexed PNG. The wordmark is drawn here so the lettering stays editable.
 
-    <div class="flow">
-      <!-- repo -->
-      <div class="stage">
-        <div class="repo">
-          <div class="hd">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="#f6f8fc"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 014 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-            username / repo
-          </div>
-          <div class="body">
-            <svg width="40" height="110" viewBox="0 0 40 110" fill="none">
-              <path d="M12 8 L12 100" stroke="#b06bff" stroke-width="2.5"/>
-              <path d="M12 30 C 28 30, 30 34, 30 48 L30 64 C30 78, 28 80, 12 80" stroke="#10f0a4" stroke-width="2.5" fill="none"/>
-              <circle cx="12" cy="8" r="4" fill="#0e1422" stroke="#b06bff" stroke-width="2.5"/>
-              <circle cx="12" cy="38" r="4" fill="#0e1422" stroke="#b06bff" stroke-width="2.5"/>
-              <circle cx="30" cy="56" r="4" fill="#0e1422" stroke="#10f0a4" stroke-width="2.5"/>
-              <circle cx="12" cy="72" r="4" fill="#0e1422" stroke="#b06bff" stroke-width="2.5"/>
-              <circle cx="12" cy="100" r="4" fill="#0e1422" stroke="#b06bff" stroke-width="2.5"/>
-            </svg>
-            <div style="flex:1; display:flex; flex-direction:column; gap:9px; padding-top:6px;">
-              <div style="height:6px;width:90%;border-radius:3px;background:rgba(16,240,164,0.5)"></div>
-              <div style="height:6px;width:70%;border-radius:3px;background:#283149"></div>
-              <div style="height:6px;width:82%;border-radius:3px;background:rgba(16,240,164,0.5)"></div>
-              <div style="height:6px;width:58%;border-radius:3px;background:#283149"></div>
-              <div style="height:6px;width:74%;border-radius:3px;background:#283149"></div>
-            </div>
-          </div>
-        </div>
-        <div class="cap"><b>any repo</b></div>
-      </div>
-
-      <!-- arrow -->
-      <div class="arrow">
-        <svg width="74" height="22" viewBox="0 0 74 22" fill="none">
-          <path d="M4 11 L60 11" stroke="#f6f8fc" stroke-width="3" marker-end="url(#a1)"/>
-          <defs><marker id="a1" markerWidth="9" markerHeight="9" refX="4.5" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#f6f8fc"/></marker></defs>
-        </svg>
-      </div>
-
-      <!-- center engine -->
-      <div class="engine">
-        <div class="ebox">
-          <div class="w">repo2<span class="em">rlenv</span></div>
-        </div>
-      </div>
-
-      <!-- arrow -->
-      <div class="arrow">
-        <svg width="74" height="22" viewBox="0 0 74 22" fill="none">
-          <path d="M4 11 L60 11" stroke="#10f0a4" stroke-width="3" marker-end="url(#a2)"/>
-          <defs><marker id="a2" markerWidth="9" markerHeight="9" refX="4.5" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#10f0a4"/></marker></defs>
-        </svg>
-      </div>
-
-      <!-- env grid -->
-      <div class="stage">
-        <div class="envs" id="envs"></div>
-        <div class="cap">verifiable <b>RL environments</b></div>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    const g = document.getElementById('envs');
-    for (let i = 0; i < 18; i++) { const d = document.createElement('div'); d.className = 'etile'; d.innerHTML = '<i></i>'; g.appendChild(d); }
-  </script>
+  island.webp is original artwork made with OpenAI's built-in image generator.
+  Generation prompt
+  Use case: stylized-concept. Create original pixel artwork for the full-bleed
+  background of an ultra-wide, 3:1 open-source software README banner. No text or
+  letters anywhere. An exquisitely art-directed pixel-art game landscape that shows a
+  coding agent INSIDE a tiny runnable environment. This is an illustration, not an
+  infographic.
+  Composition is critical: the LEFT 51% is almost entirely deep midnight navy night sky,
+  a quiet unobstructed dark space for a separate wordmark to be typeset later. Only a
+  few carefully spaced tiny stars and the very bottom edge of a distant dark indigo
+  ridge here. No lighting or foreground shapes in this left space. The ENTIRE main
+  subject is on the RIGHT HALF centered at x=76%, y=52%, top and bottom margins.
+  On the right is a single detailed little floating cutaway island of green grass over
+  dark blue engineered rock and exposed circuitry, suspended over distant peaks at
+  twilight. On top, a chunky sunny golden-yellow retro computer with a luminous mint
+  terminal prompt symbol >_ on its nearly black screen. A little original yellow and
+  ivory square-headed coding robot with two bright cyan pixel eyes in a black face and a
+  tiny antenna, leans over the keyboard. It is clearly smaller than the computer, in
+  three-quarter profile facing the computer. Emerald light bounces onto it. A few
+  elegant glowing data trails link a small violet file folder, a code brackets icon and
+  a dotted trajectory, like pixel collectibles floating near the left edge of the
+  island, to this computer. A single luminous mint checkmark floats like a reward at the
+  right. A couple of sculptural windswept pines, bright tufts of grass, tiny daisies and
+  a narrow sparkling cyan waterfall tumbling off the right of the island bring the world
+  alive. Behind the subject, a low dreamy periwinkle and violet mountain range, layered
+  cobalt and lavender pixel clouds and a warm apricot strip along the far right horizon
+  for depth.
+  Exceptional hand-placed, deliberately blocky 16-bit pixel art with expressive
+  clusters, stepped silhouettes, strong focal contrast and confident clean shapes. Crisp
+  pixels that read at small sizes, a tightly curated palette, tactile nostalgic arcade
+  game box appeal. Magical, adventurous and distinct. No blurry airbrushing, no vector
+  graphics, no extra panels, no UI, no logos, no words, no artist signature. Single
+  borderless panoramic scene, extreme landscape composition, ratio three times as wide
+  as tall.
+-->
 </body>
 </html>
