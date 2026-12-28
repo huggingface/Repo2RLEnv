@@ -10,6 +10,8 @@ from repo2rlenv.bootstrap.docker import DockerError, ExecResult
 from repo2rlenv.pipelines import _candidate_env as env
 
 BASE = "golang@sha256:" + "a" * 64
+IMAGE_ID = "sha256:" + "b" * 64
+GO_TEST = ["go test ./..."]
 
 
 def _git(repo, *args):
@@ -188,24 +190,128 @@ def test_a_network_not_proven_absent_is_refused(monkeypatch, exit_code, stdout):
     sandbox = _Sandbox(ExecResult(exit_code, stdout, "", 0.0))
     monkeypatch.setattr(env.DockerSandbox, "start", lambda *a, **k: sandbox)
     with pytest.raises(env.CandidateError) as failed:
-        env.start_offline("image")
+        env.start_offline(IMAGE_ID)
     assert failed.value.code == "network_unenforced"
     assert sandbox.cleaned
 
 
-@pytest.mark.parametrize(
-    "output",
-    ["", "?   \tx\t[no test files]", "FAIL\tx [build failed]", "--- SKIP: TestA (0.00s)"],
+@pytest.mark.parametrize("image", ["golang:1.23", "r2e-candidate-env:x", "x@sha256:abc", "sha256:"])
+def test_a_reference_that_can_move_is_refused(monkeypatch, image):
+    monkeypatch.setattr(env.DockerSandbox, "start", lambda *a, **k: pytest.fail("started"))
+    with pytest.raises(ValueError, match="can move"):
+        env.start_offline(image)
+
+
+def _events(*events):
+    keys = ("Action", "Package", "Test", "Output")
+    return "".join(
+        json.dumps({k: v for k, v in zip(keys, event, strict=False) if v}) + "\n"
+        for event in events
+    )
+
+
+PASSED = _events(("run", "x/a", "TestA"), ("pass", "x/a", "TestA"), ("pass", "x/a"))
+FAILED = _events(("fail", "x/b", "TestB"), ("fail", "x/b"))
+NO_FILES = _events(("output", "x/c", "", "?   \tx/c\t[no test files]\n"), ("skip", "x/c"))
+# As printed by Go 1.23 and 1.27. Some versions print a setup failure outside the events.
+BUILD_FAILED = _events(("output", "x/d", "", "FAIL\tx/d [build failed]\n"), ("fail", "x/d"))
+SETUP_FAILED = _events(("output", "x/d", "", "FAIL\tx/d [setup failed]\n"), ("fail", "x/d"))
+PLAIN_SETUP_FAILED = "FAIL\tx/d [setup failed]\n"
+CRASHED = _events(
+    ("run", "x/d", "TestD"), ("output", "x/d", "", "exit status 2\n"), ("fail", "x/d")
 )
-def test_a_run_without_a_reported_test_is_refused(output):
+
+
+def _replay(output, exit_code, stderr="", cmds=GO_TEST):
+    return env.replay(_Sandbox(ExecResult(exit_code, output, stderr, 1.5)), cmds)
+
+
+def test_failing_tests_still_prove_the_environment():
+    run = _replay(PASSED + FAILED + NO_FILES, 1)
+    assert run.statuses == {"x/a::TestA": "PASSED", "x/b::TestB": "FAILED"}
+    assert run.packages == {"x/a": "pass", "x/b": "fail", "x/c": "skip"}
+    assert (run.exit_code, run.duration_sec) == (1, 1.5)
+    assert run.command == "go test -json -count=1 ./..."
+
+
+@pytest.mark.parametrize("broken", [BUILD_FAILED, SETUP_FAILED, PLAIN_SETUP_FAILED, CRASHED])
+@pytest.mark.parametrize("others", [PASSED, PASSED + FAILED, ""])
+def test_passing_tests_do_not_hide_a_broken_package(broken, others):
     with pytest.raises(env.CandidateError) as failed:
-        env.replay(_Sandbox(ExecResult(0, output, "", 0.0)), ["go test -v ./..."])
-    assert failed.value.code == "env_no_tests"
+        _replay(others + broken, 1)
+    assert failed.value.code == "env_packages_failed"
+    assert "['x/d']" in str(failed.value)
+    # The run is kept, so the caller can record what did work.
+    assert failed.value.replay.exit_code == 1
+    assert failed.value.replay.packages["x/d"] == ("crashed" if broken == CRASHED else "not_built")
+    assert ("x/a::TestA" in failed.value.replay.statuses) == bool(others)
 
 
-def test_a_failing_test_still_proves_the_environment():
-    sandbox = _Sandbox(ExecResult(1, "--- FAIL: TestA (0.00s)\n", "", 0.0))
-    assert env.replay(sandbox, ["go test -v ./..."]) == {"TestA": "FAILED"}
+@pytest.mark.parametrize(
+    ("output", "exit_code", "stderr", "code"),
+    [
+        ("", 0, "", "env_no_tests"),
+        (NO_FILES, 0, "", "env_no_tests"),
+        (_events(("skip", "x/a", "TestA"), ("pass", "x/a")), 0, "", "env_no_tests"),
+        ("", 1, "go: updates to go.mod needed", "env_no_tests"),
+        (PASSED, 3, "", "env_command_failed"),
+        (PASSED, 124, "[timeout after 600s]", "env_timeout"),
+        (PASSED + FAILED, 124, "[timeout after 600s]", "env_timeout"),
+        # 124 from a command of the repository is an ordinary failure.
+        (PASSED, 124, "", "env_command_failed"),
+    ],
+)
+def test_a_run_that_does_not_prove_the_environment_has_its_own_reason(
+    output, exit_code, stderr, code
+):
+    with pytest.raises(env.CandidateError) as failed:
+        _replay(output, exit_code, stderr)
+    assert failed.value.code == code
+    assert failed.value.replay.exit_code == exit_code
+
+
+def test_a_crash_blamed_on_a_test_is_still_a_crash(monkeypatch):
+    blamed = {"x/a::TestA": "PASSED", "x/d::TestD": "FAILED"}
+    monkeypatch.setattr(env, "parse_logs", lambda *a, **k: blamed)
+    with pytest.raises(env.CandidateError) as failed:
+        _replay(PASSED + CRASHED, 1)
+    assert failed.value.code == "env_packages_failed"
+
+
+def test_a_tests_own_output_is_not_a_package_result():
+    printed = _events(("output", "x/a", "TestA", "FAIL\tx/a [build failed]\n"))
+    assert _replay(printed + PASSED, 0).packages == {"x/a": "pass"}
+
+
+def test_only_this_modules_cache_is_pruned(monkeypatch):
+    records = [
+        {"ID": "own1", "Description": f"mount / from exec /bin/sh -c : {env._OWNER} && x"},
+        {"ID": "own2", "Description": f"[{env._OWNER}-dependencies 2/4] COPY dependencies/ /w/"},
+        {"ID": "other", "Description": "mount / from exec /bin/sh -c go mod download"},
+        {"ID": "base", "Description": f"pulled from docker.io/library/{BASE}"},
+    ]
+    prunes = []
+
+    def run(args, **_):
+        if args[1:3] == ["builder", "prune"]:
+            prunes.append(args)
+            del records[0]  # Docker keeps the other one
+        return ExecResult(0, json.dumps(records), "", 0.0)
+
+    monkeypatch.setattr(env, "_run", run)
+    assert env.prune_build_cache(unused_for="24h") == 1
+    assert [args[-3:] for args in prunes] == [["id=^(own1|own2)$", "--filter", "until=24h"]]
+    del records[0]
+    assert env.prune_build_cache() == 0
+    # Without a filter, `docker builder prune` would delete everyone's cache.
+    assert len(prunes) == 1
+
+
+def test_every_build_step_carries_the_owner():
+    recipe = env.EnvironmentRecipe(("system-step",), ("install-step",), ("rebuild-step",))
+    for line in _instructions(recipe):
+        if line.startswith(("RUN", "FROM")):
+            assert env._OWNER in line, line
 
 
 @pytest.mark.parametrize("network", [None, "none"])

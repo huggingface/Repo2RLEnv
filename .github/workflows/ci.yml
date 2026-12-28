@@ -224,7 +224,6 @@ jobs:
           tests/test_separate_verifier_harbor.py
           tests/test_multi_step_harbor.py
           tests/test_validate_fresh_stages_container.py
-          tests/test_candidate_env_container.py
           tests/test_programgen_harbor.py
   egress-controls:
     name: Go/Rust solve-time egress controls
@@ -245,6 +244,10 @@ jobs:
         run: >-
           uv run --all-extras --frozen pytest -q
           tests/test_egress_guard_overlay.py
+      - name: Go candidate environments built and replayed offline
+        env:
+          R2E_DOCKER_TESTS: "1"
+        run: uv run --all-extras --frozen pytest -q tests/test_candidate_env_container.py
 
   private-runtime:
     permissions:

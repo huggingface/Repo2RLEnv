@@ -7,6 +7,10 @@ bootstrapped image stays the only environment `pr_runtime` validates in.
 dependencies come from the candidate's base commit, on a toolchain image that
 holds neither the repository nor a module cache, and everything after the
 dependency install runs without a network.
+
+Callers own what a build leaves behind. Remove each image by its ID when done.
+Docker keeps the build cache, including a copy of the modules for every distinct
+set of dependency files, until `prune_build_cache` deletes it.
 """
 
 from __future__ import annotations
@@ -16,8 +20,9 @@ import json
 import re
 import subprocess
 import tempfile
+import uuid
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 
 from repo2rlenv.bootstrap.docker import (
@@ -28,11 +33,12 @@ from repo2rlenv.bootstrap.docker import (
     is_docker_available,
     pull_image,
 )
-from repo2rlenv.log_parsers import parse_logs
+from repo2rlenv.log_parsers import TestStatus, parse_logs
 from repo2rlenv.pipelines.pr_runtime import (
     _GIT_CLEAN_EXCLUDES,
     _child_path,
     ensure_system_python,
+    normalize_test_cmds_for_runtime,
 )
 
 # The files that select a Go build's modules. Every module in the repository is
@@ -40,6 +46,10 @@ from repo2rlenv.pipelines.pr_runtime import (
 _DEPENDENCY_FILES = frozenset({"go.mod", "go.sum", "go.work", "go.work.sum"})
 _REGULAR_MODES = frozenset({"100644", "100755"})
 
+# In every build step, so the cache this module made can be told from all other cache.
+_OWNER = "r2e-candidate-env"
+# What a tag can't promise: these always name the same image.
+_IMMUTABLE_RE = re.compile(r"(?:^|@)sha256:[0-9a-f]{64}$")
 # Exit codes of the checks in the toolchain stage.
 _TOO_OLD, _NOT_CLEAN = 41, 42
 _EXIT_CODE_RE = re.compile(r"did not complete successfully: exit code: (\d+)")
@@ -53,6 +63,8 @@ _MISSING_MODULE_RE = re.compile(
 # The outer shell stays PID 1. BusyBox's `timeout` becomes the command it runs,
 # and as PID 1 that command would ignore the signals meant to stop it.
 _LIMITED = 'timeout -k 10 "$1" bash -o pipefail -c "$2"; exit $?'
+# Go reports a package it couldn't compile or load in text or in an output event.
+_NOT_BUILT_RE = re.compile(r"^FAIL\t(\S+) \[(?:build|setup) failed\]$")
 _LIST_PACKAGES = "go list -deps -test ./... >/dev/null"
 # An interface may exist without a route (a kernel's default tunnels), so the
 # routes decide. Loopback is the only one allowed.
@@ -65,13 +77,14 @@ _ANY_ROUTE = (
 class CandidateError(RuntimeError):
     """The candidate has no usable environment. `code` is the reason to record.
 
-    A broken Docker daemon raises `DockerError` instead: that says nothing about
-    the candidate.
+    `replay` holds the test run, if there was one. A broken Docker daemon raises
+    `DockerError` instead: that says nothing about the candidate.
     """
 
-    def __init__(self, code: str, detail: str) -> None:
+    def __init__(self, code: str, detail: str, replay: Replay | None = None) -> None:
         super().__init__(f"{code}: {detail}")
         self.code = code
+        self.replay = replay
 
 
 @dataclass(frozen=True)
@@ -94,11 +107,24 @@ class EnvironmentRecipe:
 
 @dataclass(frozen=True)
 class CandidateImage:
-    tag: str
+    image_id: str  # not a tag, which can move to another image
+    platform: str
     base_image: str  # pinned by digest
     base_commit: str
     recipe_digest: str
     dependency_fingerprint: str  # paths and contents of the dependency files
+
+
+@dataclass(frozen=True)
+class Replay:
+    """One run of the test commands."""
+
+    command: str
+    exit_code: int  # the first command that failed, or 0
+    duration_sec: float
+    statuses: dict[str, TestStatus]  # `package::test`, subtests included
+    packages: dict[str, str]  # pass, fail, skip (no tests), crashed or not_built
+    output: str = field(repr=False)
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -159,7 +185,7 @@ def _run_line(command: str, limit: int, flags: str = "") -> str:
     # Killing the `docker build` client does not reliably stop the step it waits
     # for, so the limit is in the step. The JSON form keeps a command with quotes
     # or newlines one instruction.
-    return f"RUN {flags}{json.dumps(['bash', '-c', _LIMITED, 'r2e', str(limit), command])}\n"
+    return f"RUN {flags}{json.dumps(['bash', '-c', _LIMITED, _OWNER, str(limit), command])}\n"
 
 
 def candidate_dockerfile(
@@ -173,14 +199,15 @@ def candidate_dockerfile(
     # history here, including commits made after the candidate's base.
     drop_history = 'rm -rf "$(go env GOMODCACHE)/cache/vcs"'
     return (
-        f"FROM {base_image} AS toolchain\n"
+        f"FROM {base_image} AS {_OWNER}-toolchain\n"
         # Never download another Go to satisfy a `go` or `toolchain` line.
         "ENV GOTOOLCHAIN=local\n"
-        "RUN { command -v git && command -v bash; } >/dev/null || \\\n"
+        f"RUN : {_OWNER} && "
+        "{ command -v git && command -v bash; } >/dev/null || \\\n"
         "    (apt-get update && apt-get install -y --no-install-recommends git bash ca-certificates \\\n"
         "     && rm -rf /var/lib/apt/lists/*) || \\\n"
         "    apk add --no-cache git bash ca-certificates\n"
-        + ensure_system_python()
+        + ensure_system_python().replace("RUN ", f"RUN : {_OWNER} && ", 1)
         + "".join(_run_line(cmd, limit) for cmd in recipe.system_cmds)
         # Go before 1.21 ignores GOTOOLCHAIN, and builds a module that needs a newer Go.
         + _run_line(f'[ "$(go env GOTOOLCHAIN)" = local ] || exit {_TOO_OLD}', limit)
@@ -189,13 +216,13 @@ def candidate_dockerfile(
             f" || exit {_NOT_CLEAN}",
             limit,
         )
-        + "FROM toolchain AS dependencies\n"
+        + f"FROM {_OWNER}-toolchain AS {_OWNER}-dependencies\n"
         "WORKDIR /workspace\n"
         "COPY dependencies/ /workspace/\n"
         + "".join(
             _run_line(f"{{ {cmd}\n}} && {drop_history}", limit) for cmd in recipe.install_cmds
         )
-        + "FROM dependencies AS candidate\n"
+        + f"FROM {_OWNER}-dependencies AS {_OWNER}-source\n"
         "ENV GOPROXY=off GOSUMDB=off\n"
         + _run_line(
             "git init -q . && git config --global --add safe.directory /workspace"
@@ -231,16 +258,15 @@ def build_candidate(
     base_commit: str,
     *,
     base_image: str,
-    tag: str,
     recipe: EnvironmentRecipe | None = None,
     platform: str = "linux/amd64",
     limit: int = 1800,
 ) -> CandidateImage:
-    """Build `tag` with the source and dependencies of `base_commit`.
+    """Build an image with the source and dependencies of `base_commit`.
 
     `repo` is a host clone that holds the commit and its files (not a partial
-    clone). Each command of the recipe may take `limit` seconds. The caller
-    removes the image. Nothing falls back to another environment: a failure raises.
+    clone). Each command of the recipe may take `limit` seconds. Nothing falls
+    back to another environment: a failure raises, and no image is returned.
     """
     recipe = recipe or EnvironmentRecipe()
     commit = _git(repo, "rev-parse", "--verify", f"{base_commit}^{{commit}}").decode().strip()
@@ -268,16 +294,52 @@ def build_candidate(
         build = ["docker", "build", "--progress=plain", "--platform", platform]
         commands = (*recipe.system_cmds, *recipe.install_cmds, *recipe.rebuild_cmds)
         backstop = limit * (len(commands) + 1) + 600
-        for stage in ("toolchain", "dependencies", "candidate"):
-            output = ["-t", tag] if stage == "candidate" else ["--output", "type=cacheonly"]
-            result = _run([*build, "--target", stage, *output, str(context)], timeout=backstop)
+        # The tag only keeps `docker image prune` away. It is new for every build,
+        # so an older image can't be taken for the result of one that failed.
+        id_file = context / "image-id"
+        tagged = ["-t", f"{_OWNER}:{uuid.uuid4().hex}", "--iidfile", str(id_file)]
+        for stage in ("toolchain", "dependencies", "source"):
+            output = tagged if stage == "source" else ["--output", "type=cacheonly"]
+            target = ["--target", f"{_OWNER}-{stage}"]
+            result = _run([*build, *target, *output, str(context)], timeout=backstop)
             if not result.ok:
                 raise _failure(stage, result)
-    return CandidateImage(tag, pinned, commit, recipe.digest, fingerprint(files))
+        image_id = id_file.read_text(encoding="ascii").strip()
+    return CandidateImage(image_id, platform, pinned, commit, recipe.digest, fingerprint(files))
+
+
+def _owned_cache() -> list[str]:
+    command = ["docker", "system", "df", "-v", "--format", "{{json .BuildCache}}"]
+    listed = _run(command, timeout=120)
+    if not listed.ok:
+        raise DockerError(f"cannot list the build cache: {listed.stderr.strip()[:400]}")
+    records = json.loads(listed.stdout or "null") or []
+    return [record["ID"] for record in records if _OWNER in record["Description"]]
+
+
+def prune_build_cache(*, unused_for: str = "0s") -> int:
+    """Delete the build cache of this module's own steps, for every candidate.
+
+    Cache of other projects is never deleted. Returns how many of this module's
+    steps are still cached: Docker keeps a step while a build uses it, and may keep
+    one that other cache depends on, such as an image built `FROM` a candidate.
+    `unused_for` also keeps steps used within a time such as `24h`.
+    """
+    owned = _owned_cache()
+    # The filter is a regular expression, so one call can name many records.
+    for start in range(0, len(owned), 200):
+        ids = "|".join(owned[start : start + 200])
+        filters = ["--filter", f"id=^({ids})$", "--filter", f"until={unused_for}"]
+        pruned = _run(["docker", "builder", "prune", "--all", "--force", *filters], timeout=600)
+        if not pruned.ok:
+            raise DockerError(f"cannot prune the build cache: {pruned.stderr.strip()[:400]}")
+    return len(_owned_cache()) if owned else 0
 
 
 def start_offline(image: str, *, platform: str = "linux/amd64") -> DockerSandbox:
-    """A container of `image` that is confirmed to have no route out."""
+    """A container of `image` (an ID or digest) that is confirmed to have no route out."""
+    if not _IMMUTABLE_RE.search(image):
+        raise ValueError(f"{image!r} can move to another image; pass its ID or digest")
     with tempfile.TemporaryDirectory(prefix="r2e-offline-") as directory:
         marker = Path(directory)
         (marker / ".keep").write_text("")
@@ -300,18 +362,71 @@ def _go(command: str) -> str:
     return f'{_child_path("go")}export PATH="$R2E_CHILD_PATH"\ncd /workspace\n{command}'
 
 
-def replay(sandbox: DockerSandbox, test_cmds: Sequence[str], *, timeout: int = 600) -> dict:
-    """Run the tests in an offline sandbox and return their statuses.
+def _packages(output: str) -> dict[str, str]:
+    """The worst result Go reported for each package it was asked to test.
 
-    Failing tests are fine, since a base commit can have some. No reported test
-    means the environment doesn't work.
+    Read from Go's own events, not from the parsed tests: a parser can blame a
+    crash on the test that was running, which makes it look like a failed test.
     """
-    result = sandbox.exec(_go("\n".join(test_cmds)), timeout=timeout)
-    statuses = parse_logs(list(test_cmds), f"{result.stdout}\n{result.stderr}", language="go")
-    # A package that didn't build reports itself as an ERROR, not a test.
-    if not any(status in ("PASSED", "FAILED") for status in statuses.values()):
-        raise CandidateError("env_no_tests", result.truncated(1500))
-    return statuses
+    order = ("skip", "pass", "fail", "crashed", "not_built")
+    found: dict[str, str] = {}
+    failed_test: set[str] = set()
+    for line in output.split("\n"):
+        try:
+            event = json.loads(line) if line.startswith("{") else {}
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        package, action = event.get("Package"), event.get("Action")
+        if event.get("Test"):
+            # A test's own output says nothing about the package.
+            if action == "fail" and isinstance(package, str):
+                failed_test.add(package)
+            continue
+        text = event.get("Output") if action == "output" else line
+        unbuilt = _NOT_BUILT_RE.match(text.rstrip("\n")) if isinstance(text, str) else None
+        if unbuilt:
+            package, action = unbuilt.group(1), "not_built"
+        if isinstance(package, str) and action in order:
+            if action == "fail" and package not in failed_test:
+                action = "crashed"
+            found[package] = max(found.get(package, "skip"), action, key=order.index)
+    return found
+
+
+def replay(sandbox: DockerSandbox, test_cmds: Sequence[str], *, timeout: int = 600) -> Replay:
+    """Run the tests in an offline sandbox and return what happened.
+
+    Failing tests are fine, since a base commit can have some. Anything else that
+    went wrong raises, however many tests passed, with the run attached. After
+    `env_timeout` the tests may still be running, so discard the sandbox.
+    """
+    commands = normalize_test_cmds_for_runtime(list(test_cmds))
+    # One shell, as in validation, where only the last command's status would survive.
+    script = "r2e_exit=0\n" + "".join(
+        f"{{ {cmd}\n}}\nr2e_last=$?; [ $r2e_exit -ne 0 ] || r2e_exit=$r2e_last\n"
+        for cmd in commands
+    )
+    result = sandbox.exec(_go(f"{script}exit $r2e_exit"), timeout=timeout)
+    output = f"{result.stdout}\n{result.stderr}"
+    statuses = parse_logs(commands, output, language="go")
+    packages = _packages(output)
+    run = Replay(
+        "\n".join(commands), result.exit_code, result.duration_sec, statuses, packages, output
+    )
+    broken = sorted(p for p, outcome in packages.items() if outcome in ("crashed", "not_built"))
+    if result.exit_code == 124 and "[timeout after" in result.stderr:
+        code, detail = "env_timeout", f"tests did not finish in {timeout}s"
+    elif broken:
+        code, detail = "env_packages_failed", f"{len(broken)} of {len(packages)}: {broken}"
+    elif not any(status in ("PASSED", "FAILED") for status in statuses.values()):
+        code, detail = "env_no_tests", "no test was reported"
+    elif result.exit_code and "FAILED" not in statuses.values():
+        code, detail = "env_command_failed", f"exit status {result.exit_code}, no failed test"
+    else:
+        return run
+    raise CandidateError(code, f"{detail}\n{result.truncated(1500)}", run)
 
 
 def check_reference_patch(sandbox: DockerSandbox, patch: str) -> None:
@@ -322,7 +437,7 @@ def check_reference_patch(sandbox: DockerSandbox, patch: str) -> None:
     """
     base = sandbox.exec(_go(_LIST_PACKAGES), timeout=300)
     if not base.ok:
-        raise CandidateError("env_no_tests", base.truncated(1500))
+        raise CandidateError("env_packages_failed", base.truncated(1500))
     with tempfile.TemporaryDirectory(prefix="r2e-patch-") as directory:
         file = Path(directory) / "reference.diff"
         file.write_bytes(patch.encode("utf-8"))
