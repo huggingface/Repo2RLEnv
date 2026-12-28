@@ -14,7 +14,7 @@ These docs follow `main`; use a checkout for changes listed as
 | Git and [GitHub CLI](https://cli.github.com) (`gh`) | GitHub repository access, including when using `GITHUB_TOKEN` |
 | Docker | Native pipelines that execute target code; local Harbor trials |
 | Modal or Daytona credentials | Remote recipes, Tasksmith and quality-loop execution |
-| Node.js 22.19+ and npm | Tasksmith's Pi/OpenCode author runtime |
+| Node.js 22.22.2+ on 22.x, 24.15+ on 24.x, or 26+ with npm | Tasksmith's Pi/OpenCode author runtime |
 | Model credentials | Bootstrap, authoring, review and solver stages that call a model |
 
 PR-diff generation needs neither Docker nor a model key. Its **grading** does need
@@ -96,8 +96,8 @@ for dependency bounds and `uv.lock` for the exact checkout environment.
 
 ### Tested source compatibility
 
-**The 0.10.0 source tree** pins Harbor **0.28.0**, Daytona **0.231.0** and Modal **1.7.0**.
-Its repository lock selects LiteLLM **1.113.4**, OpenAI **3.68.0** and Hub **2.7.0**.
+**The 0.10.1 source tree** pins Harbor **0.28.0**, Daytona **0.231.0** and Modal **1.7.1**.
+Its repository lock selects LiteLLM **1.114.2**, OpenAI **3.74.1** and Hub **2.8.0**.
 Use the checkout lock to reproduce this exact combination. Ordinary package
 installations resolve dependencies within the declared bounds. See the
 [version history](release_notes/HISTORY.md).

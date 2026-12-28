@@ -69,7 +69,7 @@ Read the exact author prompts for [investigation](prompts/tasksmith.md#investiga
 These commands use current source. For package versus checkout compatibility, see
 [installation](../installation.mdx#tested-source-compatibility).
 
-You need Python 3.12 or later, Node.js 22.19 or later with npm (for the agent runtime), and `gh` on `PATH` and signed in, since intake reads PRs through it. You also need Modal or Daytona credentials and `ANTHROPIC_API_KEY`. Put the keys in `.env` in the directory you run the CLI from; the CLI loads it automatically. See [Remote execution](../guides/remote-execution.mdx#connect-a-provider) and [Authentication](../reference/AUTH.md).
+You need Python 3.12 or later, Node.js with npm (22.22.2+ on 22.x, 24.15+ on 24.x, or 26+), and `gh` on `PATH` and signed in, since intake reads PRs through it. You also need Modal or Daytona credentials and `ANTHROPIC_API_KEY`. Put the keys in `.env` in the directory you run the CLI from; the CLI loads it automatically. See [Remote execution](../guides/remote-execution.mdx#connect-a-provider) and [Authentication](../reference/AUTH.md).
 
 1. Install from a checkout with the Tasksmith, provider and Harbor extras. Use `--extra modal` instead of `--extra daytona` for Modal, which GPU tasks require.
 
@@ -87,7 +87,7 @@ You need Python 3.12 or later, Node.js 22.19 or later with npm (for the agent ru
 
    Pi validates tool arguments against the supplied schema before the SDK can convert their types. Invalid calls return an error to the author without executing a remote tool. After upgrading Repo2RLEnv, rerun this command to install the matching runtime.
 
-3. Build the runtime wheel that the worker installs. This writes `dist/repo2rlenv-0.10.0-py3-none-any.whl`. Rebuild it whenever the checkout changes; a stale wheel is refused.
+3. Build the runtime wheel that the worker installs. This writes `dist/repo2rlenv-0.10.1-py3-none-any.whl`. Rebuild it whenever the checkout changes; a stale wheel is refused.
 
    ```bash
    uv build --wheel
@@ -115,7 +115,7 @@ You need Python 3.12 or later, Node.js 22.19 or later with npm (for the agent ru
      --options examples/tasksmith-options.json \
      --campaign workspace/tasksmith \
      --output workspace/tasksmith/run \
-     --runtime-wheel dist/repo2rlenv-0.10.0-py3-none-any.whl
+     --runtime-wheel dist/repo2rlenv-0.10.1-py3-none-any.whl
    ```
 
    Progress prints stage by stage. The command exits `0` only when every PR in the panel produced a usable task. If the run is interrupted, run the same command again: completed stages are reused.

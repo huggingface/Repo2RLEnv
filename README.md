@@ -196,7 +196,7 @@ for unreleased changes. A text index is available at
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). For a new generator, open an issue and
+[Report security issues privately](SECURITY.md). For routine changes, read [CONTRIBUTING.md](CONTRIBUTING.md). For a new generator, open an issue and
 start with an [RFC](https://huggingface.github.io/Repo2RLEnv/rfcs/) and the
 [pipeline contribution guide](https://huggingface.github.io/Repo2RLEnv/contributing/ADDING_A_PIPELINE/).
 
