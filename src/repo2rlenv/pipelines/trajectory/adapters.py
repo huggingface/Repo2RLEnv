@@ -199,7 +199,9 @@ def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
     for row in rows:
         kind, p, ts = row.get("type"), row.get("payload") or {}, row.get("timestamp")
         if kind == "session_meta":
-            meta = p
+            # Forked rollouts can include the parent's metadata after their own.
+            if not meta:
+                meta = p
             if p.get("base_instructions"):
                 text = p["base_instructions"]
                 text = text.get("text", "") if isinstance(text, dict) else text
