@@ -133,7 +133,7 @@ class VirtualFilesystem:
                 move_to = re.search(r"^\*\*\* Move to: (.+)$", body, flags=re.M)
                 self._apply_hunks(path, re.sub(r"^\*\*\* Move to: .+$", "", body, flags=re.M))
                 if move_to and path in self.files:
-                    self.files[absolute(move_to.group(1).strip(), cwd)] = self.files.pop(path)
+                    self.write(absolute(move_to.group(1).strip(), cwd), self.files.pop(path))
 
     def _apply_hunks(self, path: str, body: str) -> None:
         if path not in self.files:

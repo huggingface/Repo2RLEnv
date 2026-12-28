@@ -247,6 +247,33 @@ def test_repair_keeps_explicit_deletion_after_unreconstructed_edit(lost_path):
     assert candidate.changed_files == ["calc.py", "obsolete.py"]
 
 
+def test_repair_keeps_a_move_that_restores_a_lost_destination():
+    edit = {"file_path": "/app/calc.py", "old_string": "unseen", "new_string": "x"}
+    replacement = {
+        "file_path": "/app/replacement.py",
+        "content": "def add(a, b):\n    return a - b\n",
+    }
+    patch = (
+        "*** Begin Patch\n*** Update File: replacement.py\n*** Move to: calc.py\n"
+        "@@\n-    return a - b\n+    return a + b\n*** End Patch"
+    )
+    trace = trajectory(
+        WRITE_BUGGY_CODE,
+        WRITE_TEST,
+        RUN_TESTS_FAILING,
+        tool_step(5, "Edit", edit, "ok"),
+        tool_step(6, "Write", replacement, "ok"),
+        tool_step(7, "apply_patch", {"input": patch}, "ok"),
+        {**RUN_TESTS_PASSING, "step_id": 8},
+    )
+    runs, fs = trace.replay()
+    assert "/app/replacement.py" not in fs.files
+    assert "/app/calc.py" not in runs[-1].lost_files
+    (candidate,) = Repair().find_candidates(trace)
+    assert candidate.changed_files == ["calc.py"]
+    assert "a + b" in candidate.files_at_success["calc.py"]
+
+
 def test_repair_ignores_fixes_that_only_change_tests():
     weaken_test = tool_step(
         5,
