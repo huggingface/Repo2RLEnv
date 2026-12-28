@@ -35,7 +35,7 @@ DURATIONS = ("<10s", "10-59s", "1-9m", "10-59m", "1h+")
 FIELDS = {
     "operation": PIPELINES + TOOLS,
     "interface": ("cli", "python"),
-    "release": ("0.9.9", "0.10.0", "other"),
+    "release": ("0.9.9", "0.10.0", "0.10.1", "other"),
     "python": ("3.12", "3.13", "3.14", "other"),
     "platform": ("linux", "macos", "windows", "other"),
     "source": (

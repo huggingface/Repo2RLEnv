@@ -7,94 +7,54 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 ## Unreleased
 
-- **Pytest results.** Tasks mined from repositories with live logging (`log_cli`)
-  or `-s` now keep their passed tests. Commands gain `-rfEp`, and a status printed on
-  a line of its own is no longer read as a test named after the progress counter.
-- **Runtime instructions.** `pr_runtime` and `commit_runtime` keep a description
-  that follows the template's "Type of changes" section. Those tasks used to have
-  only a title.
-- **[Private repositories](../pipelines/pr_runtime.md#private-repositories).**
-  `pr_runtime` and `commit_runtime` support offline tasks from trusted private
-  bootstrap images. The generated task images stay local. Hub pushes and
-  dataset releases reject them. Thanks to @omkarbhad
-  ([#360](https://github.com/huggingface/Repo2RLEnv/pull/360)).
-- **[Skill2Env](../pipelines/skill2env.md)** turns reviewed agent skills into offline
-  terminal tasks with hidden tests, a reference solution and a behavioral rubric.
-  [100 tasks are available on the Hub](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env).
-  See the [results](../pipelines/skill2env_results.md) for validation scope, costs and failure modes.
-- **Pytest grading.** A failing subtest now fails its parent even when pytest
-  also prints `PASSED`. This applies during mining and to newly exported runtime
-  verifiers. Thanks to @JYunth ([#376](https://github.com/huggingface/Repo2RLEnv/pull/376)).
-- **Validation results on the Hub.** `push` stops when checksums in a validated
-  `manifest.json` don't match the files being published. `pull` compares them
-  after download, and `pull --verify` fails unless every task has checksums and
-  they all match. Files without a checksum aren't checked. See
-  [Validation results](../guides/publishing.mdx#validation-results).
-- **Hub downloads.** `pull --force` keeps the old copy of a Hub dataset until the
-  new one has been downloaded and checked.
-- **Batch processing.** `validate` reports malformed `task` and `metadata` tables
-  and continues checking the next task. Trajectory conversion skips JSONL values
-  that aren't objects and counts them in `unparsed_lines`. Thanks to @Pybsama
-  ([#374](https://github.com/huggingface/Repo2RLEnv/pull/374)) and @LeON-Nie-code
-  ([#375](https://github.com/huggingface/Repo2RLEnv/pull/375)).
-- **[PR-diff controls](../pipelines/pr_diff.md#quickstart).** Generated instructions
-  omit hidden PR template comments. The verifier now compares edits against the
-  same base revision. Thanks to @whoashish115
-  ([#373](https://github.com/huggingface/Repo2RLEnv/pull/373)) and @davidcelekli
-  ([#379](https://github.com/huggingface/Repo2RLEnv/pull/379)).
-- **Offline quality checks.** `quality screen` groups saved Harbor attempts by
-  solver and task revision. It reports costs and keeps ungraded runs separate.
-  The mutation check now rejects changes that skip passing tests.
-  Thanks to @aminsamir45 ([#382](https://github.com/huggingface/Repo2RLEnv/pull/382)),
-  @anticipate218 ([#392](https://github.com/huggingface/Repo2RLEnv/pull/392))
-  and @yuecao365 ([#384](https://github.com/huggingface/Repo2RLEnv/pull/384)) for `quality instruction-leaks`.
-- **Trajectory replay.** Import `.jsonl.zst` sessions on Python 3.14, replay
-  PowerShell recordings with Windows drive paths, and avoid treating missing
-  snapshots as edits. Thanks to @DX39062 ([#391](https://github.com/huggingface/Repo2RLEnv/pull/391)),
-  @shobhitagnihotri69 ([#387](https://github.com/huggingface/Repo2RLEnv/pull/387))
-  and @LeON-Nie-code ([#386](https://github.com/huggingface/Repo2RLEnv/pull/386)).
-- **Runtime grading.** Validation and grading use the same test runner.
-  Deleted files no longer block pytest, and Go package selection preserves test
-  binary arguments. Thanks to @JYunth ([#390](https://github.com/huggingface/Repo2RLEnv/pull/390)),
-  @whoashish115 ([#385](https://github.com/huggingface/Repo2RLEnv/pull/385))
-  and @Honorllq ([#396](https://github.com/huggingface/Repo2RLEnv/pull/396)).
-- **Test results.** The parsers track Jest skips and todos by title and keep
-  unittest and pytest results when tests print output.
-  Thanks to @Advaita-G ([#389](https://github.com/huggingface/Repo2RLEnv/pull/389)),
-  @loka0001 ([#394](https://github.com/huggingface/Repo2RLEnv/pull/394))
-  and @hassaanch23 ([#395](https://github.com/huggingface/Repo2RLEnv/pull/395)).
-- **Task portability.** GitHub tree URLs select the requested branch or tag.
-  Windows exports use LF for Linux task scripts. Thanks to
-  @Pybsama ([#383](https://github.com/huggingface/Repo2RLEnv/pull/383),
-  [#393](https://github.com/huggingface/Repo2RLEnv/pull/393)),
-  @Atharva-cell-ops ([#388](https://github.com/huggingface/Repo2RLEnv/pull/388))
-  and @davidcelekli ([#381](https://github.com/huggingface/Repo2RLEnv/pull/381)) for handling spaces and quotes in diff paths.
-- **Repository selection.** GitLab projects keep their full parent groups.
-  SWE-gen resolves issue links against the source PR. Commit runtime includes
-  both boundary dates as full UTC days. Thanks to @therajchhetri, @Pybsama and
-  @whoashish115 ([#363](https://github.com/huggingface/Repo2RLEnv/pull/363),
-  [#364](https://github.com/huggingface/Repo2RLEnv/pull/364),
-  [#368](https://github.com/huggingface/Repo2RLEnv/pull/368)).
-- **Runtime diagnostics.** Inspect [candidate outcomes](../pipelines/pr_runtime.md#candidate-results),
-  [test alternative controls](../guides/run-with-harbor.mdx#audit-completed-jobs)
-  and [locate the first failing step](../guides/run-with-harbor.mdx#locate-the-first-failure-of-each-requirement).
-  Thanks to @aminsamir45 ([#365](https://github.com/huggingface/Repo2RLEnv/pull/365),
-  [#366](https://github.com/huggingface/Repo2RLEnv/pull/366),
-  [#367](https://github.com/huggingface/Repo2RLEnv/pull/367)).
-- **[Instruction leaks](../reference/cli.mdx#quality-instruction-leaks).**
-  `quality instruction-leaks` reports instructions that repeat the reference
-  patch or name a hidden test. It works offline and doesn't change the tasks.
-- **`pr_diff` region overlap.** `region_overlap` compares line numbers before the
-  change, so lines added or removed elsewhere in a file no longer shift the match.
-  Some rewards change, and scores from before and after are not comparable. Exported
-  tasks keep their old verifier until you [migrate them](../reference/cli.mdx#migrate).
-- **`pr_diff` file names and comment lines.** The verifier reads file names with
-  spaces, accents or quotes, so editing the wrong one no longer counts as a match.
-  Deleted lines that start with `-- `, such as SQL comments, now count towards the
-  patch size. Rewards for ordinary patches are unchanged. Exported tasks need the
-  same migration.
-- **Django test files.** An app's `tests.py` now counts as a test file. PRs with no
-  other tests were skipped as `no_test_patch`, and in the rest it stayed in the source patch.
+Changes after the latest release will appear here.
+
+## v0.10.1 — Skill2Env, grading and safer dataset transfers
+
+[Released December 28, 2026](https://github.com/huggingface/Repo2RLEnv/releases/tag/v0.10.1).
+
+### Generate and review tasks
+
+- [Skill2Env](../pipelines/skill2env.md) turns a reviewed agent skill into an offline task with hidden tests, a reference solution and a behavioral rubric. Explore the [100 tasks](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env) and [validation results](../pipelines/skill2env_results.md).
+- [Private repository mining](../pipelines/pr_runtime.md#private-repositories) supports trusted local bootstrap images in `pr_runtime` and `commit_runtime`. Generated images stay local. Hub pushes and dataset releases reject these tasks.
+- Inspect rejected candidates, check instruction leaks and group completed Harbor attempts by solver and task revision. `quality controls --target` applies an extra control to one task checksum while keeping oracle and no-op checks on every task. Mutation checks reject changes that skip passing tests.
+- [Trajectory replay](../pipelines/trajectory_to_env.md) handles compressed logs on Python 3.14, Windows paths, forked Codex sessions, failed file operations and moved files. Conversion counts skipped non-object JSONL records.
+
+### Grading changes
+
+- Runtime mining keeps descriptions after PR template checklists, includes Django `tests.py` and selects test commands consistently across validation and grading. Python subtest failures count even when the parent prints a pass. Rust and Python test output, wrapped Node runners, Jest skips and Go test arguments are handled more reliably.
+- PR-diff scoring compares hunk positions against the base revision and handles quoted paths, spaces and deleted lines starting with `-- `. **Scores can change.** Exported tasks keep their original verifier. [Migrate a copy](../reference/cli.mdx#migrate) and rerun both controls before comparing results. Migration also repairs recorded checksums and line counts for generated inline Dockerfiles.
+- Validation continues past malformed TOML tables. Windows exports use LF for Linux task scripts. GitHub tree URLs respect branch and tag names, and GitLab sources retain nested group paths.
+
+### Before sharing a dataset
+
+- [`pull --verify`](../reference/cli.mdx#pull) checks the files listed in a Hub manifest. It fails if any task has no checksums or a recorded checksum mismatches. Files without recorded checksums remain outside this check. `push` rejects mismatched checksums in validation manifests.
+- Transfers reject linked and special files. Use a dedicated directory with `--force`. [Older exports](../pipelines/releases.md#using-older-datasets) still need fresh controls.
+- See the [tested dependency versions](../installation.mdx#tested-source-compatibility) and [private reporting guide](https://github.com/huggingface/Repo2RLEnv/security/policy).
+
+### Contributors
+
+Thanks to everyone who contributed fixes, tests and documentation.
+
+- @Advaita-G [#389](https://github.com/huggingface/Repo2RLEnv/pull/389)
+- @aminsamir45 [#365](https://github.com/huggingface/Repo2RLEnv/pull/365), [#366](https://github.com/huggingface/Repo2RLEnv/pull/366), [#367](https://github.com/huggingface/Repo2RLEnv/pull/367), [#382](https://github.com/huggingface/Repo2RLEnv/pull/382), [#404](https://github.com/huggingface/Repo2RLEnv/pull/404)
+- @anticipate218 [#392](https://github.com/huggingface/Repo2RLEnv/pull/392)
+- @Atharva-cell-ops [#388](https://github.com/huggingface/Repo2RLEnv/pull/388)
+- @davidcelekli [#379](https://github.com/huggingface/Repo2RLEnv/pull/379), [#381](https://github.com/huggingface/Repo2RLEnv/pull/381)
+- @DX39062 [#391](https://github.com/huggingface/Repo2RLEnv/pull/391)
+- @Gavin-Meng [#416](https://github.com/huggingface/Repo2RLEnv/pull/416)
+- @hassaanch23 [#395](https://github.com/huggingface/Repo2RLEnv/pull/395), [#400](https://github.com/huggingface/Repo2RLEnv/pull/400)
+- @Honorllq [#396](https://github.com/huggingface/Repo2RLEnv/pull/396)
+- @JYunth [#376](https://github.com/huggingface/Repo2RLEnv/pull/376), [#390](https://github.com/huggingface/Repo2RLEnv/pull/390), [#401](https://github.com/huggingface/Repo2RLEnv/pull/401)
+- @KNambiarDJsc [#405](https://github.com/huggingface/Repo2RLEnv/pull/405)
+- @LeON-Nie-code [#375](https://github.com/huggingface/Repo2RLEnv/pull/375), [#386](https://github.com/huggingface/Repo2RLEnv/pull/386), [#402](https://github.com/huggingface/Repo2RLEnv/pull/402), [#403](https://github.com/huggingface/Repo2RLEnv/pull/403), [#406](https://github.com/huggingface/Repo2RLEnv/pull/406)
+- @loka0001 [#394](https://github.com/huggingface/Repo2RLEnv/pull/394)
+- @omkarbhad [#360](https://github.com/huggingface/Repo2RLEnv/pull/360)
+- @Pybsama [#364](https://github.com/huggingface/Repo2RLEnv/pull/364), [#372](https://github.com/huggingface/Repo2RLEnv/pull/372), [#374](https://github.com/huggingface/Repo2RLEnv/pull/374), [#383](https://github.com/huggingface/Repo2RLEnv/pull/383), [#393](https://github.com/huggingface/Repo2RLEnv/pull/393), [#398](https://github.com/huggingface/Repo2RLEnv/pull/398)
+- @shobhitagnihotri69 [#387](https://github.com/huggingface/Repo2RLEnv/pull/387)
+- @therajchhetri [#363](https://github.com/huggingface/Repo2RLEnv/pull/363)
+- @whoashish115 [#368](https://github.com/huggingface/Repo2RLEnv/pull/368), [#373](https://github.com/huggingface/Repo2RLEnv/pull/373), [#385](https://github.com/huggingface/Repo2RLEnv/pull/385)
+- @yuecao365 [#384](https://github.com/huggingface/Repo2RLEnv/pull/384), [#399](https://github.com/huggingface/Repo2RLEnv/pull/399)
 
 ## v0.10.0 — Hugging Face Jobs and Container Repos
 

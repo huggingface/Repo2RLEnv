@@ -26,6 +26,7 @@ def check(dist: Path) -> dict:
     with zipfile.ZipFile(wheels[0]) as wheel, tarfile.open(sources[0]) as sdist:
         metadata_path = next(n for n in wheel.namelist() if n.endswith(".dist-info/METADATA"))
         metadata = email.message_from_bytes(wheel.read(metadata_path))
+        assert metadata["Version"] == project["version"]
         assert metadata["License-Expression"] == project["license"]
         license_paths = {
             path.relative_to(root).as_posix()
@@ -52,6 +53,7 @@ def check(dist: Path) -> dict:
         for name in wheel.namelist():
             assert not ({"workspace", "node_modules", ".env", "references"} & set(Path(name).parts))
         pkg_info = email.message_from_bytes(sdist.extractfile(f"{prefix}/PKG-INFO").read())
+        assert pkg_info["Version"] == metadata["Version"]
         assert pkg_info["License-Expression"] == metadata["License-Expression"]
         assert set(pkg_info.get_all("License-File", [])) == license_paths
 
@@ -63,11 +65,14 @@ def check(dist: Path) -> dict:
             check=False,
             timeout=30,
             cwd=dist.resolve(),
-            env={**os.environ, "PYTHON_DOTENV_DISABLED": "1"},
+            env={**os.environ, "PYTHON_DOTENV_DISABLED": "1", "REPO2RLENV_USAGE": "0"},
         )
         assert result.returncode == expected, result.stderr + result.stdout
         return json.loads(result.stdout)
 
+    usage = cli("usage", "--json")
+    assert usage["status"] == "disabled"
+    assert project["version"] in usage["fields"]["release"]
     listing = cli("pipelines", "list", "--json")
     implemented = [item for item in listing["recipes"] if item["implemented"]]
     for item in implemented:
