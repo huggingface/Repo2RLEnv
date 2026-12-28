@@ -125,6 +125,8 @@ _BODY_NOISE_HEADER_RE = re.compile(
 # Issue templates put it before the report itself ("## Describe the bug", "## To
 # reproduce"), which cutting from the checklist on would lose.
 _CHECKLIST_HEADER_RE = re.compile(r"^\s*#{0,6}\s*(?:pr\s+)?checklist\s*:?\s*$", re.IGNORECASE)
+# Some PR templates ask for the type of change before the description.
+_CHANGE_TYPE_HEADER_RE = re.compile(r"^\s*#{0,6}\s*types?\s+of\s+changes?\s*:?\s*$", re.IGNORECASE)
 _MARKDOWN_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
 
 # Solution-leak patterns stripped from the problem statement before use.
@@ -207,6 +209,7 @@ def _reflow_pr_body(body: str) -> str:
 
     - drop HTML comment blocks (PR-template guidance)
     - drop checklist sections, up to the next heading
+    - drop a type-of-change section the same way when no text comes before it
     - drop everything from the first changelog/test/template header on
     - collapse runs of blank lines
     - cap length
@@ -216,15 +219,17 @@ def _reflow_pr_body(body: str) -> str:
     """
     body = _HTML_COMMENT_RE.sub("", body)
     kept: list[str] = []
-    in_checklist = False
+    skipping = False
     for line in body.splitlines():
-        if _CHECKLIST_HEADER_RE.match(line):
-            in_checklist = True
+        if _CHECKLIST_HEADER_RE.match(line) or (
+            _CHANGE_TYPE_HEADER_RE.match(line) and not any(text.strip() for text in kept)
+        ):
+            skipping = True
             continue
-        if in_checklist:
+        if skipping:
             if not _MARKDOWN_HEADING_RE.match(line):
                 continue
-            in_checklist = False
+            skipping = False
         if _BODY_NOISE_HEADER_RE.match(line):
             break  # the rest is changelog/test-plan noise
         kept.append(line)
