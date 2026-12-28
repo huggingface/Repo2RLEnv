@@ -253,8 +253,14 @@ just because the installed package was upgraded.
 The migration checks the instruction/solution content hash and compares generated
 grading assets with the installed version's builders. `--apply` replaces missing
 or stale grading assets, including files left by an earlier migration. The root
-instruction, solution patch and task metadata are preserved byte for byte.
-An `already_safe` result means those checks passed; it does not certify a task's
+instruction and solution patch stay byte-for-byte identical.
+
+If `task.toml` records an inline Dockerfile checksum or line count, migration
+updates those fields when it replaces the Dockerfile. It can also repair stale
+values after an older migration if the file exactly matches the current
+generator's output. Review custom Dockerfiles and their metadata separately.
+
+An `already_safe` result means the migration checks passed. It does not certify a task's
 image, network policy or resistance to reward forging. Dockerfiles without the
 old baked-oracle marker are preserved, so review them for later history-scrubbing
 fixes and rebuild before running oracle/no-op and isolation controls. Migration
