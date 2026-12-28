@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="392" height="210" viewBox="0 0 392 210" role="img" aria-labelledby="title desc">
+  <title id="title">What stays private</title>
+  <desc id="desc">The oracle runs solution/solve.sh. The verifier runs tests/test.sh to score a submission after the attempt.</desc>
+  <rect x="1" y="1" width="390" height="208" rx="14" fill="#0b222b" stroke="#295560"/>
+  <path d="M1 59H391" stroke="#25424d"/>
+  <g fill="none" stroke="#61e9bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="24" y="27" width="20" height="15" rx="3"/>
+    <path d="M28 27v-3a6 6 0 0 1 12 0v3m-6 6v3"/>
+    <path d="M34 59v92q0 6 6 6h11m-17-69q0 6 6 6h11" stroke="#367b75"/>
+    <circle cx="51" cy="94" r="3" fill="#61e9bf"/>
+    <circle cx="51" cy="157" r="3" fill="#61e9bf"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="63" y="37" fill="#f4ffff" font-size="20" font-weight="700">What stays private</text>
+    <g fill="#c2dcd9" font-size="16">
+      <text x="65" y="122">Applies the reference solution</text>
+      <text x="65" y="185">Grades the submitted change</text>
+    </g>
+  </g>
+  <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18" fill="#81f5cf" font-weight="bold">
+    <text x="65" y="100">solution/solve.sh</text>
+    <text x="65" y="163">tests/test.sh</text>
+  </g>
+</svg>
