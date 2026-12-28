@@ -423,6 +423,8 @@ def test_restore_repeats_the_rebuild(repos, tmp_path: Path):
         ("docs/test_example.py", False),
         ("crate/tests/it.rs", True),
         ("pkg/testing.py", False),
+        ("shop/orders/tests.py", True),  # a Django app's tests
+        ("settings/test.py", False),
         ("src/__snapshots__/a.test.ts.snap", True),
         ("src/a.snap", True),
         ("src/snapshot.py", False),

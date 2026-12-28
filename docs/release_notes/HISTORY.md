@@ -93,6 +93,8 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
   Deleted lines that start with `-- `, such as SQL comments, now count towards the
   patch size. Rewards for ordinary patches are unchanged. Exported tasks need the
   same migration.
+- **Django test files.** An app's `tests.py` now counts as a test file. PRs with no
+  other tests were skipped as `no_test_patch`, and in the rest it stayed in the source patch.
 
 ## v0.10.0 — Hugging Face Jobs and Container Repos
 
