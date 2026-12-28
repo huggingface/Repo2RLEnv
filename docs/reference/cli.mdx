@@ -146,6 +146,8 @@ artifact repair, not dataset publication or a quality acceptance check. See
 ## push
 
 Upload a local dataset directory to a Hugging Face dataset repository.
+Use regular files inside each task. Transfers reject symlinks, directory
+junctions and special files. Copy the required assets into the task first.
 
 ```bash
 repo2rlenv push [--private] [-m MESSAGE] [--image-registry PREFIX] [--inline-dockerfile]
@@ -189,7 +191,7 @@ repo2rlenv pull [--task NAME] [--registry-url URL] [--force] [--verify] DATASET 
 | `LOCAL_DIR` | `./datasets/<owner>__<name>` | Destination directory. |
 | `--task NAME` | none | Hub only: download one task, such as `encode__httpx-3367`. |
 | `--registry-url URL` | Harbor's public registry | Harbor only: a custom registry. Requires the `harbor` CLI on your `PATH`. |
-| `--force` | off | Delete the local copy and download again. For a Hub dataset, the old copy is deleted only after the download and any `--verify` check succeed. |
+| `--force` | off | Replace the local copy after downloading tasks, checking file types and completing any requested checksum verification. Use a dedicated output directory. |
 | `--verify` | off | Hub only: fail unless every pulled task has checksums in `manifest.json` and all of them match. Files without a checksum aren't checked. |
 
 A Hub pull compares the files with the checksums in that revision's `manifest.json` and warns about differences. Most datasets don't record any, and the result is then `unavailable`.

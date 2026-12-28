@@ -388,6 +388,57 @@ public commits under fair-use for ML research / training-data purposes.
 """
 
 
+def _check_transfer_path(path: Path, *, file: bool = False) -> None:
+    if path.is_symlink() or path.is_junction():
+        raise RuntimeError(f"Refusing a symlink or junction in a dataset transfer: {path.name!r}")
+    if file and path.exists() and not path.is_file():
+        raise RuntimeError(f"Expected a regular dataset file: {path.name!r}")
+
+
+def _check_transfer_tasks(tasks: list[Path]) -> None:
+    from repo2rlenv.emitter.bundle import checked_task_files
+
+    for task in tasks:
+        try:
+            checked_task_files(task)
+        except ValueError as exc:
+            raise RuntimeError(f"Cannot transfer task {task.name!r}: {exc}") from exc
+
+
+def _prepare_destination(local_dir: Path, *, force: bool) -> None:
+    _check_transfer_path(local_dir)
+    if force:
+        target = local_dir.resolve()
+        if (
+            target in (Path.home().resolve(), Path.cwd(), *Path.cwd().parents)
+            or (target / ".git").exists()
+        ):
+            raise RuntimeError("Use a dedicated dataset directory for --force")
+    local_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _check_download(source: Path, local_dir: Path, tasks: list[Path]) -> None:
+    """Check every selected task before replacing any part of the local copy."""
+    _check_transfer_tasks(tasks)
+    for task in tasks:
+        if task.name.lower() in {
+            ".git",
+            ".r2e_snapshot",
+            ".r2e_staging",
+            "registry.json",
+            "readme.md",
+        }:
+            raise RuntimeError(f"Reserved dataset path: {task.name!r}")
+        _check_transfer_path(local_dir / task.name)
+    for name in ("registry.json", "README.md"):
+        _check_transfer_path(source / name, file=True)
+        if (source / name).exists():
+            target = local_dir / name
+            _check_transfer_path(target, file=True)
+            if target.is_file() and target.stat().st_nlink > 1:
+                raise RuntimeError(f"Refusing to overwrite hard-linked {name}")
+
+
 def _remove_scratch_path(path: Path) -> None:
     """Remove a scratch directory, file, or symlink if present."""
     if path.is_symlink() or path.is_file():
@@ -474,7 +525,10 @@ def push_to_hub(
     )
 
     # Even an empty remote dataset can reveal the project name.
+    _check_transfer_path(local_dataset_dir / "tasks")
+    _check_transfer_path(local_dataset_dir / "manifest.json", file=True)
     source_tasks = _list_task_dirs(local_dataset_dir)
+    _check_transfer_tasks(source_tasks)
     publishable_image_refs(source_tasks)
     # A manifest with a `validation` block (stamped after an oracle gate) is
     # published as is. Check it before creating a repo or pushing an image.
@@ -540,7 +594,9 @@ def push_to_hub(
         first_metadata: dict[str, Any] = {}
         source_repos: set[str] = set()
         has_environment = False
-        for child in _list_task_dirs(local_dataset_dir):
+        staged_sources = _list_task_dirs(local_dataset_dir)
+        _check_transfer_tasks(staged_sources)
+        for child in staged_sources:
             toml_path = child / "task.toml"
             meta = _read_task_metadata(toml_path)
             if not first_metadata:
@@ -698,7 +754,7 @@ def pull_from_hub(
     token = resolve_hf_token(auth)
     # token is optional for public datasets; pass-through if present
 
-    local_dir.mkdir(parents=True, exist_ok=True)
+    _prepare_destination(local_dir, force=force)
 
     allow_patterns = None
     if task:
@@ -728,7 +784,10 @@ def pull_from_hub(
         )
 
         # Flatten staged `tasks/<id>/` → `<local_dir>/<id>/`
+        _check_transfer_path(snapshot)
+        _check_transfer_path(snapshot / "manifest.json", file=True)
         staged_tasks = snapshot / "tasks"
+        _check_transfer_path(staged_tasks)
         if not staged_tasks.exists():
             raise RuntimeError(
                 f"{repo_id} doesn't look like a Repo2RLEnv dataset "
@@ -740,6 +799,7 @@ def pull_from_hub(
             for child in sorted(staged_tasks.iterdir())
             if child.is_dir() and (child / "task.toml").exists()
         ]
+        _check_download(snapshot, local_dir, pulled)
         # The manifest comes from the same snapshot, so it is the one published
         # with these files, whatever revision was asked for.
         manifest_check = check_manifest(
@@ -795,7 +855,7 @@ def pull_from_hub(
     )
 
 
-def _flatten_to_task_layout(source: Path, local_dir: Path) -> int:
+def _flatten_to_task_layout(source: Path, local_dir: Path, *, force: bool = False) -> int:
     """Materialize a directory of Harbor task dirs into `local_dir`.
 
     Accepts two layouts at `source`:
@@ -809,6 +869,8 @@ def _flatten_to_task_layout(source: Path, local_dir: Path) -> int:
 
     candidates: list[Path] = []
     staged = source / "tasks"
+    _check_transfer_path(source)
+    _check_transfer_path(staged)
     roots = [staged] if staged.is_dir() else [source]
     for root in roots:
         for child in sorted(root.iterdir()):
@@ -817,12 +879,16 @@ def _flatten_to_task_layout(source: Path, local_dir: Path) -> int:
             if (child / "task.toml").exists():
                 candidates.append(child)
 
+    _check_download(source, local_dir, candidates)
+    if force and candidates:
+        for old in local_dir.iterdir():
+            _remove_scratch_path(old)
     count = 0
     for child in candidates:
         target = local_dir / child.name
         if target.exists():
             shutil.rmtree(target)
-        shutil.copytree(child, target, symlinks=False, ignore_dangling_symlinks=True)
+        shutil.copytree(child, target)
         count += 1
 
     # Surface top-level registry.json + README.md if present
@@ -866,9 +932,7 @@ def pull_from_harbor(
             "then re-run."
         )
 
-    if force and local_dir.exists():
-        shutil.rmtree(local_dir)
-    local_dir.mkdir(parents=True, exist_ok=True)
+    _prepare_destination(local_dir, force=force)
 
     target = name + (f"@{tag}" if tag else "")
 
@@ -895,7 +959,7 @@ def pull_from_harbor(
         if len(children) == 1 and not (downloaded / "task.toml").exists():
             downloaded = children[0]
 
-        task_count = _flatten_to_task_layout(downloaded, local_dir)
+        task_count = _flatten_to_task_layout(downloaded, local_dir, force=force)
 
     if task_count == 0:
         raise RuntimeError(
@@ -952,9 +1016,7 @@ def pull_from_github(
     token = resolve_github_token(repo_spec, AuthSpec())
     clone_url = auth_clone_url(repo_spec.url, token)
 
-    if force and local_dir.exists():
-        shutil.rmtree(local_dir)
-    local_dir.mkdir(parents=True, exist_ok=True)
+    _prepare_destination(local_dir, force=force)
 
     with tempfile.TemporaryDirectory(prefix="r2e-gh-pull-") as tmp:
         clone_dir = Path(tmp) / "clone"
@@ -970,7 +1032,7 @@ def pull_from_github(
             stderr = proc.stderr.replace(token, "***") if token else proc.stderr
             raise RuntimeError(f"git clone failed (exit {proc.returncode}): {stderr.strip()[:400]}")
 
-        task_count = _flatten_to_task_layout(clone_dir, local_dir)
+        task_count = _flatten_to_task_layout(clone_dir, local_dir, force=force)
 
     if task_count == 0:
         raise RuntimeError(

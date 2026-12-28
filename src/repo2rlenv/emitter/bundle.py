@@ -193,7 +193,7 @@ def _validated_asset_path_set(raw: object, *, field: str) -> set[str]:
     return set(raw)
 
 
-def _checked_entries(path: Path) -> list[Path]:
+def checked_task_files(path: Path) -> list[Path]:
     """List a bundle's files, refusing links and special files before any is opened.
 
     ``task.toml`` is read to learn how to interpret the rest, so the type of
@@ -201,9 +201,11 @@ def _checked_entries(path: Path) -> list[Path]:
     symlink would read its target before it is rejected, and opening a FIFO
     would block forever. Only ``lstat``/``stat`` calls happen here.
     """
+    if path.is_symlink() or path.is_junction() or not path.is_dir():
+        raise ValueError("Task directory must be a real directory, not a symlink or junction")
     files: list[Path] = []
     for item in sorted(path.rglob("*")):
-        if item.is_symlink():
+        if item.is_symlink() or item.is_junction():
             raise ValueError(f"Task contains a symlink: {item.relative_to(path)}")
         if item.is_file():
             files.append(item)
@@ -270,9 +272,7 @@ def _inspect_bundle(path: Path) -> tuple[dict[str, Any], bool]:
     """
     import tomllib
 
-    if path.is_symlink() or not path.is_dir():
-        raise ValueError("Task directory must be a real directory")
-    entries = _checked_entries(path)
+    entries = checked_task_files(path)
     configuration = tomllib.loads((path / "task.toml").read_text(encoding="utf-8"))
     repo2env = configuration.get("metadata", {}).get("repo2env", {})
     programgen_metadata = configuration.get("metadata", {})
