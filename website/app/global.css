@@ -67,9 +67,21 @@
   --color-fd-muted-foreground: #b1b9d9;
 }
 
-#nd-sidebar a[aria-current='page'] {
-  box-shadow: inset 3px 0 var(--color-cursor);
-  border-radius: 5px;
+/* Keep the current page on Fumadocs' existing navigation rail. */
+:is(#nd-sidebar, #nd-sidebar-mobile) a[aria-current='page'] {
+  background-color: transparent;
+  font-weight: 600;
+}
+
+:is(#nd-sidebar, #nd-sidebar-mobile) a[aria-current='page']::before {
+  width: 2px;
+  border-radius: 1px;
+}
+
+/* Collapsible groups clip focus outlines outside the row. */
+:is(#nd-sidebar, #nd-sidebar-mobile) :is(a, button):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
 }
 
 #nd-page > h1 {
