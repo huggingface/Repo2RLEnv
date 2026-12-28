@@ -1,4 +1,4 @@
-"""Audit binary Harbor controls against the tasks currently on disk."""
+"""Audit Harbor controls against the tasks currently on disk."""
 
 from __future__ import annotations
 
@@ -26,7 +26,24 @@ def _trials(job: Path) -> dict[str, list[tuple[Path, dict]]]:
     return by_task
 
 
-def _problem(result: Path, trial: dict, checksum: str, agent: str, expected: int) -> str | None:
+UNRESOLVED = "unresolved"
+
+
+def _resolved(result: Path, reward: float) -> bool | None:
+    """Prefer the verifier's ``resolved`` flag; otherwise only a binary reward decides."""
+    details = result.parent / "verifier/reward-details.json"
+    if details.exists():
+        flag = json.loads(details.read_text(encoding="utf-8")).get("resolved")
+        if flag is not None:
+            if not isinstance(flag, bool):
+                raise ValueError(f"Non-boolean resolved flag in {details}")
+            return flag
+    return reward == 1 if reward in (0, 1) else None
+
+
+def _problem(
+    result: Path, trial: dict, checksum: str, agent: str, expected: int | str
+) -> str | None:
     try:
         config = trial["config"]["agent"]
         if (config.get("import_path") or config.get("name")) != agent:
@@ -45,7 +62,13 @@ def _problem(result: Path, trial: dict, checksum: str, agent: str, expected: int
         reward = trial["verifier_result"]["rewards"]["reward"]
         if type(reward) not in (int, float) or not math.isfinite(reward):
             return "invalid_result"
-        if reward != expected:
+        if expected == UNRESOLVED:
+            resolved = _resolved(result, reward)
+            if resolved is None:
+                return "unknown_resolution"
+            if resolved:
+                return "unexpected_resolved"
+        elif reward != expected:
             return "unexpected_reward"
     except (OSError, KeyError, TypeError, ValueError, AttributeError):
         return "invalid_result"
@@ -73,18 +96,29 @@ def control_report(
     extra: list[list[str]] | None = None,
     targets: list[list[str]] | None = None,
 ) -> dict:
-    """Require all attempts in each supplied job to pass the binary control.
+    """Require all attempts in each supplied job to pass the control.
 
-    An additional control applies to every task unless ``targets`` names the tasks
-    (with their current checksums) it applies to.
+    Oracle and nop expect exact rewards of 1 and 0. An additional control expects
+    0, 1 or ``unresolved``, and applies to every task unless ``targets`` names the
+    tasks (with their current checksums) it applies to.
     """
     controls = {"oracle": ("oracle", _trials(oracle), 1), "nop": ("nop", _trials(nop), 0)}
     for label, agent, reward, job in extra or []:
-        if not label.strip() or label in controls or not agent.strip() or reward not in {"0", "1"}:
+        if (
+            not label.strip()
+            or label in controls
+            or not agent.strip()
+            or reward not in {"0", "1", UNRESOLVED}
+        ):
             raise ValueError(
-                "Use a unique control label, agent, binary reward (0 or 1) and job directory"
+                "Use a unique control label, agent, expectation (0, 1 or unresolved) "
+                "and job directory"
             )
-        controls[label] = (agent, _trials(Path(job)), int(reward))
+        controls[label] = (
+            agent,
+            _trials(Path(job)),
+            reward if reward == UNRESOLVED else int(reward),
+        )
     targeted = _targets(targets or [], set(controls) - {"oracle", "nop"})
     tasks = []
     seen = set()
@@ -96,6 +130,7 @@ def control_report(
         checksum = task.checksum
         row = {"task": task.name, "checksum": checksum, "reason": None}
         failures = []
+        graded = []
         applied = [
             label for label in controls if label not in targeted or task.name in targeted[label]
         ]
@@ -106,9 +141,17 @@ def control_report(
                 continue
             for result, trial in trials[task.name]:
                 problem = _problem(result, trial, checksum, agent, expected)
+                if expected == UNRESOLVED and problem in (None, "unexpected_resolved"):
+                    graded.append(
+                        {
+                            "control": label,
+                            "trial": result.parent.name,
+                            "reward": trial["verifier_result"]["rewards"]["reward"],
+                        }
+                    )
                 if problem:
                     failure = {"reason": f"{label}_{problem}", "trial": result.parent.name}
-                    if extra and problem == "unexpected_reward":
+                    if problem in ("unexpected_reward", "unexpected_resolved"):
                         failure.update(
                             expected=expected, actual=trial["verifier_result"]["rewards"]["reward"]
                         )
@@ -118,6 +161,8 @@ def control_report(
         if extra:
             row["controls"] = applied
             row["failures"] = failures
+        if graded:
+            row["unresolved_rewards"] = graded
         tasks.append(row)
     if not tasks:
         raise ValueError(f"No task.toml files under {dataset}")
