@@ -750,6 +750,8 @@ def cmd_push(args: argparse.Namespace) -> int:
     `harbor publish`; GitHub publishing is `git push`. We give friendly
     redirects rather than partially implementing those flows.
     """
+    from rich.markup import escape
+
     from repo2rlenv.hub import push_to_hub
     from repo2rlenv.spec.input import AuthSpec
 
@@ -796,7 +798,7 @@ def cmd_push(args: argparse.Namespace) -> int:
                 on_message=lambda m: console.info(m),
             )
         except Exception as exc:
-            console.error(f"push failed: {exc}")
+            console.error(f"push failed: {escape(str(exc))}")
             return 1
         console.kv(
             {
@@ -930,8 +932,14 @@ def cmd_pull(args: argparse.Namespace) -> int:
     slug = normalized_id.replace("/", "__")
     default_dir = Path(f"./datasets/{slug}").resolve()
     local_dir = Path(args.local_dir).expanduser().resolve() if args.local_dir else default_dir
+    verify = getattr(args, "verify", False)
+    if verify and backend != _Backend.HF:
+        console.error("--verify only works with HF Hub datasets")
+        return 2
 
     if backend == _Backend.HF:
+        from rich.markup import escape
+
         from repo2rlenv.hub import pull_from_hub
         from repo2rlenv.spec.input import AuthSpec
 
@@ -945,19 +953,27 @@ def cmd_pull(args: argparse.Namespace) -> int:
                     task=args.task,
                     force=args.force,
                     revision=revision,
+                    verify=verify,
                 )
             except Exception as exc:
-                console.error(f"pull failed: {exc}")
+                console.error(f"pull failed: {escape(str(exc))}")
                 return 1
+            check = result.manifest_check
             console.kv(
                 {
                     "repo_id": result.repo_id,
                     "revision": revision or "(default)",
                     "local_dir": str(result.local_dir),
                     "task_count": result.task_count,
+                    "checksums": check.status if check else "unavailable",
                 },
                 title="HF Hub pull",
             )
+            if check and check.problems:
+                console.warn(
+                    f"manifest.json does not match {len(check.problems)} file(s) or task(s): "
+                    f"{escape(check.summary())}. Its validation results may not apply."
+                )
             console.dim(f"  validate it: repo2rlenv validate {result.local_dir}")
         return 0
 
@@ -1411,6 +1427,12 @@ def _dispatch(argv: list[str]) -> int:
         "--force",
         action="store_true",
         help="re-download even if a local copy already exists",
+    )
+    pl.add_argument(
+        "--verify",
+        action="store_true",
+        help="(HF only) fail unless every task has manifest checksums and they all match; "
+        "files without a checksum are not checked",
     )
     pl.set_defaults(func=cmd_pull)
 

@@ -29,11 +29,29 @@ repo2rlenv push ./tasks my-org/click-pr-runtime
 Pass a bare name (`click-pr-runtime`) to publish under your own account, and `--private` to create a private repository. `push` then:
 
 1. Prepares the container image of every task that ships an `environment/Dockerfile` (see [Container images](#container-images)).
-2. Stages the tasks under `tasks/` and writes a dataset card (`README.md`) and a `manifest.json` with each task's repository, PR, base commit, test counts and reward kind. A `manifest.json` already in your directory is kept if it carries a `validation` block.
+2. Stages the tasks under `tasks/` and writes a dataset card (`README.md`) and a `manifest.json` with each task's repository, PR, base commit, test counts and reward kind. A `manifest.json` already in your directory is kept if it carries a `validation` block (see [Validation results](#validation-results)).
 3. Uploads everything in one commit. `tasks/` is synced: a task you deleted locally is deleted from the Hub on the next push.
 4. Uploads a Harbor `registry.json` pinned to that commit, so `harbor download --registry-url …` resolves the exact revision.
 
 Generate to a local directory and push it as a separate step. `generate --out hf://…` still works but is deprecated.
+
+### Validation results
+
+If you add oracle results to `manifest.json`, record a checksum for each file they depend on:
+
+```json
+{
+  "validation": {"tracked_resolved": 1},
+  "tasks": [{
+    "task_id": "pallets__click-3373",
+    "checksums": {"tests/verifier.py": "sha256:<64 hex digits>"}
+  }]
+}
+```
+
+`push` keeps this manifest unchanged and compares it with the tasks twice: before it contacts the Hub, and again on the staged copy just before the upload. It stops if a file differs or is missing, or if the two list different tasks. Preparing a container image can rewrite `environment/Dockerfile` in place, so the first push of a locally built image can stop at the second check. Validate the rewritten tasks, update the checksums and push again. To publish without the results, remove `manifest.json`.
+
+Only the files you list are compared. List every file the results depend on: `push` and `pull` can't tell that an unlisted file was added or changed. Leave out `task.toml`, because `push` updates it. Results without checksums are still published, with a warning. Consumers can check a download with [`pull --verify`](../reference/cli.mdx#pull).
 
 ### Container images
 
