@@ -84,7 +84,7 @@ modal = [
     "dockerfile-parse==2.0.1",
 ]
 daytona = [
-    "daytona==0.231.0",
+    "daytona==2.18.0",
 ]
 mutation = [
     "libcst==1.10.0",
