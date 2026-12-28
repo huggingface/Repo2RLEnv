@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="230" viewBox="0 0 800 230" role="img" aria-labelledby="title desc">
-  <title id="title">From merged PR to labeled Harbor task</title>
+  <title id="title">From merged PR to labeled RL environment</title>
   <desc id="desc">Tasksmith pins the pull request, builds its environment, designs a task and runs checks. Defects trigger bounded repairs and rechecks. Each revision keeps its evaluation label.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2=".2">

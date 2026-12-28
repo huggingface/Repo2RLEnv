@@ -19,16 +19,18 @@
   <a href="https://huggingface.github.io/Repo2RLEnv/">Docs</a>
 </p>
 
-**Repo2RLEnv** turns pull requests, repositories and agent sessions into
-[Harbor](https://github.com/harbor-framework/harbor) tasks for reinforcement learning
-and evaluation. A coding agent gets a starting workspace and a goal. A verifier
-scores the changes it makes.
+**Repo2RLEnv** generates RL environments in the [Harbor task format](https://github.com/harbor-framework/harbor)
+for training and evaluating coding agents.
+
+Start with a repository, an agent trajectory, a skill, a terminal recording,
+a seed problem or an existing task. Each environment includes a goal, a starting
+workspace, a reference solution and a verifier that scores the agent’s work.
 
 **Example from Hugging Face TRL** · [Instruction](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/blob/main/tasks/tasksmith-03a6a091b12f/instruction.md) · [Tests](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/tree/main/tasks/tasksmith-03a6a091b12f/tests) · [Files](https://huggingface.co/datasets/FineEnvs/HF_ML_Tasksmith/tree/main/tasks/tasksmith-03a6a091b12f)
 
 ## Quickstart
 
-Turn [Click #3941](https://github.com/pallets/click/pull/3941) into a task using
+This example builds an RL environment from [Click #3941](https://github.com/pallets/click/pull/3941) using
 **Python 3.12+**, Git and the [GitHub CLI](https://cli.github.com/).
 You can generate it without Docker or a model key. The date range selects the PR’s merge day.
 
@@ -54,7 +56,7 @@ Look for `tasks/pallets__click-3941/`. Its status should be `unverified`.
 `validate --oracle` checks the task files, including the reference solution,
 without running the environment.
 
-### Inside a Harbor task
+### Inside an RL environment
 
 **“Remove the unused private stream helpers.”** Harbor gives the agent that
 request and the pre-merge checkout. When the agent finishes, `pr_diff` compares
@@ -100,11 +102,15 @@ if the judge is unavailable.
 
 | Input | Which pipeline fits? |
 | --- | --- |
+| Repository | [SWE-smith](https://huggingface.github.io/Repo2RLEnv/pipelines/repo_mutate/) introduces a bug to fix. [ProgramGen](https://huggingface.github.io/Repo2RLEnv/pipelines/programgen/) asks agents to rebuild programs. |
+| Agent session | [`trajectory_to_env`](https://huggingface.github.io/Repo2RLEnv/pipelines/trajectory_to_env/) extracts tasks from Claude Code, Codex or Pi logs. |
+| Agent skill | [Skill2Env](https://huggingface.github.io/Repo2RLEnv/pipelines/skill2env/) builds an offline environment from a `SKILL.md` folder. |
+| Terminal recording | [TerminalWorld](https://huggingface.github.io/Repo2RLEnv/pipelines/terminalworld/) recreates a terminal workflow and checks the resulting state. |
+| Seed problem | [FrontierSmith](https://huggingface.github.io/Repo2RLEnv/pipelines/frontiersmith/) generates optimization challenges. |
+| Existing task | [SETA Evol](https://huggingface.github.io/Repo2RLEnv/pipelines/task_evolve/) creates a variation with new instructions and tests. |
+| Function or API | [`code_instruct`](https://huggingface.github.io/Repo2RLEnv/pipelines/code_instruct/) writes an exercise. [`equivalence_tests`](https://huggingface.github.io/Repo2RLEnv/pipelines/equivalence_tests/) checks behavior against a reference. |
 | Merged PR | [`pr_diff`](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_diff/) compares patches. [`pr_runtime`](https://huggingface.github.io/Repo2RLEnv/pipelines/pr_runtime/) runs tests. [Tasksmith](#tasksmith) designs private tests. |
 | Git history | [`commit_runtime`](https://huggingface.github.io/Repo2RLEnv/pipelines/commit_runtime/) and [`cve_patches`](https://huggingface.github.io/Repo2RLEnv/pipelines/cve_patches/) replay fixes with regression tests. |
-| Function or API | [`code_instruct`](https://huggingface.github.io/Repo2RLEnv/pipelines/code_instruct/) writes an exercise. [`equivalence_tests`](https://huggingface.github.io/Repo2RLEnv/pipelines/equivalence_tests/) checks behavior against a reference. |
-| Agent session | [`trajectory_to_env`](https://huggingface.github.io/Repo2RLEnv/pipelines/trajectory_to_env/) extracts tasks from Claude Code, Codex or Pi logs. |
-| Skill or repo | [Skill2Env](https://huggingface.github.io/Repo2RLEnv/pipelines/skill2env/) builds offline tasks from `SKILL.md`. [ProgramGen](https://huggingface.github.io/Repo2RLEnv/pipelines/programgen/) asks agents to rebuild programs. |
 
 <details>
 <summary><strong>Explore the 18 implemented research recipes</strong></summary>
