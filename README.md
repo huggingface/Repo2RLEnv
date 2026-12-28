@@ -208,27 +208,44 @@ Published datasets keep the verifier version they shipped with. See the
 
 </details>
 
-<details>
-<summary><strong>Build a remote image or publish native tasks to the Hub</strong></summary>
+## Build and publish images
 
-With a trusted Dockerfile, [Hugging Face Jobs](https://huggingface.github.io/Repo2RLEnv/reference/BOOTSTRAP/#build-on-hugging-face-jobs)
-can build an image without local Docker. This starts a **paid** job and publishes a private image.
+**Docker builds locally by default.** For a paid remote build, choose
+[HF Jobs](https://huggingface.github.io/Repo2RLEnv/reference/BOOTSTRAP/#build-on-hugging-face-jobs)
+with `--provider hf-jobs`. It publishes a private image by default.
+
+**HF Containers is the default registry.** When you [publish native environments](https://huggingface.github.io/Repo2RLEnv/guides/publishing/#container-images)
+with `repo2rlenv push`, local bootstrap images go to `cr.hf.co/<owner>/<dataset>`.
+Each environment pins its image by digest. The Click quickstart uses a public
+base image, so it needs no image upload.
+
+<details>
+<summary><strong>Set up the registry, publish a dataset or build remotely</strong></summary>
+
+Enable [HF Container Repos](https://huggingface.co/docs/hub/containers) and
+[sign in](https://huggingface.github.io/Repo2RLEnv/reference/REGISTRY_AUTH/)
+with write access to the dataset and container repository.
+
+```bash
+hf auth login
+repo2rlenv push ./tasks \
+  my-org/my-dataset --private
+```
+
+For local images, this creates or reuses `cr.hf.co/my-org/my-dataset`.
+Use `--image-registry` to choose another registry or `--inline-dockerfile`
+to publish a rebuild recipe. Tasksmith and research recipes use the
+[release workflow](https://huggingface.github.io/Repo2RLEnv/guides/publishing/#choose-a-command)
+with bundled build files.
+
+**Optional paid build.** HF Jobs requires billing and private bucket access.
+Review the source and Dockerfile before submitting a job.
 
 ```bash
 repo2rlenv bootstrap \
   --provider hf-jobs \
   --repo my-org/my-repo \
   --dockerfile ./Dockerfile
-```
-
-To [publish tasks](https://huggingface.github.io/Repo2RLEnv/guides/publishing/),
-enable [HF Container Repos](https://huggingface.co/docs/hub/containers) and sign in
-with write access. Local bootstrap images go to `cr.hf.co/my-org/my-dataset` by default.
-Tasks pin the image digest. Use `--inline-dockerfile` to publish a rebuild recipe instead.
-
-```bash
-repo2rlenv push ./tasks \
-  my-org/my-dataset --private
 ```
 
 </details>
