@@ -38,6 +38,7 @@ under Apache-2.0 along with the rest of Repo2RLEnv.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -393,7 +394,6 @@ def _harbor_content_hash(instruction: str | bytes, oracle_diff: str | bytes) -> 
     Accepts ``bytes`` so callers can hash exactly what is on disk: some real
     instructions embed ``\\r\\n``, which a universal-newline text read rewrites.
     """
-    import hashlib
 
     def raw(value: str | bytes) -> bytes:
         return value if isinstance(value, bytes) else value.encode("utf-8")
@@ -496,7 +496,8 @@ def migrate_pr_diff_task(task_dir: Path, *, dry_run: bool = False) -> dict[str, 
     are compared by content, so later verifier fixes also reach tasks that
     were already migrated once. Dockerfiles without the baked-oracle marker
     are preserved, including custom build steps; they still need an image
-    isolation review and rebuild before publishing.
+    isolation review and rebuild before publishing. Refresh existing inline
+    recipe metadata only for Dockerfiles produced by the current builder.
 
     ``instruction.md`` and ``solution/patch.diff`` (the oracle diff itself) are
     never modified, so ``content_hash`` — which only covers those two files
@@ -530,6 +531,8 @@ def migrate_pr_diff_task(task_dir: Path, *, dry_run: bool = False) -> dict[str, 
     - ``"error"``          — input refused, or a write failed (retry may finish it)
     """
     import tomllib
+
+    import tomli_w
 
     def error(detail: str) -> dict[str, str]:
         return {"task": name, "action": "error", "detail": detail}
@@ -584,7 +587,7 @@ def migrate_pr_diff_task(task_dir: Path, *, dry_run: bool = False) -> dict[str, 
     base_commit = repo2env.get("ref")
     if not isinstance(base_commit, str) or not base_commit.strip():
         return error("cannot recover base_commit from task.toml")
-    repo_url = _recover_repo_url(dockerfile) if baked else None
+    repo_url = _recover_repo_url(dockerfile)
     if baked and not repo_url:
         return error("cannot recover repo_url from environment/Dockerfile")
 
@@ -636,21 +639,43 @@ def migrate_pr_diff_task(task_dir: Path, *, dry_run: bool = False) -> dict[str, 
     ]
     if not baked:
         try:
-            current = all(path.is_file() and path.read_bytes() == data for path, data, _ in writes)
+            writes = [
+                (path, data, mode)
+                for path, data, mode in writes
+                if not path.is_file() or path.read_bytes() != data
+            ]
         except OSError as exc:
             return error(f"cannot read grading assets: {exc}")
-        if current:
-            return {"task": name, "action": "already_safe", "detail": ""}
-    if baked and repo_url:
-        writes.append(
-            (
-                dockerfile_path,
-                build_pr_diff_environment_dockerfile(
-                    repo_url=repo_url, base_commit=base_commit
-                ).encode("utf-8"),
-                None,
+
+    # Older migrations replaced the Dockerfile but left its original digest.
+    # Only refresh those stamps if we can reproduce the exact final recipe.
+    repro = repo2env.get("reproducibility")
+    inline = isinstance(repro, dict) and repro.get("mode") == "inline_dockerfile"
+    if repo_url and (baked or inline):
+        try:
+            recipe = build_pr_diff_environment_dockerfile(
+                repo_url=repo_url, base_commit=base_commit
             )
-        )
+        except ValueError as exc:
+            return error(f"cannot reconstruct the Dockerfile: {exc}")
+        if inline and (baked or recipe == dockerfile):
+            fields = {
+                "inline_recipe_sha256": "sha256:" + hashlib.sha256(recipe.encode()).hexdigest(),
+                "inline_recipe_lines": len(recipe.splitlines()),
+            }
+            updates = {k: v for k, v in fields.items() if k in repro and repro[k] != v}
+            if updates:
+                repro.update(updates)
+                try:
+                    mode = toml_path.stat().st_mode & 0o777
+                except OSError as exc:
+                    return error(f"cannot read task.toml permissions: {exc}")
+                writes.append((toml_path, tomli_w.dumps(config).encode(), mode))
+        if baked:
+            writes.append((dockerfile_path, recipe.encode(), None))
+
+    if not writes:
+        return {"task": name, "action": "already_safe", "detail": ""}
     if dry_run:
         return {"task": name, "action": "would_migrate", "detail": ""}
     try:

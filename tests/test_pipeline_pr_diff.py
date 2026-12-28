@@ -585,6 +585,67 @@ def test_migrate_detects_and_repairs_baked_oracle(tmp_path: Path) -> None:
     ) == "diff --git a/x b/x\n+fix\n"
 
 
+@pytest.mark.parametrize("previously_migrated", [False, True])
+def test_migrate_refreshes_recorded_inline_recipe(tmp_path: Path, previously_migrated: bool):
+    import hashlib
+    import tomllib
+
+    task = tmp_path / "task"
+    _write_old_style_pr_diff_task(task)
+    recipe = task / "environment/Dockerfile"
+    manifest = task / "task.toml"
+    old = recipe.read_bytes()
+    if previously_migrated:
+        # Older releases kept the original Dockerfile metadata after rewriting it.
+        assert migrate_pr_diff_task(task)["action"] == "migrated"
+    original = (
+        manifest.read_bytes()
+        + (
+            "\n[metadata.repo2env.reproducibility]\n"
+            'mode = "inline_dockerfile"\n'
+            f'inline_recipe_sha256 = "sha256:{hashlib.sha256(old).hexdigest()}"\n'
+            f"inline_recipe_lines = {len(old.splitlines())}\n"
+            'pushed_by = "original-owner"\n'
+        ).encode()
+    )
+    manifest.write_bytes(original)
+    manifest.chmod(0o600)
+    original_mode = manifest.stat().st_mode
+    before = recipe.read_bytes()
+    assert migrate_pr_diff_task(task, dry_run=True)["action"] == "would_migrate"
+    assert manifest.read_bytes() == original
+    assert recipe.read_bytes() == before
+
+    assert migrate_pr_diff_task(task)["action"] == "migrated"
+    final = recipe.read_bytes()
+    assert final != old
+    expected = tomllib.loads(original.decode())
+    expected["metadata"]["repo2env"]["reproducibility"].update(
+        inline_recipe_sha256="sha256:" + hashlib.sha256(final).hexdigest(),
+        inline_recipe_lines=len(final.splitlines()),
+    )
+    assert tomllib.loads(manifest.read_text()) == expected
+    assert manifest.stat().st_mode == original_mode
+    assert migrate_pr_diff_task(task)["action"] == "already_safe"
+
+
+def test_migrate_does_not_restamp_custom_recipe(tmp_path: Path):
+    task = tmp_path / "task"
+    _write_old_style_pr_diff_task(task)
+    migrate_pr_diff_task(task)
+    recipe = task / "environment/Dockerfile"
+    recipe.write_bytes(recipe.read_bytes() + b"RUN echo custom\n")
+    manifest = task / "task.toml"
+    original = manifest.read_bytes() + (
+        b'\n[metadata.repo2env.reproducibility]\nmode = "inline_dockerfile"\n'
+        b"inline_recipe_lines = 12\n"
+    )
+    manifest.write_bytes(original)
+    (task / "tests/test.sh").unlink()
+    assert migrate_pr_diff_task(task)["action"] == "migrated"
+    assert manifest.read_bytes() == original
+
+
 def test_migrate_preserves_content_hash(tmp_path: Path) -> None:
     """content_hash only ever covers instruction.md + solution/patch.diff — since
     the migration never touches either, a migrated task keeps its identity."""
