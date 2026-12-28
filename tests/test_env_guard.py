@@ -187,7 +187,7 @@ def test_build_environment_dockerfile_clean_drops_bootstrap_caches(tmp_path, pat
 
 def test_gitlab_sources_blackhole_gitlab_as_well():
     hosts = fix_source_hosts(SourceKind.GITLAB)
-    assert "gitlab.com" in hosts
+    assert {"gitlab.com"}.issubset(hosts)
     # The base list still applies: a GitLab repo can publish to PyPI too.
     assert set(FIX_SOURCE_HOSTS).issubset(hosts)
     compose = egress_guard_compose(hosts)
@@ -286,7 +286,7 @@ def test_language_may_be_passed_as_a_plain_string():
 
 def test_gitlab_and_go_compose_together():
     hosts = fix_source_hosts(SourceKind.GITLAB, LanguageHint.GO)
-    assert "gitlab.com" in hosts and "proxy.golang.org" in hosts
+    assert {"gitlab.com", "proxy.golang.org"}.issubset(hosts)
 
 
 def test_go_overlay_sets_goproxy_off():

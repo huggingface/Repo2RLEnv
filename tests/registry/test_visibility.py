@@ -35,6 +35,21 @@ class TestParseGhcrPackage:
         assert _parse_ghcr_package("ghcr.io//pkg:tag") is None
         assert _parse_ghcr_package("ghcr.io/owner/sub/:tag") is None
 
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "example.com/ghcr.io/team/pkg",
+            "ghcr.io.example.com/team/pkg",
+            "ghcr.io/../pkg",
+            "ghcr.io/team/../pkg",
+            "ghcr.io/team%2Fother/pkg",
+            "ghcr.io/team/pkg?query",
+        ],
+    )
+    def test_invalid_path_never_calls_github(self, ref: str, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setattr(vis_mod, "_gh_available", lambda: pytest.fail("unexpected gh lookup"))
+        assert not ensure_ghcr_visibility(ref).success
+
     def test_nested_package_name(self) -> None:
         assert _parse_ghcr_package("ghcr.io/bigorg/team/myimg:tag") == ("bigorg", "team/myimg")
 
@@ -49,7 +64,7 @@ class TestEnsureGhcrVisibility:
         monkeypatch.setattr(vis_mod, "_gh_available", lambda: False)
         result = ensure_ghcr_visibility("ghcr.io/u/n:tag")
         assert result.success is False
-        assert result.manual_url and "github.com" in result.manual_url
+        assert result.manual_url == "https://github.com/users/u/packages/container/n/settings"
 
     def test_user_namespace_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(vis_mod, "_gh_available", lambda: True)
@@ -101,7 +116,9 @@ class TestEnsureGhcrVisibility:
         assert "package not found" in (result.error or "") or "package not found" in (
             result.error or ""
         )
-        assert result.manual_url and "github.com" in result.manual_url
+        assert (
+            result.manual_url == "https://github.com/orgs/bigorg/packages/container/myimg/settings"
+        )
 
     def test_nested_package_name_is_url_encoded_in_api_and_manual_url(
         self, monkeypatch: pytest.MonkeyPatch

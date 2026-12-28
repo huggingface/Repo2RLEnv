@@ -245,4 +245,4 @@ By contributing, you agree that your contributions are licensed under Apache-2.0
 
 - **Bug or feature**: open an issue at https://github.com/huggingface/Repo2RLEnv/issues
 - **Quick question**: same place — open an issue with the `question` label
-- **Security report**: email adithyaskolavi@huggingface.co directly. Don't open a public issue for unfixed security bugs.
+- For a security concern, [report it privately](SECURITY.md). Keep credentials and private data out of reports.

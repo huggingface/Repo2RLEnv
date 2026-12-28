@@ -86,7 +86,7 @@ async function scenario(options = {}) {
     } catch (error) {
       handlerError = error;
       response.writeHead(500);
-      response.end(String(error));
+      response.end("Mock request failed");
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
