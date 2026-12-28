@@ -288,6 +288,9 @@ For a new pipeline,
 follow the [pipeline guide](https://huggingface.github.io/Repo2RLEnv/contributing/ADDING_A_PIPELINE/) to draft an [RFC](https://huggingface.github.io/Repo2RLEnv/rfcs/).
 [Report security issues privately](https://github.com/huggingface/Repo2RLEnv/blob/main/SECURITY.md).
 
+For slides, videos and demos, the [artwork gallery](assets/) includes the
+editable banner, transparent wordmark, diagrams and layered PSD.
+
 ## License and credits
 
 Repo2RLEnv's own code is [Apache-2.0](https://github.com/huggingface/Repo2RLEnv/blob/main/LICENSE).

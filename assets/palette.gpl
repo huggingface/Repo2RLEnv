@@ -1,0 +1,15 @@
+GIMP Palette
+Name: Repo2RLEnv · pixel banner
+Columns: 5
+#
+  5   9  57  Midnight          #050939
+255 253 243  Wordmark         #FFFDF3
+219 223 255  Wordmark shade   #DBDFFF
+106  98 198  Wordmark shadow  #6A62C6
+255 229  88  Gold             #FFE558
+255 181  54  Gold shade       #FFB536
+189  85  44  Gold shadow      #BD552C
+242 245 255  Tagline          #F2F5FF
+103 255 208  Terminal cursor  #67FFD0
+170 165 255  Star             #AAA5FF
+ 84  82 169  Distant star     #5452A9

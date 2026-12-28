@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="336" viewBox="0 0 1120 336" role="img" aria-labelledby="title desc">
+  <title id="title">Repo2RLEnv</title>
+  <desc id="desc">A code change travels into an isolated terminal and out to a verifier. Build RL environments for coding agents.</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".3">
+      <stop stop-color="#0a1022"/><stop offset=".6" stop-color="#121636"/><stop offset="1" stop-color="#091426"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#6343fd" stop-opacity=".6"/><stop offset="1" stop-color="#683fed" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="roof" x2="1" y2=".75">
+      <stop stop-color="#fffaff"/><stop offset=".45" stop-color="#d1c3ff"/><stop offset="1" stop-color="#9385ff"/>
+    </linearGradient>
+    <linearGradient id="front" x2=".45" y2="1">
+      <stop stop-color="#ac8aff"/><stop offset=".6" stop-color="#7142fb"/><stop offset="1" stop-color="#4529a4"/>
+    </linearGradient>
+    <linearGradient id="side" x2=".7" y2="1">
+      <stop stop-color="#8c74ff"/><stop offset=".65" stop-color="#462bba"/><stop offset="1" stop-color="#24165d"/>
+    </linearGradient>
+    <linearGradient id="platform" x2="1" y2="0">
+      <stop stop-color="#473f84"/><stop offset=".5" stop-color="#282456"/><stop offset="1" stop-color="#1a1f49"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1" fill="#b3bbff" opacity=".22"/>
+    </pattern>
+    <path id="tile" d="M-117 -6 -10 -59 Q0 -64 10 -59 L117 -6 Q129 0 117 6 L10 59 Q0 64 -10 59 L-117 6 Q-129 0 -117 -6Z"/>
+    <path id="spark" d="M0 -9 Q1 -1 8 0 Q1 1 0 9 Q-1 1 -8 0 Q-1 -1 0 -9"/>
+    <clipPath id="bounds"><rect width="1120" height="336" rx="20"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#bounds)">
+    <rect width="1120" height="336" fill="url(#night)"/>
+    <rect x="528" width="592" height="336" fill="url(#dots)"/>
+    <ellipse cx="824" cy="185" rx="315" ry="249" fill="url(#halo)"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Traces below the floating workspace. -->
+      <path d="M536 342 638 291V254L832 157 1013 248V277L1143 342M576 345 674 296V266L832 187 978 260V297L1087 352M513 290 584 255V223L819 106 1076 234V259L1139 291M705 346 792 302M886 302 966 342" stroke="#514e91" opacity=".55"/>
+      <path d="M639 125V158L768 222M907 220 1024 162V135" stroke-width="12" stroke="#0d122c"/>
+      <path d="M639 125V158L768 222M907 220 1024 162V135" stroke-width="2" stroke="#9f98fa"/>
+      <path d="M639 134V158L673 175" stroke="#ffda60" stroke-width="4"/>
+      <path d="M969 189 1024 162V136" stroke="#4df5c1" stroke-width="4"/>
+      <path d="M698 182l8 10-13 1M992 170l13 1-8 10" stroke="#ece9ff" stroke-width="3"/>
+    </g>
+    <!-- Input diff and output check. -->
+    <g transform="translate(594 66) rotate(-8 45 36)">
+      <rect y="5" width="90" height="70" rx="12" fill="#584335" stroke="#fbb945"/>
+      <rect width="90" height="70" rx="12" fill="#2a2430" stroke="#ffdc73" stroke-width="2"/>
+      <path d="M1 18H89" stroke="#796041"/>
+      <path d="M13 9h1m7 0h1m7 0h1" stroke="#ffda68" stroke-width="4" stroke-linecap="round"/>
+      <path d="M16 33h10m11 0h35M16 51h10m-5-5v10m16-5h24" stroke="#ffda68" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(1024 101)">
+      <circle cy="5" r="39" fill="#066d67" stroke="#30d9ac"/>
+      <circle r="39" fill="#0b353f" stroke="#65ffcc" stroke-width="2"/>
+      <circle r="30" fill="#47edb7"/>
+      <path d="M-14 0 -4 10 15 -11" fill="none" stroke="#063e3a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(832 228)" stroke-linejoin="round">
+      <use xlink:href="#tile" y="22" fill="#10142c" stroke="#3c3775"/>
+      <path d="M-123 0V14Q-123 17 -117 20L-10 73Q0 78 10 73L117 20Q123 17 123 14V0Z" fill="url(#platform)" stroke="#8b81ee"/>
+      <use xlink:href="#tile" fill="#131635" stroke="#aea8ff" stroke-width="2"/>
+      <use xlink:href="#tile" transform="translate(0 -9) scale(.88)" fill="#5043bc" stroke="#776cff"/>
+      <use xlink:href="#tile" transform="translate(0 -16) scale(.84)" fill="#211c51" stroke="#be9aff" stroke-width="2"/>
+      <path d="M-100 19l4 2m4 2 4 2m4 2 4 2M25 54l37-18" stroke="#78f6e0" stroke-width="3" stroke-linecap="round"/>
+      <!-- A sandbox with a shell prompt on the near face. -->
+      <g stroke-width="2">
+        <path d="M-88 -127 0 -83V13L-88 -31Z" fill="url(#front)" stroke="#c0acff"/>
+        <path d="M0 -83 88 -127V-31L0 13Z" fill="url(#side)" stroke="#b19aff"/>
+        <path d="M-88 -127 0 -171 88 -127 0 -83Z" fill="url(#roof)" stroke="#eeeaff"/>
+        <path d="M-67 -127 0 -160 67 -127 0 -94Z" fill="none" stroke="#fff" opacity=".6"/>
+      </g>
+      <g transform="matrix(1 .5 0 1 -88 -127)" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 31 37 47 21 63M45 63H66" stroke-width="7"/>
+      </g>
+      <g transform="matrix(1 -.5 0 1 0 -83)" stroke-linecap="round">
+        <path d="M20 27H66M20 45H51M20 63H36" stroke="#cec2ff" stroke-width="6"/>
+        <path d="M50 63H66" stroke="#62ffce" stroke-width="6"/>
+      </g>
+      <path d="M-88 -14 0 30 88 -14" fill="none" stroke="#e1d7ff" stroke-width="2"/>
+    </g>
+    <g fill="#ffe27a">
+      <use xlink:href="#spark" x="733" y="56"/><use xlink:href="#spark" x="946" y="270"/>
+      <use xlink:href="#spark" x="617" y="242" fill="#a89bff"/><use xlink:href="#spark" x="936" y="81" fill="#e8ecff"/>
+      <circle cx="680" cy="277" r="3"/><circle cx="1070" cy="200" r="3" fill="#62ffd4"/>
+    </g>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="56" y="161" fill="#fcfcff" font-size="82" font-weight="700" letter-spacing="-3.5">Repo<tspan dx="3" fill="#ffdb59">2</tspan><tspan dx="3">RLEnv</tspan></text>
+    <text x="60" y="217" fill="#d4d9f1" font-size="31">RL environments for coding agents</text>
+  </g>
+</svg>

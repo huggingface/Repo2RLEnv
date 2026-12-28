@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Repo2RLEnv</title>
+  <style>
+    body { background:#050939; margin:0 }
+    svg { display:block; width:100%; height:auto; background: url("../../island.webp") 50% 50% / cover no-repeat }
+  </style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2172 724" width="2172" height="724">
+  <title>Repo2RLEnv — RL environments for coding agents</title>
+  <defs>
+    <!-- Custom 14-unit pixel lettering. -->
+    <path id="R" fill-rule="evenodd" d="M0 0H9V1H10V2H11V7H10V8H9V10H10V12H11V14H7V12H6V10H5V9H3V14H0ZM3 3V6H8V3Z"/>
+    <path id="e" fill-rule="evenodd" d="M0 6H1V5H2V4H8V5H9V6H10V10H3V12H9V14H2V13H1V12H0ZM3 6V8H7V6Z"/>
+    <path id="p" fill-rule="evenodd" d="M0 4H8V5H9V6H10V12H9V13H8V14H3V17H0ZM3 7V11H7V7Z"/>
+    <path id="o" fill-rule="evenodd" d="M0 6H1V5H2V4H8V5H9V6H10V12H9V13H8V14H2V13H1V12H0ZM3 7V11H7V7Z"/>
+    <path id="two" d="M0 2H1V1H2V0H9V1H10V2H11V7H10V8H8V9H6V10H4V11H11V14H0V10H1V9H2V8H4V7H6V6H8V3H3V5H0Z"/>
+    <path id="L" d="M0 0H3V11H10V14H0Z"/>
+    <path id="E" d="M0 0H10V3H3V6H9V8H3V11H10V14H0Z"/>
+    <path id="n" d="M0 4H8V5H9V6H10V14H7V7H3V14H0Z"/>
+    <path id="v" d="M0 4H3V9H4V11H6V9H7V4H10V10H9V12H8V13H7V14H3V13H2V12H1V10H0Z"/>
+    <g id="word">
+      <use xlink:href="#R"/>
+      <use xlink:href="#e" x="12"/>
+      <use xlink:href="#p" x="23.5"/>
+      <use xlink:href="#o" x="35"/>
+      <use xlink:href="#R" x="59.5"/>
+      <use xlink:href="#L" x="72"/>
+      <use xlink:href="#E" x="83.5"/>
+      <use xlink:href="#n" x="95"/>
+      <use xlink:href="#v" x="106.5"/>
+    </g>
+    <g id="word-shadow">
+      <use xlink:href="#word" fill="#6a62c6"/><use xlink:href="#two" x="46.5" fill="#bd552c"/>
+    </g>
+    <linearGradient id="cream" x1="0" x2="0" y1="0" y2="1">
+      <stop offset=".65" stop-color="#fffdf3"/><stop offset=".65" stop-color="#dbdfff"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" x2="0" y1="0" y2="1">
+      <stop offset=".65" stop-color="#ffe558"/><stop offset=".65" stop-color="#ffb536"/>
+    </linearGradient>
+  </defs>
+  <g id="art" transform="translate(90 217) scale(8)">
+    <use xlink:href="#word-shadow" y="1"/>
+    <use xlink:href="#word-shadow" y=".5"/>
+    <use xlink:href="#word" fill="url(#cream)"/>
+    <use xlink:href="#two" x="46.5" fill="url(#sun)"/>
+  </g>
+<text x="92" y="462" font-weight="500" letter-spacing="0" font-size="45" fill="#ccf8f4" font-family="Menlo">RL environments for coding agents</text>
+</svg>
+</body>
+</html>
