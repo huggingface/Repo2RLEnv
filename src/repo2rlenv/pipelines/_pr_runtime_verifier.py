@@ -273,6 +273,7 @@ def parse_pytest(log: str) -> dict[str, str]:
 
 # Keep these patterns in sync with log_parsers/unittest_parser.py.
 _UT_NAME_RE = re.compile(r"^(?P<method>[^\s()]+) \((?P<dotted>[\w.]+)\)(?: .+)?$")
+_UT_HEADER_RE = re.compile(r"^(?P<method>[^\s()]+) \((?P<dotted>\w+(?:\.\w+)+)\)$")
 _UT_BLOCK_RE = re.compile(r"^(?P<status>FAIL|ERROR):\s+(?P<name>.+?)\s*$")
 _UT_SEPARATORS = ("=" * 70, "-" * 70)
 _UT_STATUS = {
@@ -319,6 +320,36 @@ def _ut_split_result(stripped: str) -> tuple[str, str, str]:
     return head, sep, tail
 
 
+def _ut_starts_next_header(rest: str) -> bool:
+    first = rest.partition(" ... ")[0]
+    if first.endswith(" ..."):
+        first = first[:-4]
+    return _UT_HEADER_RE.match(first) is not None
+
+
+def _ut_unwrap_concatenated(stripped: str, claimed: str | None) -> tuple[str, str | None]:
+    while " ... " in stripped:
+        if claimed is not None:
+            search = 0
+            next_rest: str | None = None
+            while (idx := stripped.find(" ... ", search)) >= 0:
+                cand = stripped[idx + 5 :]
+                if _ut_starts_next_header(cand):
+                    next_rest = cand
+                    break
+                search = idx + 4
+            if next_rest is None:
+                break
+            stripped = next_rest
+            claimed = None
+            continue
+        left, _, rest = stripped.partition(" ... ")
+        if not _UT_NAME_RE.match(left) or not _ut_starts_next_header(rest):
+            break
+        stripped = rest
+    return stripped, claimed
+
+
 def parse_unittest(log: str) -> dict[str, str]:
     """{test_name -> status} from `python -m unittest -v` / Django output.
 
@@ -339,6 +370,7 @@ def parse_unittest(log: str) -> dict[str, str]:
         stripped = line.strip()
         if not stripped:
             continue
+        stripped, claimed = _ut_unwrap_concatenated(stripped, claimed)
         head, sep, tail = _ut_split_result(stripped)
         if sep:
             m = _UT_NAME_RE.match(head)
@@ -351,8 +383,9 @@ def parse_unittest(log: str) -> dict[str, str]:
             continue
         if stripped.endswith(" ..."):
             m = _UT_NAME_RE.match(stripped.removesuffix(" ..."))
-            if m:
-                running = _ut_canonical(m["method"], m["dotted"])
+            name = _ut_canonical(m["method"], m["dotted"]) if m else claimed
+            if name is not None:
+                running = name
             continue
         if running is not None:
             status = _ut_status(stripped)

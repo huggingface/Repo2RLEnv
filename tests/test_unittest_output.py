@@ -548,3 +548,121 @@ def test_printed_ok_cannot_hide_a_failure(parser):
 def test_lone_status_does_not_reach_past_the_running_test(parser, between):
     log = f"test_x (pkg.mod.Case.test_x) ... crashed\n{between}\nok\n"
     assert "pkg.mod.Case.test_x" not in parser(log)
+
+
+def test_docstring_test_with_leading_newline_output_is_recorded(parser):
+    stream = io.StringIO()
+
+    def doc_pass(case):
+        """Has a docstring and starts output with a newline."""
+        stream.write("\nstarting\n")
+
+    def doc_skip(case):
+        """Has a docstring and skips after a blank line."""
+        stream.write("\n")
+        case.skipTest("not today")
+
+    case_type = type(
+        "NewlineDoc",
+        (unittest.TestCase,),
+        {
+            "__module__": "pkg",
+            "test_doc_pass": doc_pass,
+            "test_doc_skip": doc_skip,
+        },
+    )
+    unittest.TextTestRunner(stream=stream, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromTestCase(case_type)
+    )
+    log = stream.getvalue()
+
+    assert "Has a docstring and starts output with a newline. ... \nstarting\nok\n" in log
+    assert parser(log) == {
+        "pkg.NewlineDoc.test_doc_pass": "PASSED",
+        "pkg.NewlineDoc.test_doc_skip": "SKIPPED",
+    }
+
+
+def test_pre_311_failing_subtest_does_not_swallow_following_tests(parser):
+    # Python < 3.11 TextTestRunner.addSubTest omits a newline after ` ... `
+    # on a failing subtest, so the next test starts on the same line.
+    log = (
+        "test_sub_a (pkg.Case) ... test_after_a (pkg.Case) ... ok\n"
+        "test_sub_b (pkg.Case)\n"
+        "Sub fail with doc. ... test_after_b (pkg.Case)\n"
+        "Pass with doc. ... ok\n"
+        "test_sub_c (pkg.Case) ... test_after_c (pkg.Case)\n"
+        "Doc after nodoc subfail. ... ok\n"
+        "test_sub_d (pkg.Case)\n"
+        "Doc subfail before nodoc. ... test_after_d (pkg.Case) ... ok\n"
+        "test_chain_1 (pkg.Case) ... test_chain_2 (pkg.Case) ... "
+        "test_chain_3 (pkg.Case) ... skipped 'waiting ... later'\n"
+        "test_sub_e (pkg.Case)\n"
+        "Wait ... fail subtest. ... test_after_e (pkg.Case) ... ok\n"
+        "test_sub_f (pkg.Case)\n"
+        "Step A ... step B. ... test_after_f (pkg.Case)\n"
+        "Doc after ellipsis-doc subfail. ... ok\n"
+        "test_sub_g (pkg.Case)\n"
+        "Trailing ellipsis ... ... test_after_g (pkg.Case) ... ok\n"
+        "\n"
+        "======================================================================\n"
+        "FAIL: test_sub_a (pkg.Case) (i=1)\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_b (pkg.Case) (i=1)\n"
+        "Sub fail with doc.\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_c (pkg.Case) (i=1)\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_d (pkg.Case) (i=1)\n"
+        "Doc subfail before nodoc.\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_chain_1 (pkg.Case) (i=1)\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "ERROR: test_chain_2 (pkg.Case) (i=1)\n"
+        "----------------------------------------------------------------------\n"
+        "RuntimeError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_e (pkg.Case) (i=1)\n"
+        "Wait ... fail subtest.\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_f (pkg.Case) (i=1)\n"
+        "Step A ... step B.\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+        "======================================================================\n"
+        "FAIL: test_sub_g (pkg.Case) (i=1)\n"
+        "Trailing ellipsis ...\n"
+        "----------------------------------------------------------------------\n"
+        "AssertionError: boom\n"
+    )
+    assert parser(log) == {
+        "pkg.Case.test_sub_a": "FAILED",
+        "pkg.Case.test_after_a": "PASSED",
+        "pkg.Case.test_sub_b": "FAILED",
+        "pkg.Case.test_after_b": "PASSED",
+        "pkg.Case.test_sub_c": "FAILED",
+        "pkg.Case.test_after_c": "PASSED",
+        "pkg.Case.test_sub_d": "FAILED",
+        "pkg.Case.test_after_d": "PASSED",
+        "pkg.Case.test_chain_1": "FAILED",
+        "pkg.Case.test_chain_2": "ERROR",
+        "pkg.Case.test_chain_3": "SKIPPED",
+        "pkg.Case.test_sub_e": "FAILED",
+        "pkg.Case.test_after_e": "PASSED",
+        "pkg.Case.test_sub_f": "FAILED",
+        "pkg.Case.test_after_f": "PASSED",
+        "pkg.Case.test_sub_g": "FAILED",
+        "pkg.Case.test_after_g": "PASSED",
+    }
