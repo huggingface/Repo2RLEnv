@@ -4,14 +4,14 @@ description: "Choose a generator by its input, reward and execution requirements
 ---
 
 Start with the **input you have** and the **behavior you want to reward**.
-`repo2rlenv pipelines list` shows the available native pipelines and recipes;
+`repo2rlenv pipelines list` shows the available native pipelines and recipes.
 Tasksmith has its own command group.
 
 ## Four questions
 
-1. **What is the input?** PRs, commits, functions, advisories, agent sessions or task seeds?
+1. **What is the input?** A repository, PR, commit, function, advisory, agent session, skill, terminal recording or problem?
 2. **What proves success?** Passing tests, reaching a shell state, matching an answer or improving an objective?
-3. **Where can target code run?** Local Docker for native execution; Modal or Daytona for recipes and Tasksmith.
+3. **Where can target code run?** Native pipelines use local Docker. Recipes and Tasksmith use Modal or Daytona.
 4. **What evidence do you need?** A generated example, a task with passing controls or a reviewed evaluation set?
 
 For merged PRs, use this decision path:

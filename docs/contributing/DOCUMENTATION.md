@@ -50,6 +50,18 @@ canonical prompt or `docs/_tools/generate_prompt_reference.py`, never the genera
 pages. Native, trajectory, Tasksmith, quality and recipe references all use this
 generator. When adding a source group, register its page in `prompts/meta.json`.
 
+## Update the artwork and theme
+
+The README and documentation share the [artwork in `assets/`](https://github.com/huggingface/Repo2RLEnv/tree/main/assets).
+The homepage places `marks/wordmark.svg` and live text over `island.webp`.
+Keep the headline, install command and links selectable. The static social
+cards use `marks/wordmark.png`. When the mark changes, update both formats.
+
+Edit site colors in `website/app/global.css`. Diagrams read the same color
+variables as the navigation and result charts. Check light and dark modes on a
+phone, a tablet and a desktop. Verify the install command, the pipeline links and
+an expanded diagram on the exported site under `/Repo2RLEnv/`.
+
 ## Write a page
 
 Every page starts with front matter; the site renders the title, so don't repeat it

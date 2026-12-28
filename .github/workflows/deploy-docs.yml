@@ -7,6 +7,8 @@ on:
     paths:
       - docs/**
       - website/**
+      - assets/island.webp
+      - assets/marks/wordmark.*
       - src/repo2rlenv/pipelines/recipes/**
       - src/repo2rlenv/tasksmith/**
       - src/repo2rlenv/quality/**

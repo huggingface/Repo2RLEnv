@@ -1,0 +1,192 @@
+.hero {
+  background: #050939;
+  color: #f2f5ff;
+  overflow: hidden;
+}
+
+/* Keep the illustration at its native 3:1 ratio, with live text over the sky. */
+.stage {
+  width: 100%;
+  min-width: 0;
+  max-width: 90rem;
+  margin-inline: auto;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  aspect-ratio: 3;
+  min-height: 25rem;
+}
+
+.scene {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+  mask-image: linear-gradient(to right, transparent, black 8%, black 96%, transparent);
+}
+
+.copy {
+  width: 48%;
+  padding: 2rem 0 2.5rem max(2rem, calc((100% - 74rem) / 2));
+}
+
+.release {
+  display: inline-flex;
+  gap: .55rem;
+  align-items: center;
+  font: 500 .8rem var(--font-mono);
+  color: #cbc9ff;
+}
+
+.release::before {
+  content: '';
+  width: .5rem;
+  height: .5rem;
+  background: #ffe558;
+}
+
+.release:hover {
+  color: white;
+}
+
+.wordmark {
+  width: min(93%, 30rem);
+  height: auto;
+  margin: 1.6rem 0 1.2rem -.5%;
+}
+
+.copy h1 {
+  font: 500 clamp(1.5rem, 2.25vw, 2rem)/1.3 var(--font-mono);
+  letter-spacing: -.04em;
+}
+
+.copy h1::after {
+  content: '';
+  display: inline-block;
+  height: .88em;
+  width: .46em;
+  margin-left: .36em;
+  vertical-align: -.08em;
+  background: #67ffd0;
+}
+
+.actions {
+  margin-top: 2rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .8rem;
+}
+
+.actions > * {
+  min-height: 2.875rem;
+  border-radius: 6px;
+}
+
+.start {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  background: #67ffd0;
+  color: #071333;
+  box-shadow: 0 3px #219e89;
+  font-size: .93rem;
+  font-weight: 650;
+  padding-inline: 1.15rem;
+}
+
+.start:hover {
+  background: #a2ffe4;
+}
+
+.actions button {
+  background: #101648;
+  color: #f2f5ff;
+  border-color: #535889;
+  box-shadow: 0 3px #02052b;
+}
+
+.actions button:hover {
+  border-color: #aaa5ff;
+}
+
+.actions button > :is(svg, span:first-child) {
+  color: #67ffd0;
+}
+
+@media (max-width: 90rem) {
+  .scene {
+    mask-image: none;
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 75rem) {
+  .scene {
+    mask-image: linear-gradient(to bottom, transparent, black 8%);
+  }
+}
+
+@media (max-width: 67rem) {
+  .stage {
+    min-height: 23rem;
+  }
+  .copy {
+    padding-left: 1.75rem;
+  }
+  .wordmark {
+    margin-top: 1.1rem;
+  }
+  .actions {
+    margin-top: 1.5rem;
+  }
+  .actions button {
+    padding-inline: .65rem;
+    font-size: .8rem;
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 57rem) {
+  .scene {
+    max-width: none;
+    width: 108%;
+  }
+  .wordmark {
+    width: 86%;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .stage {
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: auto;
+  }
+  .scene {
+    position: static;
+    order: 1;
+    align-self: stretch;
+    height: 61vw;
+    object-fit: cover;
+    object-position: right bottom;
+    mask-image: linear-gradient(to bottom, transparent, black 9%);
+  }
+  .copy {
+    width: 100%;
+    padding: 1.6rem 1rem 1rem;
+    text-align: center;
+  }
+  .wordmark {
+    width: min(94%, 24rem);
+    margin: 1.3rem auto 1rem;
+  }
+  .copy h1 {
+    font-size: clamp(1.22rem, 5.6vw, 1.6rem);
+  }
+  .actions {
+    justify-content: center;
+    margin-top: 1.3rem;
+  }
+}

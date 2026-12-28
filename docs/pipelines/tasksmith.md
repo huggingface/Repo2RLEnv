@@ -1,7 +1,7 @@
 ---
 title: "Tasksmith"
 navTitle: "Tasksmith"
-description: "Investigate a merged PR, build a Harbor task and review it with bounded repairs on remote workers."
+description: "Build an RL environment from a merged PR, check the verifier and review the results on remote workers."
 ---
 
 Tasksmith investigates a merged pull request and attempts to build a reviewed [Harbor task](../concepts/glossary.mdx#harbor-task). A coding agent investigates the repository, and a remote worker builds and tests its environment. The agent then designs the instruction and a private verifier, and a review loop checks the result against execution evidence and repairs what it can.

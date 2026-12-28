@@ -11,29 +11,29 @@ export const tasksmithStages = [
   { title: 'Investigate', body: 'Reads the PR, its diff and the repository around it.' },
   { title: 'Bootstrap', body: 'Builds the repository’s environment on a remote worker.' },
   { title: 'Design', body: 'Writes the instruction and a private verifier.' },
-  { title: 'Construct', body: 'Assembles the Harbor task; the merged code is the oracle.' },
+  { title: 'Construct', body: 'Packages the environment with the merged code as its reference solution.' },
   { title: 'Review and repair', body: 'Uses controls, probes and a blind solver to guide bounded repairs.' },
 ];
 
 /** The flagship: Tasksmith, shown above the catalogue and on the landing page. */
 export function TasksmithFeature() {
   return (
-    <div className="not-prose relative overflow-hidden rounded-2xl border bg-fd-card">
+    <div className="not-prose @container relative overflow-hidden rounded-2xl border bg-fd-card">
       <div className="hero-grid pointer-events-none absolute inset-0 opacity-60" />
-      <div className="relative p-6 sm:p-8">
+      <div className="relative p-5 @3xl:p-8">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="eyebrow">flagship · agentic</span>
+          <span className="eyebrow">Agentic pipeline</span>
           <StatusBadge status={tasksmith.status} />
         </div>
         <h3 className="mt-3 text-2xl font-semibold tracking-tight">Tasksmith</h3>
         <p className="mt-2 max-w-2xl text-fd-muted-foreground">
-          Investigate a merged pull request, build its Harbor task and retain the review evidence.
-          Controls, verifier probes and a blind solver guide bounded repairs.
-          The final label records what was established and what still needs work.
+          Turn one merged PR into a repair environment. Tasksmith checks the verifier
+          against the original code and the merged fix. The evaluation label records
+          which checks ran and what still needs review.
         </p>
-        <ol className="mt-6 grid gap-px overflow-hidden rounded-xl border bg-fd-border sm:grid-cols-5">
+        <ol className="mt-6 grid gap-px overflow-hidden rounded-xl border bg-fd-border @3xl:grid-cols-5">
           {tasksmithStages.map((s, i) => (
-            <li key={s.title} className="bg-fd-background p-4">
+            <li key={s.title} className="min-w-0 wrap-anywhere bg-fd-background p-4">
               <span className="font-mono text-xs text-fd-muted-foreground">
                 {String(i + 1).padStart(2, '0')}
               </span>
@@ -45,11 +45,11 @@ export function TasksmithFeature() {
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <a
             href={tasksmith.dataset!.href}
-            className="font-mono text-xs text-fd-muted-foreground transition-colors hover:text-fd-foreground"
+            className="wrap-anywhere font-mono text-xs text-fd-muted-foreground transition-colors hover:text-fd-foreground"
           >
             FineEnvs/HF_ML_Tasksmith · {tasksmith.dataset!.label}
           </a>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link
               href="/pipelines/tasksmith/#run-one-pr"
               className="inline-flex items-center gap-1.5 rounded-lg border bg-fd-background px-3.5 py-2 text-sm font-medium transition-colors hover:bg-fd-accent"
@@ -73,11 +73,11 @@ function PipelineCard({ p }: { p: Pipeline }) {
   return (
     <Link
       href={`/pipelines/${p.page}/`}
-      className="group flex flex-col rounded-xl border bg-fd-card p-4 transition-colors hover:border-fd-foreground/20"
+      className="group flex flex-col min-w-0 rounded-lg border bg-fd-card p-4 transition-colors hover:border-brand"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <span className="font-mono text-sm font-medium">{p.id}</span>
+          <span className="wrap-anywhere font-mono text-sm font-medium">{p.id}</span>
           <span className="mt-0.5 block text-xs text-fd-muted-foreground">
             {p.kind === 'recipe' ? `${p.method} · research recipe` : p.kind === 'agentic' ? 'Agentic' : 'Native'}
           </span>
