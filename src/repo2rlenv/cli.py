@@ -928,18 +928,18 @@ def cmd_pull(args: argparse.Namespace) -> int:
       harbor://name[@tag]            → shell out to `harbor datasets download`
       gh://owner/repo[@ref], https://github.com/...  → `git clone --depth 1`
     """
+    from rich.markup import escape
+
     backend, normalized_id, revision = _parse_dataset_uri(args.dataset, flag="<dataset>")
     slug = normalized_id.replace("/", "__")
-    default_dir = Path(f"./datasets/{slug}").resolve()
-    local_dir = Path(args.local_dir).expanduser().resolve() if args.local_dir else default_dir
+    default_dir = Path(f"./datasets/{slug}").absolute()
+    local_dir = Path(args.local_dir).expanduser().absolute() if args.local_dir else default_dir
     verify = getattr(args, "verify", False)
     if verify and backend != _Backend.HF:
         console.error("--verify only works with HF Hub datasets")
         return 2
 
     if backend == _Backend.HF:
-        from rich.markup import escape
-
         from repo2rlenv.hub import pull_from_hub
         from repo2rlenv.spec.input import AuthSpec
 
@@ -991,7 +991,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
                     force=args.force,
                 )
             except Exception as exc:
-                console.error(f"pull failed: {exc}")
+                console.error(f"pull failed: {escape(str(exc))}")
                 return 1
             console.kv(
                 {
@@ -1018,7 +1018,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
                     force=args.force,
                 )
             except Exception as exc:
-                console.error(f"pull failed: {exc}")
+                console.error(f"pull failed: {escape(str(exc))}")
                 return 1
             console.kv(
                 {
