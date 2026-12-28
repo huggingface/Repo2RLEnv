@@ -236,14 +236,13 @@ class Trajectory:
                 tool, args = call["function_name"], call.get("arguments") or {}
                 result = results.get(call["tool_call_id"]) or {}
                 output = result.get("content") or ""
+                extra = result.get("extra")
                 if tool in SHELL_TOOLS:
                     command = args.get("command") or args.get("cmd") or ""
                     command = " ".join(command) if isinstance(command, list) else command
                     if directory := args.get("workdir") or leading_cd(command):
                         cwd = _resolve(directory, cwd)
-                    exit_code = (
-                        parse_exit_code(output, result.get("extra"), tool) if result else None
-                    )
+                    exit_code = parse_exit_code(output, extra, tool) if result else None
                     shell_runs.append(
                         ShellRun(
                             step["step_id"],
@@ -256,7 +255,7 @@ class Trajectory:
                         )
                     )
                     apply_shell_file_changes(filesystem, command, cwd)
-                else:
+                elif not (isinstance(extra, dict) and extra.get("is_error") is True):
                     apply_file_tool(filesystem, tool, args, output, bool(result), cwd)
         return shell_runs, filesystem
 
