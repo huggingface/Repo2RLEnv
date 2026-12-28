@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -63,14 +64,15 @@ def _parse_ghcr_package(remote_ref: str) -> tuple[str, str] | None:
 
     Returns None if the ref isn't a GHCR ref.
     """
-    if not remote_ref.startswith("ghcr.io/"):
+    registry, _, image = remote_ref.partition("/")
+    if registry != "ghcr.io":
         return None
-    body = remote_ref.removeprefix("ghcr.io/").split("@", 1)[0].split(":", 1)[0]
-    parts = body.split("/", 1)
-    if len(parts) != 2:
+    path = image.partition("@")[0].partition(":")[0]
+    owner, _, name = path.partition("/")
+    # The owner becomes a path component in both the API and the settings URL.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", owner):
         return None
-    owner, name = parts
-    if not owner or not name or any(not segment for segment in name.split("/")):
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part) for part in name.split("/")):
         return None
     # Package names with embedded `/` are valid in GHCR and must be URL-encoded
     # when passed as a single path segment to the GitHub Packages API.
