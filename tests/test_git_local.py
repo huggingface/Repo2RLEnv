@@ -205,6 +205,27 @@ def test_show_diff_handles_initial_commit(tiny_repo: Path):
     assert "+hello" in diff
 
 
+@pytest.mark.parametrize("before", [None, b"old\r\nkeep\r\n"], ids=["add", "modify"])
+def test_show_diff_round_trips_line_endings(tiny_repo: Path, tmp_path: Path, before: bytes | None):
+    _git("config", "core.autocrlf", "false", cwd=tiny_repo)
+    path = tiny_repo / "data.txt"
+    if before is not None:
+        path.write_bytes(before)
+        _git("add", path.name, cwd=tiny_repo)
+        _git("commit", "-qm", "add original", cwd=tiny_repo)
+
+    after = b"new\r\nkeep\r\nlast\n"
+    path.write_bytes(after)
+    _git("add", path.name, cwd=tiny_repo)
+    _git("commit", "-qm", "update data", cwd=tiny_repo)
+    patch = tmp_path / "change.diff"
+    patch.write_bytes(show_diff(tiny_repo, "HEAD").encode("utf-8"))
+
+    _git("checkout", "-q", "HEAD^", cwd=tiny_repo)
+    _git("apply", str(patch), cwd=tiny_repo)
+    assert path.read_bytes() == after
+
+
 # -------------------------- changed_files -------------------------------------
 
 
