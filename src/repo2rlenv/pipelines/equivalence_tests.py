@@ -184,6 +184,11 @@ def uses_both_names(test_code: str, name: str) -> bool:
     return name_used and ref_used
 
 
+def _import_block(candidate: FunctionCandidate) -> str:
+    """The stdlib imports the function needs, to put at the top of a module holding it."""
+    return "\n".join(candidate.imports) + "\n\n\n" if candidate.imports else ""
+
+
 def _stub_module(candidate: FunctionCandidate) -> str:
     """Build `task_module.py` with `<name>` STUBBED + `reference_<name>` original.
 
@@ -207,7 +212,7 @@ def _stub_module(candidate: FunctionCandidate) -> str:
         f"def {candidate.name}({args}):\n"
         f'    raise NotImplementedError("implement {candidate.name}")\n'
     )
-    return ref_source + "\n\n" + stub
+    return _import_block(candidate) + ref_source + "\n\n" + stub
 
 
 def build_equivalence_dockerfile(bootstrap_image: str, stub_module: str) -> str:
@@ -247,7 +252,7 @@ def _oracle_module(candidate: FunctionCandidate) -> str:
     )
     ref_source = strip_annotations(ref_source)
     own_source = strip_annotations(candidate.source)
-    return ref_source + "\n\n" + own_source + "\n"
+    return _import_block(candidate) + ref_source + "\n\n" + own_source + "\n"
 
 
 # At generation the test runs against the original implementation, which records
@@ -267,7 +272,7 @@ def reference_module(candidate: FunctionCandidate) -> str:
     source = _rename_function_source(
         candidate.source, candidate.name, f"reference_{candidate.name}"
     )
-    return strip_annotations(source) + "\n"
+    return _import_block(candidate) + strip_annotations(source) + "\n"
 
 
 def recording_test_code(test_code: str, name: str) -> str:

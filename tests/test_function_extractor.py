@@ -189,6 +189,20 @@ def test_source_includes_decorators():
     assert "@cache" in out[0].source
 
 
+def test_records_the_stdlib_imports_it_uses():
+    source = (
+        "from __future__ import annotations\n"
+        "import json, re\n"
+        "from functools import lru_cache, reduce\n"
+        "from .compat import Counter\n"
+        "def f(annotations):\n"
+        "    words = re.split(',', annotations)\n"
+        "    return reduce(lambda a, b: a + b, Counter(words).values())\n"
+    )
+    out = _extract(source)
+    assert [c.imports for c in out] == [("import re", "from functools import reduce")]
+
+
 def test_handles_syntax_error_gracefully():
     """Un-parseable source yields no candidates instead of raising."""
     source = "def f( :\n"  # invalid
