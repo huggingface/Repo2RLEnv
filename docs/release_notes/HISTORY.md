@@ -7,7 +7,11 @@ install from a [checkout](../installation.mdx#from-a-checkout) to use unreleased
 
 ## Unreleased
 
-Changes after the latest release will appear here.
+- **Untouched files in `pr_diff`.** Files the agent never edited could enter its patch,
+  or stop the capture, when they did not match the repository's `.gitattributes`.
+  Correct solutions then scored low or 0. **Scores can change.** Exported tasks need
+  [`migrate pr-diff`](../reference/cli.mdx#migrate) for the capture fix and a new export
+  for the clone fix.
 
 ## v0.10.1 — Skill2Env, grading and safer dataset transfers
 

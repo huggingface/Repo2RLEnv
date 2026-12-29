@@ -61,7 +61,7 @@ def test_emitted_task_preserves_clone_host_and_path(tmp_path: Path, source, expe
     task = PRDiffPipeline(config, PRDiffOptions())._build_task(pr, diff)
     task_dir = write_harbor_task(task, tmp_path)
     dockerfile = (task_dir / "environment/Dockerfile").read_text()
-    assert f"git clone --filter=blob:none {expected} /workspace" in dockerfile
+    assert f"git clone --no-checkout --filter=blob:none {expected} /workspace" in dockerfile
     assert f"remote set-url origin {expected}" in dockerfile
     assert f"git reset --hard {pr.base_sha}" in dockerfile
     assert "embedded-secret" not in dockerfile
@@ -123,6 +123,49 @@ def test_clone_shell_uses_correct_token_and_scrubs_origin(
     assert result.returncode == 0, result.stderr
     clone_url = f"https://{username}:{token}@{host}/group/repo.git" if token else repo_url
     assert [json.loads(line) for line in calls.read_text().splitlines()] == [
-        ["clone", "--filter=blob:none", clone_url, "/workspace"],
+        ["clone", "--no-checkout", "--filter=blob:none", clone_url, "/workspace"],
         ["-C", "/workspace", "remote", "set-url", "origin", repo_url],
     ]
+
+
+def test_workspace_line_endings_follow_the_base_commit(tmp_path: Path):
+    """The default branch may have gained a .gitattributes after the base."""
+    source = tmp_path / "source"
+    source.mkdir()
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=Example", "-c", "user.email=example@example.com"]
+        command = ["git", "-C", str(source), *identity, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q")
+    (source / "make.bat").write_bytes(b"echo 1\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    (source / ".gitattributes").write_bytes(b"*.bat text eol=crlf\n")
+    git("add", "-A")
+    git("commit", "-qm", "attributes")
+
+    # Execute the emitted clone and reset against the local repository.
+    dockerfile = build_pr_diff_environment_dockerfile(
+        repo_url="https://github.com/group/repo.git", base_commit=base
+    )
+    steps = "RUN if " + dockerfile.split("RUN if ", 1)[1].split("\nRUN git checkout", 1)[0]
+    script = steps.replace("\nRUN ", "\n").removeprefix("RUN ").replace("WORKDIR ", "cd ")
+    workspace = tmp_path / "workspace"
+    result = subprocess.run(
+        ["/bin/sh", "-ec", script.replace("/workspace", shlex.quote(str(workspace)))],
+        env=dict(
+            os.environ,
+            GITHUB_TOKEN="",
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0=f"url.{source.as_uri()}.insteadOf",
+            GIT_CONFIG_VALUE_0="https://github.com/group/repo.git",
+        ),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (workspace / "make.bat").read_bytes() == b"echo 1\n"

@@ -8,7 +8,9 @@ without spinning up Docker.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -1013,3 +1015,86 @@ def test_deleted_sql_comments_do_not_trigger_the_size_cap(tmp_path: Path, monkey
     assert result["components"]["similarity"] == pytest.approx(2 * 35 / 98, abs=1e-6)
     expected = 0.08 * 33 / 61 + 0.12 + 0.20 + 0.10 * 70 / 98 + 0.50 * 0.8
     assert result["final_reward"] == pytest.approx(expected, abs=1e-6)  # 0.834707, not 0.40
+
+
+# ---------------------------------------------------------------------------
+# Stored files that do not follow the repository's own .gitattributes
+# ---------------------------------------------------------------------------
+
+_CRLF = b"one\r\ntwo\r\n"
+
+
+@pytest.fixture
+def mismatched(tmp_path: Path) -> tuple[Path, str]:
+    """A repository whose attributes were added after files they do not fit."""
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=Example", "-c", "user.email=example@example.com"]
+        command = ["git", "-C", str(tmp_path), *identity, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+    (tmp_path / "crlf.txt").write_bytes(_CRLF)
+    (tmp_path / "wrong.inc").write_bytes(b"caf\xe9\n")
+    (tmp_path / "app.py").write_bytes(b"x = 1\n")
+    (tmp_path / "old.py").write_bytes(b"y = 1\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "files")
+    # Git has no encoding called iso-8859, so adding an edited *.inc file fails.
+    attributes = tmp_path / ".gitattributes"
+    attributes.write_bytes(b"*.txt text\n*.inc working-tree-encoding=iso-8859\n")
+    git("add", ".gitattributes")
+    git("commit", "-qm", "attributes")
+    # The image is built long before grading. Git trusts no timestamp as recent
+    # as its index.
+    built = time.time() - 3600
+    for path in tmp_path.iterdir():
+        if path.is_file():
+            os.utime(path, (built, built))
+    return tmp_path, git("rev-parse", "HEAD")
+
+
+def test_untouched_files_are_not_edits(mismatched: tuple[Path, str]) -> None:
+    repo, base = mismatched
+    assert capture(repo, base) == b""
+
+
+def test_only_the_edited_files_are_captured(mismatched: tuple[Path, str]) -> None:
+    repo, base = mismatched
+    (repo / "app.py").write_bytes(b"x = 2\n")
+    (repo / "new.txt").write_bytes(b"new\n")
+    (repo / "old.py").unlink()
+    patch = capture(repo, base).decode()
+    assert file_paths(patch) == {"app.py", "new.txt", "old.py"}
+    assert "+x = 2" in patch and "+new" in patch and "-y = 1" in patch
+
+
+def test_edit_to_a_mismatched_file_is_captured(mismatched: tuple[Path, str]) -> None:
+    repo, base = mismatched
+    (repo / "crlf.txt").write_bytes(_CRLF.replace(b"two", b"TWO"))
+    patch = capture(repo, base).decode()
+    assert file_paths(patch) == {"crlf.txt"}
+    assert "+TWO" in patch
+
+
+def test_same_bytes_with_another_file_type_are_captured(mismatched: tuple[Path, str]) -> None:
+    repo, base = mismatched
+    (repo / "crlf.txt").chmod(0o755)
+    (repo / "app.py").rename(repo / "moved.py")
+    (repo / "app.py").symlink_to("moved.py")
+    patch = capture(repo, base).decode()
+    assert file_paths(patch) == {"app.py", "crlf.txt", "moved.py"}
+    assert "new mode 100755" in patch and "new file mode 120000" in patch
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    ["* text=auto\n", "* text eol=lf\n", "* text eol=crlf\n", "* ident\n", "* -text\n"],
+)
+def test_edited_attributes_hide_no_edit(mismatched: tuple[Path, str], attributes: str) -> None:
+    repo, base = mismatched
+    (repo / ".gitattributes").write_text(attributes)
+    (repo / "app.py").write_bytes(b"x = 2\n")
+    patch = capture(repo, base).decode()
+    assert file_paths(patch) == {".gitattributes", "app.py"}
+    assert "+x = 2" in patch

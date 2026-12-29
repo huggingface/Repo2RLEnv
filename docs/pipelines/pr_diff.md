@@ -234,8 +234,10 @@ The verifier removes any existing reward files, then writes the score to
 The verifier captures edits with a fresh Git configuration and index, using only
 the cloned repository's object store for the pinned base. It includes new files
 without running workspace-configured clean filters, external diff programs,
-textconv drivers, fsmonitor or hooks. A capture error is graded 0, because the
-agent can cause it (for example by removing the Git object store).
+textconv drivers, fsmonitor or hooks. A file that still holds the base commit's
+bytes is never an edit, even if the repository's `.gitattributes` would store it
+differently, such as a CRLF file marked `text`. A capture error is graded 0, because
+the agent can cause it (for example by removing the Git object store).
 
 This does not protect against an agent that can replace system binaries, alter
 the object store or write verifier files while grading runs. Strong adversarial

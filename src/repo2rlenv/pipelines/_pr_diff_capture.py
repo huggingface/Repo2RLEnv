@@ -18,6 +18,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Compare raw bytes: no line-ending, encoding, ident or filter conversion.
+RAW_ATTRIBUTES = "* -text -eol -working-tree-encoding -filter -ident\n"
+
 
 def capture(workspace: Path, base_commit: str) -> bytes:
     """Capture tracked and new files through a fresh private Git index."""
@@ -71,6 +74,15 @@ def capture(workspace: Path, base_commit: str) -> bytes:
             ).stdout
 
         run("read-tree", f"{base_commit}^{{tree}}")
+        # Files that still hold the base's bytes are not edits. Let Git record
+        # them before the repository's attributes apply: `add` would rewrite an
+        # untouched file whose blob does not follow them (CRLF under `text`), or
+        # fail on it (an unusable `working-tree-encoding`).
+        info = private / "repository/.git/info"
+        info.mkdir(exist_ok=True)
+        (info / "attributes").write_text(RAW_ATTRIBUTES, encoding="utf-8")
+        run("update-index", "-q", "--refresh")
+        (info / "attributes").unlink()
         # All filter drivers are undefined in the private configuration. The
         # workspace's clean filters, fsmonitor and hooks cannot be invoked.
         run("add", "--all", "--", ".")

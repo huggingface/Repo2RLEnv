@@ -295,7 +295,10 @@ def test_dockerfile_starts_from_python_slim() -> None:
     )
     assert "FROM python:3.12-slim" in df
     assert "apt-get install" in df and "git" in df
-    assert "git clone --filter=blob:none https://github.com/pallets/click.git /workspace" in df
+    assert (
+        "git clone --no-checkout --filter=blob:none https://github.com/pallets/click.git /workspace"
+        in df
+    )
     assert "git reset --hard abc1234567890" in df
 
 
@@ -436,7 +439,9 @@ def test_dockerfile_supports_private_repo_build_arg() -> None:
     # Authed clone uses the x-access-token form when the arg is set.
     assert 'x-access-token:"${GITHUB_TOKEN}"@github.com/myorg/private-repo.git' in df
     # Public fallback clone is the clean URL.
-    assert "git clone --filter=blob:none https://github.com/myorg/private-repo.git" in df
+    assert (
+        "git clone --no-checkout --filter=blob:none https://github.com/myorg/private-repo.git" in df
+    )
     # Remote is reset to the clean URL so the token can't leak via git config.
     assert "remote set-url origin https://github.com/myorg/private-repo.git" in df
     # The token itself must never appear literally baked anywhere.
@@ -567,7 +572,10 @@ def test_migrate_detects_and_repairs_baked_oracle(tmp_path: Path) -> None:
     dockerfile = (task_dir / "environment" / "Dockerfile").read_text(encoding="utf-8")
     assert "base64 -d" not in dockerfile
     assert "/verifier/" not in dockerfile
-    assert "git clone --filter=blob:none https://github.com/x/y.git /workspace" in dockerfile
+    assert (
+        "git clone --no-checkout --filter=blob:none https://github.com/x/y.git /workspace"
+        in dockerfile
+    )
     assert "git reset --hard deadbeef1234" in dockerfile
 
     test_sh = (task_dir / "tests" / "test.sh").read_text(encoding="utf-8")
@@ -788,7 +796,7 @@ def test_migrate_recovers_repo_url_from_plain_git_clone_layout(tmp_path: Path) -
     assert result["action"] == "migrated", result
     dockerfile = (task_dir / "environment" / "Dockerfile").read_text(encoding="utf-8")
     assert (
-        "git clone --filter=blob:none https://github.com/BurntSushi/ripgrep.git /workspace"
+        "git clone --no-checkout --filter=blob:none https://github.com/BurntSushi/ripgrep.git /workspace"
         in dockerfile
     )
     assert "/verifier/" not in dockerfile
