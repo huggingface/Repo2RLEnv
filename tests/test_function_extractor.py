@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from repo2rlenv.pipelines._function_extractor import (
     extract_from_module,
     walk_repo,
@@ -150,6 +152,47 @@ def test_pure_function_accepted():
     out = _extract(source)
     assert len(out) == 1
     assert out[0].name == "total"
+
+
+# ---------------------------------------------------------------------------
+# Self-containment
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "[item for item in items if item]",
+        "{key: value for key, value in items}",
+        "sum(len(part) for item in items for part in item)",
+    ],
+)
+def test_comprehension_variables_are_local(expression):
+    out = _extract(f"def f(items):\n    return {expression}\n")
+    assert [c.name for c in out] == ["f"]
+
+
+def test_ignores_external_names_in_annotations():
+    """`strip_annotations` removes them before the function is baked."""
+    source = (
+        "def f(path: Path, *rest: t.Any) -> Result:\n"
+        "    parts: PartList = [path, *rest]\n"
+        "    def join(sep: Sep) -> t.Text:\n"
+        "        return sep.join(parts)\n"
+        "    return join('/')\n"
+    )
+    assert [c.name for c in _extract(source)] == ["f"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(items):\n    return [clean(item) for item in items]\n",
+        "def f(item: Item = EMPTY):\n    return item\n",
+    ],
+)
+def test_skips_external_names_used_at_runtime(source):
+    assert _extract(source) == []
 
 
 # ---------------------------------------------------------------------------

@@ -245,7 +245,7 @@ def _collect_scope_names(node: ast.AST) -> set[str]:
     """Collect names that would be locally bound in this function scope.
 
     Includes function args, local assignments (`x = ...`, walrus, augmented,
-    annotated), for/with/except targets, nested def/class names, and any
+    annotated), for/with/except/comprehension targets, nested def/class names, and any
     inline imports. Does NOT recurse into nested function/class bodies —
     those introduce their own scopes.
     """
@@ -273,7 +273,7 @@ def _collect_scope_names(node: ast.AST) -> set[str]:
                     or (isinstance(sub, ast.NamedExpr) and isinstance(sub.target, ast.Name))
                 ):
                     names.add(sub.target.id)
-                elif isinstance(sub, ast.For | ast.AsyncFor):
+                elif isinstance(sub, ast.For | ast.AsyncFor | ast.comprehension):
                     for n in ast.walk(sub.target):
                         if isinstance(n, ast.Name):
                             names.add(n.id)
@@ -300,13 +300,15 @@ def _collect_scope_names(node: ast.AST) -> set[str]:
 
 
 def _walk_no_nested_scope(root: ast.AST) -> Iterator[ast.AST]:
-    """Like ast.walk but does not descend into nested function/class bodies."""
+    """Like ast.walk but does not descend into nested function/class bodies or
+    type annotations, which `strip_annotations` removes at bake time."""
     todo: list[ast.AST] = [root]
     while todo:
         item = todo.pop(0)
         yield item
+        annotations = (getattr(item, "annotation", None), getattr(item, "returns", None))
         for child in ast.iter_child_nodes(item):
-            if isinstance(
+            if child in annotations or isinstance(
                 child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
             ):
                 continue
@@ -339,9 +341,6 @@ def _references_only_safe_names(node: ast.FunctionDef | ast.AsyncFunctionDef) ->
     # get stripped by `strip_annotations` at bake time so annotation-only
     # external refs don't crash import). Also excludes nested scopes.
     for sub in _walk_no_nested_scope(node):
-        # Skip annotation subtrees entirely — they don't survive to runtime.
-        if isinstance(sub, ast.arguments):
-            continue
         if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
             if sub.id in outer_scope or sub.id in allowed:
                 continue
@@ -353,8 +352,6 @@ def _references_only_safe_names(node: ast.FunctionDef | ast.AsyncFunctionDef) ->
         if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
             child_scope = outer_scope | _collect_scope_names(child)
             for sub in _walk_no_nested_scope(child):
-                if isinstance(sub, ast.arguments):
-                    continue
                 if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
                     if sub.id in child_scope or sub.id in allowed:
                         continue
