@@ -717,3 +717,281 @@ def test_the_single_run_settles_the_hidden_tests_too():
     )
     assert 'settle --root /workspace --path tests/test_x.py --mtime "$R2E_MTIME"' in script
     assert "--mutated" not in script
+
+
+# ---------------------------------------------------------------------------
+# Implicitly concatenated Python strings and non-ASCII recorded results
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        '"hello " "world"',
+        '"hello ""world"',
+        '"hello "\n    "world"',
+        '"hello "\r\n    "world"',
+        '"hello "  # issue 123\n    "world"',
+        '"hello " \\\n    "world"',
+        '"hello "\n      "middle "\n  "world"',
+        'b"hello " b"world"',
+        '"""hello """ "world"',
+        '"""hello\nworld""" " end"',
+        '"""a\fb""" "world"',
+        '"""a\u2028b""" "world"',
+        '"" "hello"',
+        'r"\\d+" " items"',
+        'r"a\\"b" "world"',
+        'b"hello " rb"world"',
+        '"a\\\\" "world"',
+        '"café " "world"',
+        '"""hello """ """world"""',
+        'r"\\d+" r"\\s+"',
+        "\"\"'hello'",
+        "'hello'\"\"",
+        '"""a"""\'b\'',
+        '\'a\'"""b"""',
+        "r\"\"'hello'",
+        "\"\"''",
+    ],
+)
+def test_concatenated_string_decoys_preserve_exact_value_and_syntax(token):
+    import random
+
+    expected = ast.literal_eval(f"({token})")
+    for seed in range(15):
+        respelled = same_value_literal(token, "string", random.Random(seed), "python")
+        assert respelled is not None and respelled != token
+        # Must parse as valid Python (even multiline tokens inside an expression).
+        actual = ast.literal_eval(f"({respelled})")
+        assert actual == expected and type(actual) is type(expected), (token, respelled)
+
+
+def test_concatenated_string_mutant_changes_value_and_never_edits_comments():
+    source = (
+        "def msg():\n"
+        '    return "hello world"\n\n\n'
+        "def test_msg():\n"
+        "    assert msg() == (\n"
+        '        "hello "  # issue 123\n'
+        '        "world"\n'
+        "    )\n"
+    )
+    for seed in range(20):
+        mutants = make_mutants(
+            ["t/test_c.py::test_msg"],
+            lambda path, text=source: text if path == "t/test_c.py" else None,
+            allowed_files={"t/test_c.py"},
+            seed=f"comment-{seed}",
+        )
+        assert mutants is not None
+        mutated = mutants.files()["t/test_c.py"]
+        assert "# issue 123" in mutated
+        tree = ast.parse(mutated)
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "test_msg")
+        value = ast.literal_eval(fn.body[0].test.comparators[0])
+        assert value != "hello world"
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ('"hello " "world"', "hello world"),
+        ('"hello "\n    "world"', "hello world"),
+        ('"hello "  # issue 123\n    "world"', "hello world"),
+        ('b"hello " b"world"', b"hello world"),
+        ('"""hello """ "world"', "hello world"),
+        ('"" "hello 123"', "hello 123"),
+        ('r"\\d+" " items"', r"\d+ items"),
+        ('"café " "123"', "café 123"),
+    ],
+)
+def test_changed_literal_mutates_concatenated_python_strings(token, expected):
+    import random
+
+    words = ["hello", "world", "items", "other", "value"]
+    for seed in range(15):
+        mutated = changed_literal(token, "string", random.Random(seed), words)
+        assert mutated is not None and mutated != token
+        actual = ast.literal_eval(f"({mutated})")
+        assert actual != expected and type(actual) is type(expected), (token, mutated)
+        if token.startswith('r"\\d+"'):
+            assert mutated.startswith('r"\\d+"')
+        if "# issue 123" in token:
+            assert "# issue 123" in mutated
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        'r"\\d+" r"\\s+"',
+        'r"x1"',
+        'f"x1"',
+        't"x1"',
+        '"hello" + "world"',
+        '"hello") + ("world"',
+        'f"hello{x}" "world"',
+        '"hello" "world" # trailing',
+        '"hello" "world" \\',
+        '"unterminated',
+        '"""hello""""',
+    ],
+)
+def test_changed_literal_rejects_raw_format_and_non_concatenated_expressions(token):
+    import random
+
+    assert changed_literal(token, "string", random.Random(0), ["other", "value"]) is None
+
+
+def test_single_string_edge_cases_and_rust_multiline_still_work():
+    import random
+
+    words = ["hello", "world", "other", "value"]
+    # Rust string_literal can span lines with bare double quotes.
+    rust_ml = '"hello\nworld"'
+    mut = changed_literal(rust_ml, "string", random.Random(0), words)
+    assert mut is not None and mut != rust_ml and "\n" in mut
+    assert same_value_literal(rust_ml, "string", random.Random(0), "rust") == "r" + rust_ml
+
+    # Single strings with escapes and triple quotes remain single-token edits.
+    for token in [
+        '"say \\"hello\\""',
+        '"hello\\\\"',
+        '"""a"hello"""',
+        '""""hello"""',
+        '"""a\\"""hello"""',
+    ]:
+        changed = changed_literal(token, "string", random.Random(0), words)
+        assert changed is not None and changed != token
+        assert ast.literal_eval(changed) != ast.literal_eval(token)
+
+
+def test_concatenated_string_mutants_and_decoys_under_pytest(tmp_path: Path):
+    source = (
+        'def greet():\n    return "hello world"\n\n\n'
+        'def payload():\n    return b"alpha beta"\n\n\n'
+        "def test_f2p_multiline():\n"
+        "    assert greet() == (\n"
+        '        "hello "  # issue 123\n'
+        '        "world"\n'
+        "    )\n\n\n"
+        "def test_p2p_inline():\n"
+        '    assert greet() == "hello " "world"\n\n\n'
+        "def test_p2p_multiline():\n"
+        "    assert greet() == (\n"
+        '        "hello "\n'
+        '        "world"\n'
+        "    )\n\n\n"
+        "def test_p2p_bytes():\n"
+        '    assert payload() == b"alpha " b"beta"\n\n\n'
+        "def test_p2p_triple():\n"
+        '    assert greet() == """hello """ "world"\n'
+    )
+    f2p = ["t/test_c.py::test_f2p_multiline"]
+    p2p = [
+        "t/test_c.py::test_p2p_inline",
+        "t/test_c.py::test_p2p_multiline",
+        "t/test_c.py::test_p2p_bytes",
+        "t/test_c.py::test_p2p_triple",
+    ]
+    mutants = make_mutants(
+        f2p,
+        lambda path: source if path == "t/test_c.py" else None,
+        allowed_files={"t/test_c.py"},
+        seed="concat-e2e",
+        decoys=f2p + p2p,
+    )
+    assert mutants is not None
+    assert mutants.ids == f2p
+    assert set(mutants.decoy_ids) == set(p2p)
+
+    tests = tmp_path / "t"
+    tests.mkdir()
+    (tests / "test_c.py").write_text(mutants.files()["t/test_c.py"], encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-v", "-p", "no:cacheprovider", "t/test_c.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+    statuses = verifier.parse_pytest(result.stdout)
+    assert statuses["t/test_c.py::test_f2p_multiline"] == "FAILED"
+    for test in p2p:
+        assert statuses[test] == "PASSED", (test, mutants.files()["t/test_c.py"])
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        "('café', 42)",
+        "{'clé': 100}",
+        "['€', 'value one']",
+        "('中文', 'hello world')",
+        "['café', 'world']",
+        "('café', 'world', 'more')",
+        "['€1', 'world']",
+    ],
+)
+def test_non_ascii_recorded_results_preserve_container_shape(recorded):
+    import random
+
+    from repo2rlenv.pipelines._mutants import _respelled_result
+
+    original = ast.literal_eval(recorded)
+    words = ["other", "value", "world"]
+    mutated = _respelled_result(recorded, random.Random(0), words, same=False)
+    assert mutated is not None and mutated != recorded
+    mutated_val = ast.literal_eval(mutated)
+    assert type(mutated_val) is type(original)
+    assert len(mutated_val) == len(original)
+    assert mutated_val != original
+
+    decoy = _respelled_result(recorded, random.Random(0), words, same=True)
+    assert decoy is not None and decoy != recorded
+    decoy_val = ast.literal_eval(decoy)
+    assert type(decoy_val) is type(original)
+    assert len(decoy_val) == len(original)
+    assert decoy_val == original
+
+
+def test_equivalence_mutants_with_non_ascii_recorded_results():
+    from repo2rlenv.pipelines._mutants import junit_split
+
+    source = (
+        "import task_module\n"
+        "from task_module import f\n\n\n"
+        "def test_cafe():\n"
+        "    assert f('a') == reference_f('a')\n\n\n"
+        "def test_euro():\n"
+        "    assert f('b') == reference_f('b')\n\n\n"
+        "def test_cjk():\n"
+        "    assert f('c') == reference_f('c')\n\n\n"
+        "_R2E_CALLS = {\n"
+        "    'test_eq.py::test_cafe#0': ['return', \"['café', 'world']\"],\n"
+        "    'test_eq.py::test_euro#0': ['return', \"('€', 42)\"],\n"
+        "    'test_eq.py::test_cjk#0': ['return', \"{'中文': 100}\"],\n"
+        "}\n"
+    )
+    ids = ["test_eq::test_cafe", "test_eq::test_euro", "test_eq::test_cjk"]
+    mutants = make_mutants(
+        ids,
+        lambda path: source if path == "test_eq.py" else None,
+        allowed_files={"test_eq.py"},
+        seed="non-ascii",
+        split=junit_split("test_eq.py"),
+        decoys=ids,
+    )
+    assert mutants is not None
+    assert len(mutants.ids) == 2 and len(mutants.decoy_ids) == 1
+    assert set(mutants.ids) | set(mutants.decoy_ids) == set(ids)
+    text = mutants.files()["test_eq.py"]
+    calls = ast.literal_eval(text.split("_R2E_CALLS = ", 1)[1])
+    old = ast.literal_eval(source.split("_R2E_CALLS = ", 1)[1])
+    for key, (_kind, value) in calls.items():
+        before = ast.literal_eval(old[key][1])
+        after = ast.literal_eval(value)
+        assert type(after) is type(before) and len(after) == len(before)
+        name = key.split(".py::", 1)[1].rsplit("#", 1)[0]
+        is_mutant = any(test.endswith("::" + name) for test in mutants.ids)
+        assert (after != before) == is_mutant

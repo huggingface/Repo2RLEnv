@@ -49,10 +49,12 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import logging
 import random
 import re
+import tokenize
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -62,6 +64,7 @@ _ASSERT_EQUAL = {"assertEqual", "assertEquals"}
 _PARAMS_RE = re.compile(r"\[.*\]$")
 _WORD_RE = re.compile(r"[A-Za-z]{3,}")
 _QUOTES = ('"""', "'''", '"', "'")
+_CONCAT_IGNORED = frozenset({tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT, tokenize.ENDMARKER})
 # Statements after which a top-level assertion may not run on every pass.
 _BRANCHES = (
     ast.Return,
@@ -246,24 +249,74 @@ def _change_text(body: str, rng: random.Random, words: list[str]) -> str | None:
     return body[:start] + new + body[end:]
 
 
+def _single_string_end(text: str, quote: str) -> int | None:
+    """Exclusive end index of the quoted literal starting at `text[0]`, or None."""
+    size = len(text)
+    qlen = len(quote)
+    index = qlen
+    while index < size:
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text.startswith(quote, index):
+            return index + qlen
+        index += 1
+    return None
+
+
 def _split_string(token: str) -> tuple[str, str, str] | None:
-    """(prefix, quote, body) of a quoted literal, or None for raw/format strings."""
+    """(prefix, quote, body) of a single quoted literal, or None for raw/format/concatenated."""
     prefix = ""
     while token and token[0].isalpha():
         prefix, token = prefix + token[0], token[1:]
-    if any(char in prefix.lower() for char in "rf"):
+    if any(char in prefix.lower() for char in "rft"):
         return None
-    quote = next(
-        (
-            q
-            for q in _QUOTES
-            if token.startswith(q) and token.endswith(q) and len(token) >= 2 * len(q)
-        ),
-        None,
-    )
+    quote = next((q for q in _QUOTES if token.startswith(q)), None)
     if quote is None:
         return None
-    return prefix, quote, token[len(quote) : len(token) - len(quote)]
+    end = _single_string_end(token, quote)
+    if end != len(token):
+        return None
+    return prefix, quote, token[len(quote) : end - len(quote)]
+
+
+def _concatenated_string_parts(token: str) -> list[tuple[int, int, str]] | None:
+    """(start, end, segment) char spans of an implicitly concatenated Python string, or None."""
+    if not token or token[-1] not in ('"', "'"):
+        return None
+    # Wrap in parentheses so indented or dedented continuation lines never
+    # trigger INDENT/DEDENT tokens or IndentationError inside tokenize.
+    wrapped = "(\n" + token + "\n)"
+    line_starts = [0]
+    for line in io.StringIO(token).readlines():
+        line_starts.append(line_starts[-1] + len(line))
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(wrapped).readline))
+    except (tokenize.TokenError, IndentationError):
+        return None
+    if len(tokens) < 4 or tokens[0].type != tokenize.OP or tokens[0].string != "(":
+        return None
+    end_idx = len(tokens) - 1
+    while end_idx > 0 and tokens[end_idx].type in _CONCAT_IGNORED:
+        end_idx -= 1
+    if tokens[end_idx].type != tokenize.OP or tokens[end_idx].string != ")":
+        return None
+    parts: list[tuple[int, int, str]] = []
+    for tok in tokens[1:end_idx]:
+        if tok.type in _CONCAT_IGNORED:
+            continue
+        if tok.type != tokenize.STRING:
+            return None
+        start_line, start_col = tok.start
+        end_line, end_col = tok.end
+        if start_line < 2 or end_line - 2 >= len(line_starts):
+            return None
+        start = line_starts[start_line - 2] + start_col
+        end = line_starts[end_line - 2] + end_col
+        if token[start:end] != tok.string:
+            return None
+        parts.append((start, end, tok.string))
+    return parts if len(parts) >= 2 else None
 
 
 def changed_literal(token: str, kind: str, rng: random.Random, words: list[str]) -> str | None:
@@ -277,11 +330,24 @@ def changed_literal(token: str, kind: str, rng: random.Random, words: list[str])
     if kind == "number":
         return _change_number(token, rng)
     parts = _split_string(token)
-    if parts is None:
+    if parts is not None:
+        prefix, quote, body = parts
+        new = _change_text(body, rng, words)
+        return None if new is None else prefix + quote + new + quote
+    segments = _concatenated_string_parts(token)
+    if segments is None:
         return None
-    prefix, quote, body = parts
-    new = _change_text(body, rng, words)
-    return None if new is None else prefix + quote + new + quote
+    candidates = [
+        (start, end, split)
+        for start, end, segment in segments
+        if (split := _split_string(segment)) is not None
+    ]
+    rng.shuffle(candidates)
+    for start, end, (prefix, quote, body) in candidates:
+        new = _change_text(body, rng, words)
+        if new is not None:
+            return token[:start] + prefix + quote + new + quote + token[end:]
+    return None
 
 
 def same_value_literal(token: str, kind: str, rng: random.Random, language: str) -> str | None:
@@ -294,6 +360,17 @@ def same_value_literal(token: str, kind: str, rng: random.Random, language: str)
     """
     respelled = _respelled(token, kind, rng, language)
     return respelled if respelled is not None else f"({token})"
+
+
+def _respelled_single_string(token: str) -> str | None:
+    parts = _split_string(token)
+    if parts is None or len(parts[1]) != 1:
+        return None
+    prefix, quote, body = parts
+    other = '"' if quote == "'" else "'"
+    if "\\" in body or other in body:
+        return None
+    return prefix + other + body + other
 
 
 def _respelled(token: str, kind: str, rng: random.Random, language: str) -> str | None:
@@ -318,14 +395,29 @@ def _respelled(token: str, kind: str, rng: random.Random, language: str) -> str 
         if token.startswith('"') and token.endswith('"') and "\\" not in token:
             return "r" + token
         return None
-    parts = _split_string(token)
-    if parts is None or len(parts[1]) != 1:
+    single = _respelled_single_string(token)
+    if single is not None:
+        return single
+    if language != "python":
         return None
-    prefix, quote, body = parts
-    other = '"' if quote == "'" else "'"
-    if "\\" in body or other in body:
+    segments = _concatenated_string_parts(token)
+    if segments is None:
         return None
-    return prefix + other + body + other
+    candidates = []
+    for start, end, segment in segments:
+        replacement = _respelled_single_string(segment)
+        if replacement is None:
+            continue
+        before = token[start - 1] if start > 0 else ""
+        after = token[end] if end < len(token) else ""
+        # Avoid merging quotes with an adjacent literal (e.g. `""'a'` -> `'''a'`).
+        if replacement[0] == before or replacement[-1] == after:
+            continue
+        candidates.append((start, end, replacement))
+    if not candidates:
+        return None
+    start, end, replacement = rng.choice(candidates)
+    return token[:start] + replacement + token[end:]
 
 
 # --- Python tests ----------------------------------------------------------
@@ -544,7 +636,7 @@ def _respelled_result(text: str, rng: random.Random, words: list[str], *, same: 
         if new is None or new == token:
             continue
         start, end = source.span(literal)
-        candidate = text[:start] + new + text[end:]
+        candidate = (source.data[:start] + new.encode("utf-8") + source.data[end:]).decode("utf-8")
         try:
             changed = ast.literal_eval(candidate)
         except (SyntaxError, ValueError):
