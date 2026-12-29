@@ -102,6 +102,15 @@ def test_subtest_uses_parent_id_and_ignores_references_to_other_tests(parser, su
     assert parser(log) == {parent: "FAILED", "test_a.py::test_other": "PASSED"}
 
 
+@pytest.mark.parametrize("failure", ["SUBFAILED[x] (v='x) y')", "[x] (i=1) SUBFAIL"])
+def test_subtest_with_spaces_in_path(parser, failure):
+    parent = "unit tests/test_a.py::T::test_bad"
+    other = "unit tests/test_a.py::T::test_ok"
+    # The runtime's -rfEp lists the failed subtest and the passing parent.
+    log = f"{failure} {parent} - AssertionError\nPASSED {parent}\nPASSED {other}\n"
+    assert parser(log) == {parent: "FAILED", other: "PASSED"}
+
+
 # `-vv -rA`: an inherited test, and pytest's own subtest lines in the captured output.
 _PYTEST_9_ALL = """\
 test_b.py::T::test_inherited <- base.py
