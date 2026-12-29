@@ -175,6 +175,136 @@ def _split_assignments(words: list[_Word]) -> tuple[list[_Word], list[_Word]]:
     return words[:idx], words[idx:]
 
 
+# POSIX shell resolver that probes the Python interpreter behind a pytest console
+# script without eval: direct `#!` (with optional whitespace or startup flags),
+# `#!/usr/bin/env [-S] python...`, and pip/uv/distlib `#!/bin/sh` `'''exec'`
+# wrappers used for >127-byte or space-containing virtualenv paths.
+_PYTEST_PROBE_SHELL = r"""(set -f
+r2e_exe=$(command -v -- {exe}) && [ -f "$r2e_exe" ] && [ -r "$r2e_exe" ] && [ -x "$r2e_exe" ] || exit 3
+r2e_cr=$(printf '\r')
+{{ IFS= read -r r2e_line || :; IFS= read -r r2e_line2 || :; }} < "$r2e_exe"
+r2e_line=${{r2e_line%"$r2e_cr"}}
+r2e_line2=${{r2e_line2%"$r2e_cr"}}
+case "$r2e_line" in
+  '#!'*) r2e_spec=${{r2e_line#??}} ;;
+  *) echo "no Python shebang in $r2e_exe" >&2; exit 3 ;;
+esac
+r2e_trim() {{
+  r2e_v=$1
+  r2e_v=${{r2e_v#"${{r2e_v%%[![:blank:]]*}}"}}
+  r2e_v=${{r2e_v%"${{r2e_v##*[![:blank:]]}}"}}
+}}
+r2e_next() {{
+  r2e_trim "$1"
+  r2e_tok=''
+  r2e_rem=$r2e_v
+  case "$r2e_rem" in
+    \'*)
+      while :; do
+        case "$r2e_rem" in
+          \'*)
+            r2e_rem=${{r2e_rem#?}}
+            case "$r2e_rem" in *\'*) ;; *) return 1 ;; esac
+            r2e_tok=$r2e_tok${{r2e_rem%%\'*}}
+            r2e_rem=${{r2e_rem#*\'}} ;;
+          \"\'\"*)
+            r2e_tok=$r2e_tok"'"
+            r2e_rem=${{r2e_rem#???}} ;;
+          \\\'*)
+            r2e_tok=$r2e_tok"'"
+            r2e_rem=${{r2e_rem#??}} ;;
+          ''|[[:blank:]]*) break ;;
+          *) return 1 ;;
+        esac
+      done ;;
+    \"*)
+      r2e_rem=${{r2e_rem#?}}
+      case "$r2e_rem" in *\"*) ;; *) return 1 ;; esac
+      r2e_tok=${{r2e_rem%%\"*}}
+      r2e_rem=${{r2e_rem#*\"}}
+      case "$r2e_tok" in *'$'*|*'`'*|*'\'*) return 1 ;; esac
+      case "$r2e_rem" in ''|[[:blank:]]*) ;; *) return 1 ;; esac ;;
+    *)
+      r2e_tok=${{r2e_rem%%[[:blank:]]*}}
+      r2e_rem=${{r2e_rem#"$r2e_tok"}}
+      case "$r2e_tok" in ''|*'$'*|*'`'*|*'\'*|*'"'*|*"'"*|*';'*|*'&'*|*'|'*|*'<'*|*'>'*|*'('*|*')'*) return 1 ;; esac ;;
+  esac
+  r2e_trim "$r2e_rem"
+  r2e_rem=$r2e_v
+}}
+r2e_is_py() {{
+  case "${{1##*/}}" in
+    python|python[0-9]|python[0-9].[0-9]|python[0-9].[0-9][0-9]|python[0-9].[0-9][mt]|python[0-9].[0-9][0-9][mt]) return 0 ;;
+    *) return 1 ;;
+  esac
+}}
+r2e_is_flag() {{
+  case "$1" in
+    -[BEIOPsu]*) case "${{1#-}}" in *[!BEIOPsu]*) return 1 ;; esac; return 0 ;;
+    *) return 1 ;;
+  esac
+}}
+r2e_trim "$r2e_spec"
+r2e_cmd=${{r2e_v%%[[:blank:]]*}}
+r2e_rest=${{r2e_v#"$r2e_cmd"}}
+r2e_trim "$r2e_rest"
+r2e_rest=$r2e_v
+case "$r2e_cmd" in */*) ;; *) echo "no Python shebang in $r2e_exe" >&2; exit 3 ;; esac
+r2e_sh=0
+r2e_split=0
+case "${{r2e_cmd##*/}}" in
+  sh) [ -z "$r2e_rest" ] && [ -x "$r2e_cmd" ] && r2e_sh=1 ;;
+  env) [ "$r2e_rest" = sh ] && [ -x "$r2e_cmd" ] && r2e_sh=1 ;;
+esac
+if [ "$r2e_sh" -eq 1 ]; then
+  r2e_trim "$r2e_line2"
+  case "$r2e_v" in
+    "'''exec' "*' "$0" "$@"')
+      r2e_spec=${{r2e_v#"'''exec' "}}
+      r2e_spec=${{r2e_spec%' "$0" "$@"'}}
+      r2e_next "$r2e_spec" || {{ echo "no Python shebang in $r2e_exe" >&2; exit 3; }}
+      r2e_cmd=$r2e_tok
+      r2e_rest=$r2e_rem
+      r2e_split=1 ;;
+    *) echo "no Python shebang in $r2e_exe" >&2; exit 3 ;;
+  esac
+fi
+case "${{r2e_cmd##*/}}" in
+  env)
+    command -v -- "$r2e_cmd" >/dev/null 2>&1 || {{ echo "no Python shebang in $r2e_exe" >&2; exit 3; }}
+    case "$r2e_rest" in
+      -S[[:blank:]]*) r2e_split=1; r2e_trim "${{r2e_rest#-S}}"; r2e_rest=$r2e_v ;;
+    esac
+    case "$r2e_rest" in
+      --[[:blank:]]*) r2e_trim "${{r2e_rest#--}}"; r2e_rest=$r2e_v ;;
+    esac
+    r2e_next "$r2e_rest" || {{ echo "no Python shebang in $r2e_exe" >&2; exit 3; }}
+    r2e_cmd=$r2e_tok
+    r2e_rest=$r2e_rem
+    if [ -n "$r2e_rest" ] && [ "$r2e_split" -ne 1 ]; then
+      echo "no Python shebang in $r2e_exe" >&2; exit 3
+    fi ;;
+esac
+r2e_is_py "$r2e_cmd" || {{ echo "no Python shebang in $r2e_exe" >&2; exit 3; }}
+set --
+if [ -n "$r2e_rest" ]; then
+  if [ "$r2e_split" -eq 1 ]; then
+    while [ -n "$r2e_rest" ]; do
+      r2e_tok=${{r2e_rest%%[[:blank:]]*}}
+      r2e_rest=${{r2e_rest#"$r2e_tok"}}
+      r2e_trim "$r2e_rest"
+      r2e_rest=$r2e_v
+      r2e_is_flag "$r2e_tok" || {{ echo "no Python shebang in $r2e_exe" >&2; exit 3; }}
+      set -- "$@" "$r2e_tok"
+    done
+  else
+    r2e_is_flag "$r2e_rest" || {{ echo "no Python shebang in $r2e_exe" >&2; exit 3; }}
+    set -- "$r2e_rest"
+  fi
+fi
+command -- "$r2e_cmd" "$@" -c {script})"""
+
+
 def _interpreter_probe(words: list[_Word]) -> str | None:
     """Return a command running the probe in the interpreter behind a test command."""
     script = shlex.quote(_PROBE_PYTHON_SCRIPT)
@@ -183,11 +313,7 @@ def _interpreter_probe(words: list[_Word]) -> str | None:
         return f"{exe.raw} -c {script}"
     if _PYTEST_NAME_RE.match(exe.text):
         # A console script names its interpreter in the shebang; PATH may hold another.
-        return (
-            f'r2e_exe=$(command -v {exe.raw}) && IFS= read -r r2e_line < "$r2e_exe" && '
-            f'case "$r2e_line" in \'#!\'*python*) "${{r2e_line#??}}" -c {script} ;; '
-            '*) echo "no Python shebang in $r2e_exe" >&2; exit 3 ;; esac'
-        )
+        return _PYTEST_PROBE_SHELL.format(exe=exe.raw, script=script)
     if _UV_NAME_RE.match(exe.text) and len(words) > 2 and words[1].text == "run":
         idx = 2
         while idx < len(words) and words[idx].text.startswith("-"):
