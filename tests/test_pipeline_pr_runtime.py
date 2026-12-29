@@ -806,6 +806,40 @@ def test_count_new_test_funcs_go_and_js():
     assert _count_new_test_funcs(diff) == 4
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "+async def test_fetch(client):",
+        "+    async def test_fetch(self):",
+        "+    def testFetch(self):",
+        "+test.each([1, 2])('adds %i', (n) => {});",
+        "+  it.each<[string, number]>([",
+        "+  describe.each`",
+        "+func (s *ServerSuite) TestStart() {",
+        "+#[test]",
+        '+    #[tokio::test(flavor = "multi_thread")]',
+        "+#[rstest]",
+        '+#[test_case(1, 2 ; "small")]',
+    ],
+)
+def test_count_new_test_funcs_other_forms(line):
+    """Async, camelCase, parametrized, suite and Rust tests are new tests too."""
+    assert _count_new_test_funcs(line) == 1
+
+
+def test_count_new_test_funcs_ignores_test_helpers():
+    diff = """\
++#[cfg(test)]
++mod tests {
++    // #[test] marks a unit test
++async def latest_version():
++    result = run_test(1)
++func newTestServer(t *testing.T) *Server {
++  this.test(name)
+"""
+    assert _count_new_test_funcs(diff) == 0
+
+
 # --- normalize_test_cmds_for_runtime -----------------------------------------
 
 
