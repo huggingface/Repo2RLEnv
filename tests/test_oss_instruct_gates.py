@@ -1,10 +1,11 @@
-"""Quality gates on LLM-synthesized code_instruct candidates."""
+"""Quality gates on code_instruct and equivalence_tests candidates."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from repo2rlenv.pipelines._oss_instruct import (
+    check_equivalence_test_strength,
     check_repo_anchoring,
     check_symbol_collision,
     check_test_strength,
@@ -215,6 +216,47 @@ def test_check_test_strength_rejects_too_few_asserts():
     assert reason == "too_few_asserts"
 
 
+def test_overwritten_tests_do_not_contribute_assertions():
+    code = "".join(f"def test_double():\n    assert double({i}) == {2 * i}\n" for i in range(3))
+    assert check_test_strength(code, "Double a number.") == (False, "too_few_asserts")
+
+
+def test_async_redefinition_hides_a_synchronous_test():
+    code = "def test_double():\n    assert double(1) == 2\nasync def test_double(): pass\n"
+    assert check_test_strength(code, "Double a number.") == (False, "no_test_functions")
+
+
+def test_overwritten_test_does_not_cover_the_error_case():
+    code = """\
+def test_double():
+    with pytest.raises(ValueError):
+        double(None)
+
+def test_double():
+    assert double(0) == 0
+    assert double(1) == 2
+    assert double(2) == 4
+"""
+    assert check_test_strength(code, "Reject invalid input.") == (False, "missing_pytest_raises")
+
+
+def test_check_test_strength_accepts_raises_in_helper():
+    code = """\
+from pytest import raises
+
+def check_invalid():
+    with raises(ValueError):
+        double(None)
+
+def test_double():
+    check_invalid()
+    assert double(0) == 0
+    assert double(1) == 2
+    assert double(2) == 4
+"""
+    assert check_test_strength(code, "Reject invalid input.") == (True, "")
+
+
 def test_check_test_strength_rejects_missing_raises_for_error_instruction():
     code = """\
 from task_module import compute
@@ -241,6 +283,30 @@ def test_check_test_strength_no_test_functions():
     )
     assert not ok
     assert reason == "no_test_functions"
+
+
+# ---------------------------------------------------------------------------
+# check_equivalence_test_strength
+# ---------------------------------------------------------------------------
+
+
+def test_equivalence_counts_distinct_test_names():
+    code = "".join(
+        f"def test_double():\n    assert double({i}) == reference_double({i})\n" for i in range(5)
+    )
+    assert check_equivalence_test_strength(code, "double") == (False, "too_few_test_functions:1<5")
+
+
+def test_equivalence_checks_only_the_last_definition_of_each_test():
+    valid = "".join(
+        f"def test_{i}():\n    assert double({i}) == reference_double({i})\n" for i in range(5)
+    )
+    weak = "def test_0():\n    assert reference_double(0) == 0\n"
+    assert check_equivalence_test_strength(weak + valid, "double") == (True, "")
+    assert check_equivalence_test_strength(valid + weak, "double") == (
+        False,
+        "test_fn_missing_both_names:test_0",
+    )
 
 
 # ---------------------------------------------------------------------------

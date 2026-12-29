@@ -424,6 +424,16 @@ _ASSERT_TRIVIAL_RE = re.compile(
 )
 
 
+def _module_functions(tree: ast.Module) -> list[ast.FunctionDef]:
+    """Keep synchronous functions whose names survive until pytest collection."""
+    definitions = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    }
+    return [node for node in definitions.values() if isinstance(node, ast.FunctionDef)]
+
+
 def check_test_strength(test_code: str, instruction: str) -> tuple[bool, str]:
     """Reject test files that are too weak to be worth grading.
 
@@ -441,10 +451,8 @@ def check_test_strength(test_code: str, instruction: str) -> tuple[bool, str]:
         tree = ast.parse(test_code)
     except SyntaxError as exc:
         return False, f"test_syntax_error:{exc.msg}"
-    test_fns: list[ast.FunctionDef] = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
-            test_fns.append(node)
+    functions = _module_functions(tree)
+    test_fns = [fn for fn in functions if fn.name.startswith("test_")]
     if not test_fns:
         return False, "no_test_functions"
 
@@ -475,12 +483,16 @@ def check_test_strength(test_code: str, instruction: str) -> tuple[bool, str]:
     if non_trivial < 3:
         return False, "too_few_asserts"
 
-    # Error-branch coverage
+    # Check surviving tests and their helpers for error coverage.
     err_re = re.compile(r"\b(?:raise|error|invalid|must not|reject|forbidden)\b", re.IGNORECASE)
-    if (
-        err_re.search(instruction)
-        and "pytest.raises" not in test_code
-        and "raises(" not in test_code
+    if err_re.search(instruction) and not any(
+        isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == "raises")
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == "raises")
+        )
+        for fn in functions
+        for node in ast.walk(fn)
     ):
         return False, "missing_pytest_raises"
 
@@ -514,9 +526,7 @@ def check_equivalence_test_strength(
         tree = ast.parse(test_code)
     except SyntaxError as exc:
         return False, f"test_syntax_error:{exc.msg}"
-    test_fns = [
-        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
-    ]
+    test_fns = [fn for fn in _module_functions(tree) if fn.name.startswith("test_")]
     if len(test_fns) < min_test_cases:
         return False, f"too_few_test_functions:{len(test_fns)}<{min_test_cases}"
 
