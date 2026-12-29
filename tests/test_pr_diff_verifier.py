@@ -765,6 +765,21 @@ def _run_main(tmp_path, oracle, predicted):
     return json.loads((tmp_path / "out/reward-details.json").read_text())
 
 
+def test_patch_that_is_not_utf8_is_graded(tmp_path: Path) -> None:
+    from repo2rlenv.pipelines import _pr_diff_verifier as verifier
+
+    raw = "diff --git a/x b/x\n@@ -1 +1 @@\n-café\n+cafés\n".encode("latin-1")
+    (tmp_path / "predicted").write_bytes(raw)
+    # What generation writes: `gh` and `git` output decoded with replacement.
+    (tmp_path / "oracle").write_text(raw.decode("utf-8", errors="replace"), encoding="utf-8")
+    (tmp_path / "instruction").write_text("Fix x")
+    args = [str(tmp_path / n) for n in ("oracle", "predicted", "instruction")]
+    with mock.patch.object(verifier, "llm_judge", return_value=(1.0, "ok")) as judge:
+        assert verifier.main([*args, "--out-dir", str(tmp_path / "out")]) == 0
+    assert "caf\ufffds" in judge.call_args.kwargs["predicted"]
+    assert (tmp_path / "out/reward.txt").read_text() == "1.000000\n"
+
+
 _SMALL = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n"
 
 
