@@ -127,11 +127,14 @@ _LEAK_SECTION_RE = re.compile(
 # Inline fix-pointers: vuln ids (direct lookup keys to the published patch),
 # github pull/commit/compare/release URLs, bare PR refs, "fixed in vX.Y",
 # "upgrade to …", "apply … PR #N", and naked 7–40 char commit SHAs.
-_LEAK_LINE_RES = [
-    re.compile(r"(?im)^.*\b(?:apply|see|refer to|backport|cherry[- ]pick)\b.*$"),
-    re.compile(r"(?im)^.*\b(?:fixed|resolved|patched|addressed)\b.*\bin\b.*\bv?\d+\.\d+.*$"),
-    re.compile(r"(?im)^.*\bupgrade\b.*\b(?:to|version)\b.*$"),
+_LEAK_SENTENCE_RES = [
+    re.compile(r"\b(?:apply|see|refer to|backport|cherry[- ]pick)\b", re.I),
+    re.compile(r"\b(?:fixed|resolved|patched|addressed)\b.*\bin\b.*\bv?\d+\.\d+", re.I),
+    re.compile(r"\bupgrade\b.*\b(?:to|version)\b", re.I),
 ]
+# A sentence within one line. Many advisories are a single line, so dropping the
+# whole line would drop the symptom too. `{3,}` keeps a list number with its item.
+_SENTENCE_RE = re.compile(r"\S.{3,}?(?:[.!?](?=\s)|$)[ \t]*", re.M)
 _LEAK_TOKEN_RES = [
     re.compile(r"https?://\S*github\.com/\S+", re.I),
     re.compile(r"https?://\S+", re.I),
@@ -145,12 +148,13 @@ _LEAK_TOKEN_RES = [
 def _strip_fix_leaks(text: str) -> str:
     """Remove fix-pointers so a web-capable agent can't fetch the patch.
 
-    Drops fix-oriented sections, then scrubs inline ids/URLs/PR refs/SHAs.
+    Drops fix-oriented sections and sentences, then scrubs inline ids/URLs/PR refs/SHAs.
     Keeps the *symptom* description — that's the actual task signal.
     """
     text = _LEAK_SECTION_RE.sub("", text)
-    for rx in _LEAK_LINE_RES:
-        text = rx.sub("", text)
+    text = _SENTENCE_RE.sub(
+        lambda m: "" if any(rx.search(m[0]) for rx in _LEAK_SENTENCE_RES) else m[0], text
+    )
     for rx in _LEAK_TOKEN_RES:
         text = rx.sub("", text)
     # collapse blank-line runs left by the removals

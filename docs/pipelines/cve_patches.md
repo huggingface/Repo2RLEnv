@@ -229,7 +229,7 @@ The advisory strip runs in three passes:
 | Pass | Removes |
 |---|---|
 | Sections | Headings such as Workarounds, Remediation, Mitigation, References, Fix, Patches, Solutions, Credits, Resources, Links and See also, with their bodies |
-| Lines | Lines that say to apply, see, backport or cherry-pick something, that say the issue was fixed or patched in a version, or that say to upgrade |
+| Sentences | Sentences that say to apply, see, backport or cherry-pick something, that say the issue was fixed or patched in a version, or that say to upgrade |
 | Tokens | URLs, CVE and GHSA ids, PR, pull, commit and issue references, `#NN` references, and 7–40 character hex strings |
 
 - The ecosystem guess maps owners such as `pallets`, `pypa`, `psf`, `django` and

@@ -150,6 +150,26 @@ def test_strip_fix_leaks_keeps_plain_description():
     assert _strip_fix_leaks(txt) == txt
 
 
+def test_strip_fix_leaks_keeps_the_symptom_of_a_one_line_advisory():
+    """Only the sentence that points at the fix goes, not the line it is on."""
+    from repo2rlenv.pipelines.cve_patches import _strip_fix_leaks
+
+    txt = (
+        "The `token2json()` method is vulnerable to ReDoS. "
+        "This affects versions 4.51.3 and earlier, and is fixed in version 4.52.1. "
+        "The issue arises from the regex `<s_(.*?)>`. Please upgrade to 4.52.1.\n"
+        "1. See the patch for details.\n"
+        "2. Pass a long crafted string."
+    )
+    lines = [line.rstrip() for line in _strip_fix_leaks(txt).splitlines()]
+    assert lines == [
+        "The `token2json()` method is vulnerable to ReDoS. "
+        "The issue arises from the regex `<s_(.*?)>`.",
+        "",
+        "2. Pass a long crafted string.",
+    ]
+
+
 def test_poc_user_prompt_includes_cve_and_diff():
     from repo2rlenv.osv import OSVVuln
     from repo2rlenv.pipelines.cve_patches import _poc_user_prompt
