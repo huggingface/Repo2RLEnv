@@ -415,3 +415,220 @@ def test_nested_project_pins_round_trip(tmp_path, test_cmd):
     )
     assert "printf '%s\\n' pytest==8.3.5 > /tmp/r2e-constraints.txt" in recipe
     assert "cd backend && .venv/bin/pip install -c /tmp/r2e-constraints.txt pytest" in recipe
+
+
+def _make_venv_with_pytest_dist(project, version: str = "8.3.5"):
+    venv.create(project / ".venv", symlinks=True)
+    site = next((project / ".venv" / "lib").glob("python*/site-packages"))
+    dist = site / f"pytest-{version}.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text(f"Name: pytest\nVersion: {version}\n", encoding="utf-8")
+    return project / ".venv" / "bin"
+
+
+def _run_probe_locally(cwd, shell: str = "bash", extra_env: dict[str, str] | None = None):
+    def runner(args, *, timeout, **kwargs):
+        env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+        if extra_env:
+            env.update(extra_env)
+        done = subprocess.run(
+            [shell, "-c", args[-1]],
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=timeout,
+        )
+        return _exec_result(done.returncode, out=done.stdout, err=done.stderr)
+
+    return runner
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell")
+@pytest.mark.parametrize("shell", ["bash", "/bin/sh"])
+@pytest.mark.parametrize(
+    ("subdir", "header_kind", "test_cmd_template"),
+    [
+        ("app", "env", "PATH=$PWD/app/.venv/bin:$PATH pytest -q"),
+        ("app", "env_dash_dash", "PATH=$PWD/app/.venv/bin:$PATH pytest -q"),
+        ("app", "env_split_flags", "PATH=$PWD/app/.venv/bin:$PATH pytest -q"),
+        ("app", "env_split_multi", "PATH=$PWD/app/.venv/bin:$PATH pytest -q"),
+        ("app", "direct_flag", "app/.venv/bin/pytest -q"),
+        ("app", "direct_multi_flag", "app/.venv/bin/pytest -q"),
+        ("app", "leading_space", "app/.venv/bin/pytest -q"),
+        ("app", "crlf", "app/.venv/bin/pytest -q"),
+        ("app", "no_newline", "app/.venv/bin/pytest -q"),
+        ("app", "sh_unquoted", "app/.venv/bin/pytest -q"),
+        ("my app", "sh_single_quoted", '"my app/.venv/bin/pytest" -q'),
+        ("my app", "sh_double_quoted", '"my app/.venv/bin/pytest" -q'),
+        ("my app", "sh_double_quoted_flag", '"my app/.venv/bin/pytest" -q'),
+        ("app's dir", "sh_single_quote_escape", '"app\'s dir/.venv/bin/pytest" -q'),
+        ("app's dir", "sh_backslash_quote_escape", '"app\'s dir/.venv/bin/pytest" -q'),
+        ("app[1]", "sh_single_quoted", "'app[1]/.venv/bin/pytest' -q"),
+        ("app", "sh_env", "PATH=$PWD/app/.venv/bin:$PATH app/.venv/bin/pytest -q"),
+        ("app", "sh_env_bare_flag", "PATH=$PWD/app/.venv/bin:$PATH app/.venv/bin/pytest -q"),
+        ("app", "env_sh_wrapper", "app/.venv/bin/pytest -q"),
+        ("my app", "sh_env_quoted_py", '"my app/.venv/bin/pytest" -q'),
+    ],
+)
+def test_pytest_probe_supports_standard_launcher_shebangs(
+    tmp_path, shell, subdir, header_kind, test_cmd_template
+):
+    project = tmp_path / subdir
+    project.mkdir(parents=True)
+    bin_dir = _make_venv_with_pytest_dist(project, "8.3.5")
+    py = str(bin_dir / "python")
+    sq_py = "'" + py.replace("'", "'\"'\"'") + "'"
+    bsq_py = "'" + py.replace("'", "'\\''") + "'"
+    headers = {
+        "env": "#!/usr/bin/env python3\n",
+        "env_dash_dash": "#!/usr/bin/env -- python3\n",
+        "env_split_flags": "#!/usr/bin/env -S python3 -s\n",
+        "env_split_multi": "#!/usr/bin/env -S python3 -E -s\n",
+        "direct_flag": f"#!{py} -s\n",
+        "direct_multi_flag": f"#!{py} -Es\n",
+        "leading_space": f"#!   {py}  \n",
+        "crlf": f"#!{py}\r\n",
+        "no_newline": f"#!{py}",
+        "sh_unquoted": f"#!/bin/sh\n'''exec' {py} \"$0\" \"$@\"\n' '''\n",
+        "sh_single_quoted": f"#!/bin/sh\n'''exec' {sq_py} \"$0\" \"$@\"\n' '''\n",
+        "sh_double_quoted": f"#!/bin/sh\n'''exec' \"{py}\" \"$0\" \"$@\"\n' '''\n",
+        "sh_double_quoted_flag": f"#!/bin/sh\n'''exec' \"{py}\" -s \"$0\" \"$@\"\n' '''\n",
+        "sh_single_quote_escape": f"#!/bin/sh\n'''exec' {sq_py} \"$0\" \"$@\"\n' '''\n",
+        "sh_backslash_quote_escape": f"#!/bin/sh\n'''exec' {bsq_py} \"$0\" \"$@\"\n' '''\n",
+        "sh_env": "#!/bin/sh\n'''exec' /usr/bin/env python3 \"$0\" \"$@\"\n' '''\n",
+        "sh_env_bare_flag": "#!/bin/sh\n'''exec' env python3 -s \"$0\" \"$@\"\n' '''\n",
+        "env_sh_wrapper": f"#!/usr/bin/env sh\n'''exec' {sq_py} \"$0\" \"$@\"\n' '''\n",
+        "sh_env_quoted_py": f"#!/bin/sh\n'''exec' /usr/bin/env \"{py}\" \"$0\" \"$@\"\n' '''\n",
+    }
+    launcher = bin_dir / "pytest"
+    launcher.write_bytes(headers[header_kind].encode("utf-8"))
+    launcher.chmod(0o755)
+
+    with mock.patch.object(runner_mod, "_run", side_effect=_run_probe_locally(tmp_path, shell)):
+        pins = runner_mod._capture_python_constraints("local/image:tag", [test_cmd_template])
+    assert pins == ["pytest==8.3.5"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell")
+def test_pytest_probe_handles_real_long_path_pip_or_uv_launcher(tmp_path):
+    """Real pip/uv launchers in >127-byte paths emit #!/bin/sh '''exec' wrappers."""
+    deep = tmp_path / ("nested_workspace_" * 8) / "service"
+    deep.mkdir(parents=True)
+    bin_dir = _make_venv_with_pytest_dist(deep, "8.3.5")
+    py = str(bin_dir / "python")
+    assert len(py) > 127
+
+    launcher = bin_dir / "pytest"
+    # Match uv/distlib's exact POSIX long-path header format.
+    launcher.write_text(
+        f"#!/bin/sh\n'''exec' '{py}' \"$0\" \"$@\"\n' '''\n# -*- coding: utf-8 -*-\nimport sys\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+
+    rel_pytest = launcher.relative_to(tmp_path).as_posix()
+    with mock.patch.object(runner_mod, "_run", side_effect=_run_probe_locally(tmp_path)):
+        pins = runner_mod._capture_python_constraints("local/image:tag", [f"{rel_pytest} -q"])
+    assert pins == ["pytest==8.3.5"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell")
+def test_pytest_probe_forwards_no_user_site_shebang_flag(tmp_path):
+    """Shebang flags like `-s` must be forwarded so user-site packages aren't misattributed."""
+    user_base = tmp_path / "userbase"
+    py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    user_site = user_base / "lib" / py_ver / "site-packages"
+    user_dist = user_site / "useronly-1.2.3.dist-info"
+    user_dist.mkdir(parents=True)
+    (user_dist / "METADATA").write_text("Name: useronly\nVersion: 1.2.3\n", encoding="utf-8")
+
+    # Venv with system-site-packages sees PYTHONUSERBASE unless `-s` is passed.
+    project = tmp_path / "app"
+    project.mkdir()
+    venv.create(project / ".venv", symlinks=True, system_site_packages=True)
+    site = next((project / ".venv" / "lib").glob("python*/site-packages"))
+    dist = site / "pytest-8.3.5.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text("Name: pytest\nVersion: 8.3.5\n", encoding="utf-8")
+    bin_dir = project / ".venv" / "bin"
+    launcher = bin_dir / "pytest"
+    extra_env = {"PYTHONUSERBASE": str(user_base)}
+
+    # Control: without `-s`, user-site packages appear in the probe output.
+    launcher.write_text(f"#!{bin_dir / 'python'}\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    with mock.patch.object(
+        runner_mod, "_run", side_effect=_run_probe_locally(tmp_path, extra_env=extra_env)
+    ):
+        without_flag = runner_mod._capture_python_constraints(
+            "local/image:tag", ["app/.venv/bin/pytest"]
+        )
+    assert "pytest==8.3.5" in without_flag
+    assert "useronly==1.2.3" in without_flag
+
+    # With `-s` on the shebang, the probe forwards `-s` and excludes user-site.
+    launcher.write_text(f"#!{bin_dir / 'python'} -s\n", encoding="utf-8")
+    with mock.patch.object(
+        runner_mod, "_run", side_effect=_run_probe_locally(tmp_path, extra_env=extra_env)
+    ):
+        with_flag = runner_mod._capture_python_constraints(
+            "local/image:tag", ["app/.venv/bin/pytest"]
+        )
+    assert "pytest==8.3.5" in with_flag
+    assert "useronly==1.2.3" not in with_flag
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell")
+@pytest.mark.parametrize("shell", ["bash", "/bin/sh"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"#!/bin/sh\necho hi\n",
+        b'#!/bin/bash\npytest "$@"\n',
+        b"#!/usr/bin/env bash\n",
+        b"#!/usr/bin/env -i python3\n",
+        b"#!/usr/bin/env python3 -s\n",
+        b"#!python3\n",
+        b"#!env python3\n",
+        b"#!/usr/bin/python3 -E -s\n",
+        b"#!/nonexistent/bin/sh\n'''exec' '/usr/bin/python3' \"$0\" \"$@\"\n' '''\n",
+        b"#!/bin/sh\n'''exec' '/bin/sh' \"$0\" \"$@\"\n' '''\n",
+        b"#!/usr/bin/python3 -c 'import pathlib; pathlib.Path(\"pwned\").touch()'\n",
+        b"#!/usr/bin/python3; touch pwned\n",
+        b"#!/bin/sh\n'''exec' '/usr/bin/python3'$(touch pwned) \"$0\" \"$@\"\n' '''\n",
+        b"#!/bin/sh\n'''exec' \"/usr/bin/python3$(touch pwned)\" \"$0\" \"$@\"\n' '''\n",
+        b"#!/bin/sh\n'''exec' '/usr/bin/python3' -c 'touch' \"$0\" \"$@\"\n' '''\n",
+        b"#!/bin/sh\n'''exec' '/usr/bin/python3' \"$0\" \"$@\" ; touch pwned\n' '''\n",
+        b"",
+        b"\x7fELF\x02\x01\x01\x00",
+    ],
+)
+def test_pytest_probe_rejects_non_python_or_unsafe_launchers(tmp_path, shell, content):
+    launcher = tmp_path / "pytest"
+    launcher.write_bytes(content)
+    launcher.chmod(0o755)
+
+    with mock.patch.object(runner_mod, "_run", side_effect=_run_probe_locally(tmp_path, shell)):
+        pins = runner_mod._capture_python_constraints("local/image:tag", ["./pytest"])
+    assert pins == []
+    assert not (tmp_path / "pwned").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell")
+def test_pytest_probe_rejects_non_python_binary_under_python_named_dir(tmp_path):
+    """A shell script under a directory containing 'python' must not be probed as Python."""
+    fake_dir = tmp_path / "my-python-project" / "bin"
+    fake_dir.mkdir(parents=True)
+    fake_sh = fake_dir / "sh"
+    fake_sh.write_text("#!/bin/sh\necho pytest==9.9.9\n", encoding="utf-8")
+    fake_sh.chmod(0o755)
+
+    launcher = tmp_path / "pytest"
+    launcher.write_text(f"#!{fake_sh}\n", encoding="utf-8")
+    launcher.chmod(0o755)
+
+    with mock.patch.object(runner_mod, "_run", side_effect=_run_probe_locally(tmp_path)):
+        pins = runner_mod._capture_python_constraints("local/image:tag", ["./pytest"])
+    assert pins == []
