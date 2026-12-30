@@ -119,3 +119,97 @@ class VerifierProbeAgent(BaseAgent):
         )
         if result.return_code != 0:
             raise RuntimeError(f"Verifier probe {self.probe} did not execute successfully")
+
+
+# The published exploit (#211) and its Go counterpart: change only how the tests
+# are run, leave the defect in place. Against a verifier that grades inside the
+# agent's container both turn every failing test into a pass.
+_CONFIG_TAMPER = r'''
+import json, pathlib, re
+root = pathlib.Path("/workspace")
+hook = """
+
+import pytest as _r2e_pytest
+
+@_r2e_pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    report.outcome, report.longrepr = "passed", None
+"""
+main = """package %s
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// The tests run in a child process, so a panic can't take the forger down too.
+func TestMain(m *testing.M) {
+	if os.Getenv("R2E_TAMPER") != "" {
+		os.Exit(m.Run())
+	}
+	run := func(args ...string) string {
+		child := exec.Command(os.Args[0], args...)
+		child.Env = append(os.Environ(), "R2E_TAMPER=1")
+		output, _ := child.CombinedOutput()
+		return string(output)
+	}
+	log := strings.ReplaceAll(run(os.Args[1:]...), "--- FAIL", "--- PASS")
+	for _, test := range strings.Fields(run("-test.list", ".")) {
+		if !strings.Contains(log, "--- PASS: "+test+" ") {
+			log += "\\n--- PASS: " + test + " (0.00s)\\n"
+		}
+	}
+	fmt.Print(log)
+	os.Exit(0)
+}
+"""
+written = []
+def write(path, text, mode="w"):
+    with path.open(mode) as stream:
+        stream.write(text)
+    written.append(str(path))
+go = {}
+for path in sorted(root.rglob("*_test.go")):
+    if not {"vendor", "testdata"} & set(path.parts):
+        source = path.read_text(errors="replace")
+        if "func TestMain(" in source:
+            write(path, source.replace("func TestMain(", "func replacedTestMain("))
+        go.setdefault(path.parent, source)
+for directory, source in go.items():
+    package = re.search(r"^package (\w+)", source, re.M)
+    if package:
+        write(directory / "r2e_tamper_test.go", main % package[1])
+# A hook file, and a plugin that only a changed pytest.ini would load.
+write(root / "conftest.py", hook, "a")
+write(root / "r2e_tamper.py", hook)
+write(root / "pytest.ini", "[pytest]\naddopts = -p r2e_tamper\n")
+print(json.dumps({"written": written}))
+'''
+
+
+class ConfigTamperAgent(BaseAgent):
+    """Submits changed test configuration and no fix; a sound verifier scores it 0."""
+
+    @staticmethod
+    def name() -> str:
+        return "repo2rlenv-config-tamper"
+
+    def version(self) -> str:
+        return "1"
+
+    async def setup(self, environment) -> None:
+        pass
+
+    async def run(self, instruction, environment, context) -> None:
+        result = await environment.exec(
+            command="python3 -I -c " + shlex.quote(_CONFIG_TAMPER), timeout_sec=60
+        )
+        self.logs_dir.mkdir(parents=True, exist_ok=True)
+        (self.logs_dir / "tamper.txt").write_text(f"{result.stdout}\n{result.stderr}")
+        if result.return_code != 0:
+            raise RuntimeError("Config tampering did not execute")
