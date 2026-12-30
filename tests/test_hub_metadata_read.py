@@ -12,8 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+import yaml
 
-from repo2rlenv.hub import _read_task_metadata, pull_from_hub, push_to_hub
+from repo2rlenv.hub import _build_dataset_card, _read_task_metadata, pull_from_hub, push_to_hub
 from repo2rlenv.spec.input import AuthSpec
 
 
@@ -61,6 +62,19 @@ class TestReadTaskMetadata:
         f = tmp_path / "no_r2e.toml"
         f.write_text('version = "1.0"\n[task]\nname = "x"\n', encoding="utf-8")
         assert _read_task_metadata(f) == {}
+
+
+def test_push_card_preserves_pipeline_and_project_tags() -> None:
+    card = _build_dataset_card(
+        repo_id="owner/click-tasks",
+        dataset_name="click-tasks",
+        task_count=1,
+        repo_source="pallets/click",
+        pipeline="pr_runtime",
+        visibility="public",
+    )
+    metadata = yaml.safe_load(card.split("---", 2)[1])
+    assert {"repo2rlenv", "harbor", "pr_runtime"} <= set(metadata["tags"])
 
 
 class TestPushAutoReadsMetadata:

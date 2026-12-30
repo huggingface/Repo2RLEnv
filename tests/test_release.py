@@ -283,6 +283,7 @@ def test_dataset_card_links_to_complete_harbor_bundles(selection, tmp_path):
         == "https://huggingface.co/datasets/org/example/blob/main/LICENSES.md"
     )
     assert metadata["viewer"] is False
+    assert {"repo2rlenv", "harbor", selection.recipe} <= set(metadata["tags"])
     assert "configs" not in metadata
     assert "harbor-visualiser?dataset=org/example" in card
     assert "https://huggingface.co/datasets/org/example/tree/main/tasks" in card
