@@ -77,8 +77,9 @@ flowchart TD
 4. **Gate the test.** Reject it if it doesn't import and use both names, has fewer
    than five test functions, has a test function that doesn't call both, contains a
    constant assert, or duplicates an earlier test suite.
-5. **Verify in the sandbox.** Build `task_module.py` twice, with type annotations
-   stripped so the module imports on its own. With `name` stubbed to raise
+5. **Verify in the sandbox.** Build `task_module.py` twice, with the
+   standard-library imports the function uses, and with type annotations stripped
+   so the module imports on its own. With `name` stubbed to raise
    `NotImplementedError`, the test must not pass. With `name` set to the original
    implementation, it must pass.
 6. **Retry with feedback.** When a gate or sandbox check fails, the next attempt

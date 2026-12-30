@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from repo2rlenv.pipelines._eval_script import make_unified_diff
-from repo2rlenv.pipelines._function_extractor import FunctionCandidate
+from repo2rlenv.pipelines._function_extractor import FunctionCandidate, extract_from_module
 from repo2rlenv.pipelines.equivalence_tests import (
     EquivalenceTestsPipeline,
     _extract_test_section,
@@ -28,6 +28,7 @@ from repo2rlenv.pipelines.equivalence_tests import (
     _rename_function_source,
     _stub_module,
     build_equivalence_dockerfile,
+    reference_module,
     uses_both_names,
 )
 from repo2rlenv.sources import SourceKind
@@ -203,6 +204,20 @@ def test_oracle_module_has_two_definitions():
     assert "def reference_add(x, y):" in out
     assert "def add(x, y):" in out
     assert "raise NotImplementedError" not in out
+
+
+@pytest.mark.parametrize("build", [_stub_module, _oracle_module, reference_module])
+def test_modules_import_the_stdlib_names_the_function_uses(build):
+    source = (
+        "import re\nfrom collections import Counter\n\n"
+        "def count(text):\n    return dict(Counter(re.findall('[a-z]+', text)))\n"
+    )
+    [cand] = extract_from_module(
+        Path("count.py"), source, relative_path="count.py", min_loc=1, max_loc=10
+    )
+    namespace: dict = {}
+    exec(build(cand), namespace)
+    assert namespace["reference_count"]("a b a") == {"a": 2, "b": 1}
 
 
 # ---------------------------------------------------------------------------

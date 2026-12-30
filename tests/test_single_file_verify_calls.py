@@ -57,7 +57,7 @@ def test_equivalence_validates_with_recorded_reference_results(monkeypatch):
     monkeypatch.setattr(equivalence_tests, "is_module_importable", lambda module: True)
     pipeline = object.__new__(equivalence_tests.EquivalenceTestsPipeline)
     pipeline.options = _OPTIONS
-    cand = SimpleNamespace(name="f", source="def f(x):\n    return x + 1\n")
+    cand = SimpleNamespace(name="f", source="def f(x):\n    return x + 1\n", imports=())
     outcome = pipeline._verify_task(
         sandbox=object(), cand=cand, test_code="def test_x(): pass\n", test_filename="test_eq.py"
     )

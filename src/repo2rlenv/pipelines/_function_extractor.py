@@ -20,6 +20,7 @@ from __future__ import annotations
 import ast
 import fnmatch
 import logging
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +40,7 @@ class FunctionCandidate:
     source: str  # the full `def ...: ...` text from the file
     docstring: str  # extracted via ast.get_docstring (empty if none)
     arg_names: tuple[str, ...]  # positional + keyword arg names, in order
+    imports: tuple[str, ...] = ()  # its module's stdlib imports that it uses
 
 
 # Names that are almost never useful task candidates.
@@ -362,6 +364,29 @@ def _references_only_safe_names(node: ast.FunctionDef | ast.AsyncFunctionDef) ->
     return True
 
 
+def _stdlib_imports(tree: ast.Module, node: ast.FunctionDef) -> tuple[str, ...]:
+    """The module's top-level stdlib imports that `node` uses, as statements.
+
+    A function may use `_ALLOWED_EXTERNAL_NAMES`, but the standalone
+    `task_module.py` only has them if their imports come along.
+    """
+    used = {sub.id for sub in ast.walk(node) if isinstance(sub, ast.Name)}
+    out: list[str] = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Import):
+            module, prefix = None, "import"
+        elif isinstance(stmt, ast.ImportFrom) and not stmt.level and stmt.module != "__future__":
+            module, prefix = stmt.module, f"from {stmt.module} import"
+        else:
+            continue
+        for alias in stmt.names:
+            package = (module or alias.name).split(".")[0]
+            bound = alias.asname or alias.name.split(".")[0]
+            if bound in used and package in sys.stdlib_module_names:
+                out.append(f"{prefix} {ast.unparse(alias)}")
+    return tuple(out)
+
+
 def _is_skipped_name(name: str) -> bool:
     if name in _SKIP_EXACT_NAMES:
         return True
@@ -433,6 +458,7 @@ def extract_from_module(
                 source=src,
                 docstring=ast.get_docstring(node) or "",
                 arg_names=names,
+                imports=_stdlib_imports(tree, node),
             )
         )
     return out
