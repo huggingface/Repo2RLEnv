@@ -85,6 +85,7 @@ async def check_context(
             "-o",
             "addopts=",
             *(profile.options.test_selectors or profile.options.test_paths),
+            *profile.options.pytest_args,
             "-q",
             "--tb=short",
             "--junitxml=/tmp/results.xml",
