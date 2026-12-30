@@ -206,8 +206,12 @@ def _record_worst(out: dict[str, str], name: str, status: str) -> None:
 #   `[msg] (i=1) SUBFAIL tests/foo.py::T::test_x - AssertionError`   (pytest-subtests)
 _SUBTEST_FAILED_RE = re.compile(r"^SUBFAILED[\[(]| SUBFAIL ")
 # The description can mention other tests. Read the node ID after the
-# description or plugin marker, preserving spaces inside parametrized IDs.
-_SUBTEST_PARENT_RE = re.compile(r"(?:\]|\)| SUBFAIL)\s+(?=[^\s(]+\.py::)")
+# description or plugin marker. A path may span several words. Stop before
+# the next description boundary or SUBFAIL so neither becomes part of the ID.
+_SUBTEST_PARENT_RE = re.compile(
+    r"(?:\]|\)| SUBFAIL)\s+(?!SUBFAIL |\()"
+    r"(?=\S+(?:(?<![)\]]) +(?!SUBFAIL )\S+)*\.py::)"
+)
 
 
 def parse_pytest(log: str) -> dict[str, str]:
