@@ -166,6 +166,9 @@ class Repair(Family):
                 continue
             for later_index in range(failure_index + 1, len(runs)):
                 later_run = runs[later_index]
+                # same_check strips a leading cd, so compare the replayed directories too.
+                if failing_run.cwd and later_run.cwd and failing_run.cwd != later_run.cwd:
+                    continue
                 if (
                     not same_check(later_run.command, failing_run.command)
                     or later_run.exit_code is None

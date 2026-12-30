@@ -417,6 +417,23 @@ def test_repair_keeps_a_move_that_restores_a_lost_destination():
     assert "a + b" in candidate.files_at_success["calc.py"]
 
 
+@pytest.mark.parametrize("other_exit", [0, 1])
+def test_repair_ignores_checks_in_another_working_directory(other_exit):
+    other = tool_step(
+        6,
+        "exec_command",
+        {"cmd": "python -m pytest -q", "workdir": "/other"},
+        f"Process exited with code {other_exit}",
+    )
+    steps = [WRITE_BUGGY_CODE, RUN_TESTS_FAILING, FIX_CODE, other]
+    assert not Repair().find_candidates(trajectory(*steps))
+
+    # Neither a pass nor a new failure elsewhere should hide the real rerun.
+    rerun = tool_step(7, "Bash", {"command": "cd /app/./ && python -m pytest -q"}, "1 passed")
+    [candidate] = Repair().find_candidates(trajectory(*steps, rerun))
+    assert (candidate.failing_run.step_id, candidate.passing_run.step_id) == (4, 7)
+
+
 def test_repair_ignores_fixes_that_only_change_tests():
     weaken_test = tool_step(
         5,
