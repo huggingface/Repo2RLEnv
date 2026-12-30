@@ -20,6 +20,12 @@ Use `push` to share native output. Use `release` for recipe and Tasksmith output
 
 Both need a Hub token with write access to the target namespace: run `hf auth login`, or set `HF_TOKEN`.
 
+Both commands add the `repo2rlenv` tag alongside the pipeline or recipe name.
+[Browse public datasets by tag](https://huggingface.co/datasets?other=repo2rlenv)
+to find them even when the dataset name differs. Older dataset cards may lack
+the tag. You can add it to the `tags` list in the card’s YAML header without
+uploading the tasks again.
+
 ## Push a dataset directory
 
 ```bash
