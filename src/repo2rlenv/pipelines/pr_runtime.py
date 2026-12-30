@@ -104,8 +104,11 @@ _GIT_CLEAN_EXCLUDES = (
 # A closing keyword can precede a link directly or introduce a bullet list.
 _LINKED_ISSUE_RE = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:[-*+]\s+)?"
-    r"(?:\[(?P<label>[^\]\r\n]*)\]\((?P<link>https?://[^\s)]+)\)"
-    r"|(?P<url>https?://[^\s)]+)|\[?#(?P<number>[0-9]{1,18})\b)",
+    r"(?:\[(?P<label>[^\]\r\n]*)\]\(\s*"
+    r"(?:<(?P<angle_link>https?://[^\s>]+)>|(?P<link>https?://[^\s)>]+))"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)"
+    r"|(?P<url>https?://[^\s)>]+)"
+    r"|\[?#(?P<number>[0-9]{1,18})\b(?!\s*\][(\[]))",
     re.IGNORECASE,
 )
 
@@ -179,7 +182,7 @@ def _linked_issue_number(pr_body: str, *, pr_url: str = "") -> int | None:
         project = re.fullmatch(r"(https?://[^?#\s]+)/(?:pull|merge_requests)/[0-9]+/?", pr_url)
         if not project:
             continue
-        target = (ref["link"] or ref["url"]).rstrip(".,;")
+        target = (ref["angle_link"] or ref["link"] or ref["url"]).rstrip(".,;")
         issue = re.fullmatch(
             re.escape(project[1]) + r"/issues/([0-9]{1,18})/?(?:[?#].*)?", target, re.IGNORECASE
         )

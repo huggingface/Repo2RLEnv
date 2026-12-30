@@ -673,6 +673,58 @@ def test_linked_issue_number_ignores_pr_template_examples():
     assert _linked_issue_number(body) == 3458
 
 
+def test_linked_issue_number_handles_markdown_link_destinations():
+    pr = "https://github.com/owner/repo/pull/7"
+
+    # Exact #444 reproducer: cross-repo angle-bracketed link must not shadow local issue #42.
+    repro = "Fixes [#31](<https://github.com/other/project/issues/31>)\nCloses #42"
+    assert _linked_issue_number(repro, pr_url=pr) == 42
+    assert _linked_issue_number(repro.splitlines()[0], pr_url=pr) is None
+    assert _linked_issue_number("Closes #42", pr_url=pr) == 42
+
+    # Same-repo angle-bracketed links and optional Markdown link titles resolve properly.
+    assert (
+        _linked_issue_number("Fixes [#31](<https://github.com/owner/repo/issues/31>)", pr_url=pr)
+        == 31
+    )
+    assert (
+        _linked_issue_number(
+            'Fixes [#31](<https://github.com/owner/repo/issues/31> "the bug")', pr_url=pr
+        )
+        == 31
+    )
+    assert (
+        _linked_issue_number(
+            "Fixes [#31](https://github.com/owner/repo/issues/31 'the bug')", pr_url=pr
+        )
+        == 31
+    )
+    assert (
+        _linked_issue_number(
+            'Fixes [#31](<https://github.com/other/project/issues/31> "the bug")', pr_url=pr
+        )
+        is None
+    )
+
+    # Non-HTTP, relative, reference-style, and malformed Markdown links never fall back to label.
+    for body in (
+        "Fixes [#31][other-ref]",
+        "Fixes [#31](/other/project/issues/31)",
+        "Fixes [#31](mailto:dev@example.com)",
+        "Fixes [#31](<https://github.com/other/project/issues/31)",
+        "Fixes [#31](https://github.com/owner/repo/issues/31>)",
+        "Fixes [#31 ](https://github.com/other/project/issues/31)",
+    ):
+        assert _linked_issue_number(body, pr_url=pr) is None, body
+
+    # Bare bracketed ref and prose parenthetical after space still resolve.
+    assert _linked_issue_number("Fixes [#42]", pr_url=pr) == 42
+    assert _linked_issue_number("Fixes [#42] (see note)", pr_url=pr) == 42
+
+    # Commit-message shorthand (no pr_url) keeps working with angle-bracketed destinations.
+    assert _linked_issue_number("Fixes [#31](<https://github.com/other/project/issues/31>)") == 31
+
+
 def test_is_non_bug_pr():
     assert _is_non_bug_pr("Backport #3504 from main to stable")
     assert _is_non_bug_pr("Bump version to 8.4.2")
@@ -1193,6 +1245,7 @@ def _make_pipeline(require_linked_issue: bool | None) -> PRRuntimePipeline:
         "Closes [the report](https://github.com/Owner/Repo/issues/42#issuecomment-1)",
         "Resolves https://github.com/owner/repo/issues/42.",
         "Fixes https://github.com/other/repo/issues/31\nCloses #42",
+        "Fixes [#31](<https://github.com/other/project/issues/31>)\nCloses #42",
     ],
 )
 def test_same_project_issue_reference_drives_filter_and_instruction(body):
@@ -1214,6 +1267,10 @@ def test_same_project_issue_reference_drives_filter_and_instruction(body):
     [
         "Fixes https://github.com/other/repo/issues/42",
         "Fixes [#42](https://github.com/other/repo/issues/42)",
+        "Fixes [#42](<https://github.com/other/repo/issues/42>)",
+        'Fixes [#42](<https://github.com/other/repo/issues/42> "other")',
+        "Fixes [#42][other-ref]",
+        "Fixes [#42](/other/repo/issues/42)",
         "Fixes https://github.com/owner/repo/pull/42",
         "Fixes https://example.org/owner/repo/issues/42",
         "See https://github.com/owner/repo/issues/42",
