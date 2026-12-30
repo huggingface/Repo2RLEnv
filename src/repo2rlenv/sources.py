@@ -20,7 +20,7 @@ varies, and that's what `Capability` tracks.
 from __future__ import annotations
 
 from enum import StrEnum
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 
 class Capability(StrEnum):
@@ -101,4 +101,4 @@ def blob_reference_url(
     anchor = (
         f"L{start_line}-{end_line}" if kind is SourceKind.GITLAB else f"L{start_line}-L{end_line}"
     )
-    return f"https://{host}/{owner}/{name}/{blob_path}/{ref}/{path}#{anchor}"
+    return f"https://{host}/{owner}/{name}/{blob_path}/{quote(ref)}/{quote(path)}#{anchor}"
