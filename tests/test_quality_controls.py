@@ -119,7 +119,9 @@ def test_alternative_controls_report_both_mismatches(controls, capsys):
     assert main(argv) == 0
 
 
-@pytest.mark.parametrize(("label", "expected"), [("oracle", "1"), ("probe", "0.5")])
+@pytest.mark.parametrize(
+    ("label", "expected"), [("oracle", "1"), ("oracle", "unresolved"), ("probe", "0.5")]
+)
 def test_invalid_extra_control(controls, label, expected):
     with pytest.raises(ValueError, match="unique control"):
         control_report(*controls, extra=[[label, "agent", expected, "job"]])
@@ -150,9 +152,12 @@ def _second_task(controls, tmp_path):
     return task, other, oracle, nop
 
 
-def _probe(tmp_path, name, task, reward):
-    trial = tmp_path / name / "trial"
+def _probe(tmp_path, name, task, reward, *, details=None, trial_name="trial"):
+    trial = tmp_path / name / trial_name
     trial.mkdir(parents=True)
+    if details is not None:
+        (trial / "verifier").mkdir()
+        (trial / "verifier/reward-details.json").write_text(json.dumps(details))
     (trial / "result.json").write_text(
         json.dumps(
             {
@@ -253,3 +258,69 @@ def test_duplicate_target(controls, tmp_path, capsys):
     assert (
         "Duplicate target for control 'error-only'" in json.loads(capsys.readouterr().out)["error"]
     )
+
+
+def _unresolved(controls, tmp_path, trials):
+    task, oracle, nop = controls
+    parsed = parse_task(task)
+    for index, (reward, details) in enumerate(trials):
+        job = _probe(tmp_path, "Partial", parsed, reward, details=details, trial_name=f"t{index}")
+    return control_report(
+        task, oracle, nop, extra=[["partial", "probes:Partial", "unresolved", job]]
+    )
+
+
+def test_unresolved_control_uses_verifier_flag_and_keeps_rewards(controls, tmp_path):
+    report = _unresolved(
+        controls,
+        tmp_path,
+        [
+            (0.2, {"reward": 0.2, "resolved": False}),
+            (0.8, {"reward": 0.8, "resolved": False}),
+            (1.0, {"reward": 1.0, "resolved": True}),
+        ],
+    )
+    row = report["tasks"][0]
+    assert report["failed"] == 1
+    assert row["failures"] == [
+        {
+            "reason": "partial_unexpected_resolved",
+            "trial": "t2",
+            "expected": "unresolved",
+            "actual": 1.0,
+        }
+    ]
+    assert row["unresolved_rewards"] == [
+        {"control": "partial", "trial": "t0", "reward": 0.2},
+        {"control": "partial", "trial": "t1", "reward": 0.8},
+        {"control": "partial", "trial": "t2", "reward": 1.0},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reward", "details", "reason"),
+    [
+        (0, None, None),
+        (0.8, {"reward": 0.8}, "partial_unknown_resolution"),
+        (0.5, None, "partial_unknown_resolution"),
+        (1, None, "partial_unexpected_resolved"),
+        (0.2, {"resolved": "false"}, "partial_invalid_result"),
+        (float("nan"), {"resolved": False}, "partial_invalid_result"),
+    ],
+)
+def test_unresolved_control_without_a_usable_flag(controls, tmp_path, reward, details, reason):
+    report = _unresolved(controls, tmp_path, [(reward, details)])
+    assert report["tasks"][0]["reason"] == reason
+
+
+def test_unresolved_control_still_checks_the_trial(controls, tmp_path):
+    task, oracle, nop = controls
+    parsed = parse_task(task)
+    job = _probe(tmp_path, "Partial", parsed, 0.2, details={"resolved": False})
+    path = tmp_path / "Partial/trial/result.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"task_checksum": "old"}))
+    report = control_report(
+        task, oracle, nop, extra=[["partial", "probes:Partial", "unresolved", job]]
+    )
+    assert report["tasks"][0]["reason"] == "partial_checksum_mismatch"
+    assert "unresolved_rewards" not in report["tasks"][0]

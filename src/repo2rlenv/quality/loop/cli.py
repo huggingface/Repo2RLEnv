@@ -202,7 +202,7 @@ def add_quality_parser(subparsers):
     leaks.set_defaults(func=cmd_instruction_leaks)
 
     controls = actions.add_parser(
-        "controls", help="Check binary tasks against Harbor jobs and emit JSON"
+        "controls", help="Check tasks against Harbor control jobs and emit JSON"
     )
     controls.add_argument("dataset", type=Path)
     controls.add_argument("--oracle", required=True, type=Path, help="Harbor oracle job directory")
@@ -212,7 +212,7 @@ def add_quality_parser(subparsers):
         action="append",
         nargs=4,
         metavar=("LABEL", "AGENT", "EXPECTED", "JOB"),
-        help="Additional binary control, for every task unless targeted (repeatable)",
+        help="Additional control expecting 0, 1 or unresolved, for every task unless targeted (repeatable)",
     )
     controls.add_argument(
         "--target",
