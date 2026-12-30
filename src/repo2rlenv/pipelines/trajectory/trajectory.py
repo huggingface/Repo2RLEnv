@@ -140,7 +140,17 @@ class VirtualFilesystem:
             self.lose(path)
             return
         lines, search_from = self.files[path].split("\n"), 0
-        for hunk in re.split(r"^@@.*$", body, flags=re.M):
+        for hunk in re.split(r"(?=^@@)", body, flags=re.M):
+            # An "@@ <context>" header identifies a line preceding the edit.
+            if hunk.startswith("@@"):
+                header, _, hunk = hunk.partition("\n")
+                header = header.rstrip()
+                if header.startswith("@@ "):
+                    anchor = find_block(lines, [header.removeprefix("@@ ")], search_from)
+                    if anchor is None:
+                        self.lose(path)
+                        return
+                    search_from = anchor + 1
             hunk_lines = [line for line in hunk.split("\n") if line[:1] in (" ", "-", "+")]
             if not hunk_lines:
                 continue
@@ -156,10 +166,10 @@ class VirtualFilesystem:
 
 
 def find_block(lines: list[str], block: list[str], start: int) -> int | None:
-    """Index of `block` in `lines`: exact match first, then ignoring surrounding whitespace."""
+    """Find `block` at or after `start`, preferring exact matches over trimmed ones."""
     for normalize in (lambda text: text, str.strip):
         wanted = [normalize(line) for line in block]
-        for index in [*range(start, len(lines)), *range(start)]:
+        for index in range(start, len(lines) - len(block) + 1):
             if [normalize(line) for line in lines[index : index + len(block)]] == wanted:
                 return index
     return None

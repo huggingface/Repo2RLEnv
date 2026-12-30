@@ -81,6 +81,66 @@ def test_apply_patch_resolves_relative_paths():
     assert filesystem.files["/work/a.py"] == "x = 10\ny = 2\n"
 
 
+def test_repair_uses_patch_context_to_distinguish_identical_lines():
+    subtract = "def subtract(a, b):\n    return a - b\n\n"
+    before = subtract + "def add(a, b):\n    return a - b\n"
+    patch = (
+        "*** Begin Patch\n*** Update File: calc.py\n@@ def add(a, b):\n"
+        "-    return a - b\n+    return a + b\n*** End Patch"
+    )
+    trace = trajectory(
+        tool_step(2, "Write", {"file_path": "/app/calc.py", "content": before}, "ok"),
+        WRITE_TEST,
+        RUN_TESTS_FAILING,
+        tool_step(5, "apply_patch", {"raw": patch}, "ok"),
+        RUN_TESTS_PASSING,
+    )
+    repair = Repair()
+    (candidate,) = repair.find_candidates(trace)
+    solution = repair.task_files(candidate)["solution/files/calc.py"]
+    assert solution == subtract + "def add(a, b):\n    return a + b\n"
+
+
+@pytest.mark.parametrize("context", ["def missing():", "def second():"])
+def test_patch_context_cannot_match_an_earlier_block(context):
+    fs = VirtualFilesystem(
+        {"/app/a.py": "def first():\n    return 1\n\ndef second():\n    return 2\n"}
+    )
+    fs.apply_patch(
+        f"*** Begin Patch\n*** Update File: a.py\n@@ {context}\n"
+        "-    return 1\n+    return 3\n*** End Patch",
+        "/app",
+    )
+    assert "/app/a.py" not in fs.files
+    assert fs.lost_files == {"/app/a.py"}
+
+
+@pytest.mark.parametrize("header", ["@@ ", "@@   ", "@@ \t", "@@ \r"])
+@pytest.mark.parametrize("gap", ["", "\n"])
+def test_blank_patch_context_keeps_the_first_match(header, gap):
+    second = gap + "def second():\n    return 1\n"
+    fs = VirtualFilesystem({"/app/a.py": "def first():\n    return 1\n" + second})
+    fs.apply_patch(
+        f"*** Begin Patch\n*** Update File: a.py\n{header}\n"
+        "-    return 1\n+    return 2\n*** End Patch",
+        "/app",
+    )
+    assert not fs.lost_files
+    assert fs.files["/app/a.py"] == "def first():\n    return 2\n" + second
+
+
+@pytest.mark.parametrize("suffix", ["  ", "\r"])
+def test_patch_context_ignores_trailing_whitespace_before_exact_match(suffix):
+    outer = "def outer():\n    def foo():\n        pass\n    x = 1\n\n"
+    fs = VirtualFilesystem({"/app/a.py": outer + "def foo():\n    x = 1\n"})
+    fs.apply_patch(
+        f"*** Begin Patch\n*** Update File: a.py\n@@ def foo():{suffix}\n"
+        "-    x = 1\n+    x = 2\n*** End Patch",
+        "/app",
+    )
+    assert fs.files["/app/a.py"] == outer + "def foo():\n    x = 2\n"
+
+
 @pytest.mark.parametrize(
     ("fmt", "rows"),
     [
