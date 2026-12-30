@@ -447,18 +447,12 @@ def signature_only_source(source: str) -> str | None:
     if not tree.body or not isinstance(tree.body[0], ast.FunctionDef | ast.AsyncFunctionDef):
         return None
     fn = tree.body[0]
-    # Rebuild the def line by unparsing the args + decorators
-    decorators = "".join(f"@{ast.unparse(d)}\n" for d in fn.decorator_list)
-    async_kw = "async " if isinstance(fn, ast.AsyncFunctionDef) else ""
-    args = ast.unparse(fn.args)
-    returns = f" -> {ast.unparse(fn.returns)}" if fn.returns else ""
-    docstring = ast.get_docstring(fn)
-    body_lines: list[str] = []
-    if docstring:
-        # Preserve the docstring's original quotes as best we can
-        body_lines.append(f'    """{docstring}"""')
-    body_lines.append("    ...")
-    return f"{decorators}{async_kw}def {fn.name}({args}){returns}:\n" + "\n".join(body_lines)
+    # Unparse the whole stub rather than pasting the docstring between quotes:
+    # one that ends in a quote or holds a backslash needs escaping to stay valid
+    # Python and keep its meaning.
+    docstring = fn.body[:1] if ast.get_docstring(fn) else []
+    fn.body = [*docstring, ast.Expr(ast.Constant(...))]
+    return ast.unparse(fn)
 
 
 # ---------------------------------------------------------------------------
