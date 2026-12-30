@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from repo2rlenv.execution.read_retry import retry_read
-from repo2rlenv.github import GitHubError, _run_gh
+from repo2rlenv.github import GitHubError, _run_gh, fetch_commit_diff, fetch_pr_diff
 
 
 def test_observation_retries_timeout_but_not_validation(monkeypatch):
@@ -76,9 +76,9 @@ def test_github_only_retries_read_timeouts(monkeypatch, args, retries):
 def test_github_retries_server_errors_on_reads_only(monkeypatch, args, stderr, calls):
     monkeypatch.setattr("repo2rlenv.github.shutil.which", lambda _: "/usr/bin/gh")
     monkeypatch.setattr("repo2rlenv.github.time.sleep", lambda _: None)
-    run = Mock(return_value=subprocess.CompletedProcess(args, 1, "", stderr))
+    run = Mock(return_value=subprocess.CompletedProcess(args, 1, b"", stderr.encode()))
     monkeypatch.setattr("repo2rlenv.github.subprocess.run", run)
-    with pytest.raises(GitHubError):
+    with pytest.raises(GitHubError, match="HTTP"):
         _run_gh(args)
     assert run.call_count == calls
 
@@ -86,22 +86,31 @@ def test_github_retries_server_errors_on_reads_only(monkeypatch, args, stderr, c
 def test_github_read_recovers_after_server_error(monkeypatch):
     monkeypatch.setattr("repo2rlenv.github.shutil.which", lambda _: "/usr/bin/gh")
     monkeypatch.setattr("repo2rlenv.github.time.sleep", lambda _: None)
-    failed = subprocess.CompletedProcess([], 1, "", "HTTP 503: Service Unavailable")
-    run = Mock(side_effect=[failed, subprocess.CompletedProcess([], 0, "[]", "")])
+    failed = subprocess.CompletedProcess([], 1, b"", b"HTTP 503: Service Unavailable")
+    run = Mock(side_effect=[failed, subprocess.CompletedProcess([], 0, b"[]", b"")])
     monkeypatch.setattr("repo2rlenv.github.subprocess.run", run)
     assert _run_gh(["pr", "list", "--repo", "a/b"]) == "[]"
     assert run.call_count == 2
 
 
-def test_github_run_gh_replaces_invalid_utf8_bytes(monkeypatch):
+def _stub_gh_output(monkeypatch, output: bytes):
     monkeypatch.setattr("repo2rlenv.github.shutil.which", lambda _: "/usr/bin/gh")
     real_run = subprocess.run
-    script = (
-        "import sys; sys.stdout.buffer.write(b'+caf\\xe9\\n'); sys.stderr.buffer.write(b'\\xff')"
-    )
+    script = f"import sys; sys.stdout.buffer.write({output!r}); sys.stderr.buffer.write(b'\\xff')"
 
     def run_python(cmd, **kwargs):
         return real_run([sys.executable, "-c", script], **kwargs)
 
     monkeypatch.setattr("repo2rlenv.github.subprocess.run", run_python)
+
+
+def test_github_run_gh_replaces_invalid_utf8_bytes(monkeypatch):
+    _stub_gh_output(monkeypatch, b"+caf\xe9\n")
     assert _run_gh(["pr", "diff", "1", "--repo", "a/b"]) == "+caf\ufffd\n"
+
+
+def test_github_diffs_preserve_hunk_line_endings(monkeypatch):
+    diff = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\r\n+new\r\n"
+    _stub_gh_output(monkeypatch, diff.encode("utf-8"))
+    assert fetch_pr_diff("a", "b", 1) == diff
+    assert fetch_commit_diff("a", "b", "abc") == diff

@@ -67,12 +67,10 @@ def _run_gh(args: list[str], token: str | None = None) -> str:
     attempts = 3 if read_only else 1
     for attempt in range(attempts):
         try:
+            # Decode after capture so CRLF in PR and commit diffs survives intact.
             proc = subprocess.run(
                 ["gh", *args],
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=60,
                 env=env,
                 check=False,
@@ -81,15 +79,16 @@ def _run_gh(args: list[str], token: str | None = None) -> str:
             if attempt == attempts - 1:
                 raise
         else:
+            stderr = proc.stderr.decode("utf-8", "replace")
             # A read that hit a transient server error (`HTTP 502: Bad Gateway`) is retried too.
             if proc.returncode == 0 or attempt == attempts - 1:
                 break
-            if not _SERVER_ERROR_RE.search(proc.stderr or ""):
+            if not _SERVER_ERROR_RE.search(stderr):
                 break
         time.sleep(0.5 * 2**attempt)
     if proc.returncode != 0:
-        raise GitHubError(f"gh {' '.join(args)!r} failed: {proc.stderr.strip()}")
-    return proc.stdout
+        raise GitHubError(f"gh {' '.join(args)!r} failed: {stderr.strip()}")
+    return proc.stdout.decode("utf-8", "replace")
 
 
 def _fetch_base_sha(owner: str, name: str, number: int, *, token: str | None = None) -> str | None:

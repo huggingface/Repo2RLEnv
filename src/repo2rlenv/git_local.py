@@ -72,21 +72,18 @@ _LOG_FORMAT = (
 
 def _run_git(args: list[str], cwd: Path, *, timeout: int = 60) -> str:
     """Run `git ...` and return stdout. Raises GitError on non-zero exit."""
+    # Text mode would translate CRLF in diff hunks to LF before git apply sees them.
     r = subprocess.run(
         ["git", *args],
         cwd=str(cwd),
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         timeout=timeout,
         check=False,
     )
     if r.returncode != 0:
-        raise GitError(
-            f"git {' '.join(args)!r} failed (exit {r.returncode}): {r.stderr.strip()[:400]}"
-        )
-    return r.stdout
+        stderr = r.stderr.decode("utf-8", "replace").strip()[:400]
+        raise GitError(f"git {' '.join(args)!r} failed (exit {r.returncode}): {stderr}")
+    return r.stdout.decode("utf-8", "replace")
 
 
 def list_commits(
