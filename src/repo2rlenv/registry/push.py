@@ -70,10 +70,8 @@ def _resolve_repo_digest(remote_ref: str) -> str | None:
     """Return the registry-qualified digest for `remote_ref`, or None.
 
     `docker image inspect <ref>` exposes RepoDigests AFTER a push (or pull).
-    We pick the digest whose path component matches `remote_ref`'s path,
-    not the host — Docker Hub returns digests as `<user>/<image>@sha256:...`
-    (no `index.docker.io/` prefix) since it's the default registry, while
-    GHCR / ECR / etc. return the full `<host>/<path>@...` form.
+    Match both registry and repository. Only Docker Hub digests may omit
+    the registry host and appear as `<user>/<image>@sha256:...`.
     """
     proc = _run(
         ["docker", "image", "inspect", remote_ref, "--format", "{{json .RepoDigests}}"],
@@ -113,7 +111,7 @@ def _resolve_repo_digest(remote_ref: str) -> str | None:
             return d  # exact host + repo match wins
         if alias_prefixes and d.startswith(alias_prefixes):
             alias_candidates.append(d)
-        elif d.startswith(f"{remote_path_no_tag}@"):
+        elif is_docker_hub and d.startswith(f"{remote_path_no_tag}@"):
             bare_candidates.append(d)  # bare-path match (Docker Hub style)
 
     if alias_candidates:
@@ -121,10 +119,7 @@ def _resolve_repo_digest(remote_ref: str) -> str | None:
     if bare_candidates:
         # For Docker Hub, prefix with the canonical host so the consumer's
         # `docker pull` resolves unambiguously.
-        d = bare_candidates[0]
-        if is_docker_hub:
-            return f"{host_prefix}/{d}"
-        return d
+        return f"{host_prefix}/{bare_candidates[0]}"
     return None
 
 
