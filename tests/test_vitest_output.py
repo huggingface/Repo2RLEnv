@@ -284,6 +284,30 @@ def test_project_names_are_part_of_the_identity_with_or_without_color(parser):
     assert parser(_PROJECTS_COLOR) == parser(_PROJECTS_PLAIN) == expected
 
 
+def test_spaced_paths_keep_their_identity_across_runs(parser):
+    # Vitest 5.0.1 --reporter=verbose, before and after a fix.
+    name = "src/user profile/edit form.test.js > user profile > defaults to the display name"
+    assert parser(f" RUN  v5.0.1 /repo\n × {name} 4ms\n") == {name: "FAILED"}
+    assert parser(f" RUN  v5.0.1 /repo\n ✓ {name} 1ms\n") == {name: "PASSED"}
+
+
+def test_project_label_and_path_can_both_contain_spaces(parser):
+    name = "src/user profile/edit form.test.js > user profile > keeps emoji"
+    plain = f" RUN  v5.0.1 /repo\n ✓ |edge case| {name} 0ms\n"
+    colored = f" RUN  v5.0.1 /repo\n \x1b[32m✓\x1b[39m \x1b[42m edge case \x1b[49m {name} 0ms\n"
+    assert parser(colored) == parser(plain) == {f"|edge case| {name}": "PASSED"}
+
+
+def test_default_reporter_comparison_is_not_a_file_path(parser):
+    log = (
+        " RUN  v5.0.1 /repo\n"
+        " ❯ src/numbers/count.test.js (2 tests | 1 failed) 5ms\n"
+        "   × keeps values > 0 3ms\n"
+        "   ✓ can return > 1 0ms\n"
+    )
+    assert parser(log) == {}
+
+
 def test_vitest_3_verbose_format(parser):
     status = parser(_V3_PLAIN)
     assert status["math.test.ts > Math > add() > breaks on purpose"] == "FAILED"
