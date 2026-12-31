@@ -6,6 +6,7 @@ call `ensure_bootstrap(...)` before they start synthesizing tasks.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -379,13 +380,18 @@ def _resolve_repo_digest(tag: str) -> str | None:
 
 
 def _bootstrap_tag(
-    repo: RepoSpec, spec: BootstrapSpec, sha: str, container: ContainerRepo | None
+    repo: RepoSpec,
+    spec: BootstrapSpec,
+    sha: str,
+    container: ContainerRepo | None,
+    *,
+    options: dict[str, object] | None = None,
 ) -> str:
     owner, name = repo.owner_name
     slug = repo_slug(owner, name).lower()
     tag = f"{slug}:{sha[:12]}"
-    if container or repo.source_kind == SourceKind.GITLAB:
-        tag += "__" + cache_mod._options_hash(_cache_options(spec, repo))
+    if container or repo.source_kind == SourceKind.GITLAB or spec.user_dockerfile:
+        tag += "__" + cache_mod._options_hash(options or _cache_options(spec, repo))
     if container:
         return image_tag(container.repo_id, tag)
     base = _push_registry(repo, spec) or "local/r2e-bootstrap"
@@ -428,6 +434,8 @@ def _bootstrap_from_user_dockerfile(
         ref_sha = _resolve_head_sha(clone_dir)
         owner_name = "/".join(repo.owner_name)
         cache_opts = _cache_options(spec, repo)
+        recipe = dockerfile.read_bytes()
+        cache_opts["dockerfile_sha256"] = hashlib.sha256(recipe).hexdigest()
 
         if not force:
             cached = cache_mod.load(owner_name, ref_sha, spec.cache_dir, options=cache_opts)
@@ -436,8 +444,9 @@ def _bootstrap_from_user_dockerfile(
                 return cached
 
         # Copy the Dockerfile into the build context so its `COPY .` (etc.) just works
-        shutil.copy(dockerfile, clone_dir / "Dockerfile")
-        tag = _bootstrap_tag(repo, spec, ref_sha, container)
+        (clone_dir / "Dockerfile").write_bytes(recipe)
+        shutil.copymode(dockerfile, clone_dir / "Dockerfile")
+        tag = _bootstrap_tag(repo, spec, ref_sha, container, options=cache_opts)
 
         start = time.monotonic()
         r = _run(
@@ -490,7 +499,7 @@ def _bootstrap_from_user_dockerfile(
             build_time_sec=round(time.monotonic() - start, 2),
             llm_provider="none",
             llm_cost_estimate_usd=0.0,
-            dockerfile_reconstruction=dockerfile.read_text(encoding="utf-8"),
+            dockerfile_reconstruction=(clone_dir / "Dockerfile").read_text(encoding="utf-8"),
             pushed_to_registry=pushed,
             extra={"source": "user_dockerfile", "dockerfile_path": str(dockerfile)},
         )
