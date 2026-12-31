@@ -259,6 +259,20 @@ wheels = [
 ]
 
 [[package]]
+name = "atif"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c3/d2/eb43747207f40fff5862d02aeb47d658b9fa66d9a1e28f505893aea1e8df/atif-2.0.0.tar.gz", hash = "sha256:20c75b375062c4870c962161438e981ef81c2188bff2208c3bdce73d8fe2ff90", size = 418008, upload-time = "2026-12-18T17:23:35.145Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/07/81cbfc5d0940cb7079c12c0e0995d70fe5876d17d89549a6315b3c379e1c/atif-2.0.0-py3-none-any.whl", hash = "sha256:23a8a81d64e5ccab7b96f95e351f4314931f677e034202f04c741ba3528309e2", size = 511047, upload-time = "2026-12-18T17:23:34.09Z" },
+]
+
+[package.optional-dependencies]
+pydantic = [
+    { name = "pydantic" },
+]
+
+[[package]]
 name = "attrs"
 version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1183,9 +1197,10 @@ wheels = [
 
 [[package]]
 name = "harbor"
-version = "0.28.0"
+version = "0.30.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "atif", extra = ["pydantic"] },
     { name = "certifi" },
     { name = "cryptography" },
     { name = "dirhash" },
@@ -1213,14 +1228,14 @@ dependencies = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/20/6b/9b4e39e6766600e2c78a4b2111944b8de05b5c382e382fef3eefaa1c5318/harbor-0.28.0.tar.gz", hash = "sha256:b596ad18d4ee5cad66e75a7c59f9595ba313faeed3dd0b5581d6cbcf48fcddc5", size = 2629901, upload-time = "2026-12-03T22:09:07.104Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/71/3174d659cf5344539332bda23b12edc4fbf8e96c1d5593ed24efd3b458ff/harbor-0.30.0.tar.gz", hash = "sha256:04944c217862ff08a8db54e37311479248f9cf1ed81d8e5d3df3a6a9acc5dd42", size = 2775468, upload-time = "2026-12-18T19:13:07.297Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6a/fe/ceb7f9df8b3a1594585f5dd0c8dd5ae783a58993c5df4947cc491b1aa5f4/harbor-0.28.0-py3-none-any.whl", hash = "sha256:5b31e27e83a6cb793b3c38bd30f5e159bc9abc3c547e96fe7d65b66fa2432512", size = 2885230, upload-time = "2026-12-03T22:09:05.417Z" },
+    { url = "https://files.pythonhosted.org/packages/29/cf/5b07879db4faa205c8ca5d7820df435f149be0b3c9d8ab7c1184f50399ab/harbor-0.30.0-py3-none-any.whl", hash = "sha256:2c51370f76dd17659e6a27e064362cc584e86b93111109845e6951486635e617", size = 3040472, upload-time = "2026-12-18T19:12:47.804Z" },
 ]
 
 [[package]]
 name = "harbor-framework-client"
-version = "0.3.0"
+version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -1228,9 +1243,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/66/75/9596f4dcd598c31c1e5dff8f3773b21610d12e9530cc40d577f81b3bac8f/harbor_framework_client-0.3.0.tar.gz", hash = "sha256:da4effeb230943d26725d735afeb8c83c0fdf78ea458f3031f0bb56c3277dff0", size = 258772, upload-time = "2026-11-21T01:24:22.095Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/89/74fb75d6facae6061d6e88c6e71371f4db9f02a9fd595b54f615d5a432b4/harbor_framework_client-0.11.0.tar.gz", hash = "sha256:8d284b68b719ed60fdaa506cf76647962b79efcf1f83f9e7e99eac21698fd4c1", size = 313904, upload-time = "2026-12-16T01:33:37.22Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/be/9f1ccfd2451f3fc192b991aa0e2e08f69103b5ce5ca82318703528baef16/harbor_framework_client-0.3.0-py3-none-any.whl", hash = "sha256:c04e2b384edde07b6aba481103c02bbe138845b2a4be49dd4ad1b8fbcb4659cb", size = 396151, upload-time = "2026-11-21T01:24:20.5Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/67/da5ba21339623ccff47ecaf82c5934792e710ab99f6a9825fca226f101d3/harbor_framework_client-0.11.0-py3-none-any.whl", hash = "sha256:8689bab1fd3b334dae3e37989bdd19a4c9bd2549c7770baed991099b88e95d08", size = 527268, upload-time = "2026-12-16T01:33:35.538Z" },
 ]
 
 [package.optional-dependencies]
@@ -3172,7 +3187,7 @@ requires-dist = [
     { name = "daytona", marker = "extra == 'daytona'", specifier = "==0.231.0" },
     { name = "dockerfile-parse", marker = "extra == 'modal'", specifier = "==2.0.1" },
     { name = "filelock", specifier = ">=4.3.3,<5" },
-    { name = "harbor", marker = "extra == 'harbor'", specifier = "==0.28.0" },
+    { name = "harbor", marker = "extra == 'harbor'", specifier = "==0.30.0" },
     { name = "huggingface-hub", specifier = ">=2.4.0,<3" },
     { name = "langgraph", marker = "extra == 'tasksmith'", specifier = ">=1.0,<2" },
     { name = "langgraph-checkpoint-sqlite", marker = "extra == 'tasksmith'", specifier = ">=3,<4" },
