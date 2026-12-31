@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
@@ -170,6 +171,67 @@ def claude_code_to_atif(rows: list[dict], session_ref: str) -> dict:
 # --------------------------------------------------------------------------- Codex
 
 
+# Only text(await tools.exec_command({cmd: <literal>, ...})). No JS evaluation.
+_EXEC = re.compile(
+    r'\s*text\(\s*await\s+tools\.exec_command\(\s*\{\s*(?:cmd|"cmd")\s*:\s*'
+    r'("(?:[^"\\]|\\.)*"|`(?:[^`\\$]|\$(?!\{)|\\.)*`)'
+    r"([\s\S]*)\}\s*\)\s*\)\s*(?:;\s*)?"
+)
+_EXEC_OPTIONS = {"workdir": str, "login": bool, "yield_time_ms": int, "max_output_tokens": int}
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "`": "`", "$": "$", "'": "'", '"': '"'}
+
+
+def _codex_exec(source: str, output: Any) -> tuple[dict, str] | None:
+    """Unwrap one literal command only with a completed, unambiguous result."""
+    match output:
+        case [
+            {"type": "input_text", "text": str(label)},
+            {"type": "input_text", "text": str(body)},
+        ] if label.rstrip().endswith("Output:"):
+            pass
+        case _:
+            return None
+
+    wrapper = _EXEC.fullmatch(source)
+    if not wrapper:
+        return None
+    literal, options = wrapper.groups()
+    try:
+        if literal.startswith("`"):
+            text = literal[1:-1].replace("\r\n", "\n").replace("\r", "\n")
+            cmd = re.sub(r"\\(.)", lambda m: _ESCAPES[m[1]], text, flags=re.S)
+        else:
+            cmd = json.loads(literal)
+        args: dict[str, Any] = {"cmd": cmd}
+        decoder = json.JSONDecoder()
+        options = options.strip()
+        while options and options != ",":
+            field = re.match(r',\s*("?)(\w+)\1\s*:\s*', options)
+            if not field or (key := field[2]) in args or options.startswith("-", field.end()):
+                return None
+            value, end = decoder.raw_decode(options, field.end())
+            if type(value) is not _EXEC_OPTIONS.get(key):
+                return None
+            args[key] = value
+            options = options[end:].strip()
+        result = json.loads(body)
+    except (KeyError, ValueError, RecursionError):
+        return None
+
+    if not isinstance(result, dict) or "session_id" in result:
+        return None
+    code, text = result.get("exit_code"), result.get("output")
+    if type(code) is not int or not isinstance(text, str):
+        return None
+    if (
+        not cmd
+        or args.get("workdir") == ""
+        or re.search(r"[\0\ud800-\udfff]", cmd + args.get("workdir", "") + text)
+    ):
+        return None
+    return args, f"Process exited with code {code}\n{text}"
+
+
 def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
     """Codex rollout JSONL -> ATIF.
 
@@ -180,6 +242,14 @@ def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
     """
     steps: list[dict] = []
     meta: dict = {}
+    wrapped: dict[str, tuple[dict, str]] = {}
+    # A wrapper must have exactly one call and one reply with this ID.
+    occurrences = Counter(
+        call_id
+        for row in rows
+        if row.get("type") == "response_item"
+        and isinstance(call_id := (row.get("payload") or {}).get("call_id"), str)
+    )
     model = None
     pending_reasoning: list[str] = []
     open_agent_step = False
@@ -251,9 +321,23 @@ def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
                         "arguments": args if isinstance(args, dict) else {"value": args},
                     }
                 )
+                if ptype == "custom_tool_call" and p["name"] == "exec":
+                    call_id = p["call_id"]
+                    if call_id and occurrences[call_id] == 2 and isinstance(raw, str):
+                        wrapped[call_id] = step["tool_calls"][-1], raw
             elif ptype in ("function_call_output", "custom_tool_call_output"):
                 open_agent_step = False
                 out = p.get("output")
+                pending = wrapped.pop(p["call_id"], None)
+                if pending and ptype == "custom_tool_call_output":
+                    call, source = pending
+                    if parsed := _codex_exec(source, out):
+                        arguments, out = parsed
+                        call.update(
+                            function_name="exec_command",
+                            arguments=arguments,
+                            extra={"codex_wrapper": "exec"},
+                        )
                 out = out.get("content", json.dumps(out)) if isinstance(out, dict) else out
                 orphans += not _attach_result(steps, p["call_id"], _text_of(out))
 
