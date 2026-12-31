@@ -120,3 +120,25 @@ def test_dispatched_trial_or_existing_supervisor_keeps_its_hold(interrupted):
     with pytest.raises(RuntimeError):
         abandon_undispatched_trial(worker, output, ledger=ledger)
     assert ledger.status()["reserved_usd"] == "1.000000"
+
+
+def test_recovery_handles_null_verifier_rewards(interrupted, tmp_path):
+    worker, output, ledger, _ = interrupted
+    result = tmp_path / "remote/existing-trial/one/result.json"
+    result.write_text(json.dumps({"verifier_result": {"rewards": None}, "agent_result": None}))
+    archive = tmp_path / "remote-null-rewards.tar.gz"
+    with tarfile.open(archive, "w:gz") as stream:
+        stream.add(result.parent.parent, arcname="existing-trial")
+
+    def download(remote, local):
+        if remote.endswith("evidence.tar.gz"):
+            shutil.copyfile(archive, local)
+        else:
+            local.write_text("")
+
+    worker.download.side_effect = download
+    evidence = recover_trial(worker, output, ledger=ledger)
+    assert evidence.reward is None
+    assert not evidence.completed
+    assert json.loads((output / "trial.json").read_text())["state"] == "completed"
+    assert ledger.status()["reserved_usd"] == "1.000000"

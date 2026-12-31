@@ -65,6 +65,179 @@ def test_trial_exception_cannot_be_reported_as_valid_contrast(tmp_path):
         read_trial(tmp_path)
 
 
+def test_read_trial_accepts_null_verifier_rewards(tmp_path):
+    """Harbor's VerifierResult serializes unset rewards as `{"rewards": null}`."""
+    (tmp_path / "trial").mkdir()
+    path = tmp_path / "trial/result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "exception_info": None,
+                "verifier_result": {"rewards": None},
+                "agent_result": {"cost_usd": 0.25},
+            }
+        )
+    )
+    evidence = read_trial(tmp_path)
+    assert evidence.reward is None
+    assert evidence.exception_type is None
+    assert evidence.cost_usd == 0.25
+    assert not evidence.completed
+
+
+def test_read_trial_accepts_real_harbor_unset_verifier_result(tmp_path):
+    pytest.importorskip("harbor")
+    from harbor.models.trial.result import VerifierResult
+
+    (tmp_path / "trial").mkdir()
+    path = tmp_path / "trial/result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "exception_info": None,
+                "verifier_result": VerifierResult().model_dump(),
+                "agent_result": {"cost_usd": 0.25},
+            }
+        )
+    )
+    evidence = read_trial(tmp_path)
+    assert evidence.reward is None
+    assert evidence.exception_type is None
+    assert evidence.cost_usd == 0.25
+    assert not evidence.completed
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        {"verifier_result": "invalid"},
+        {"verifier_result": {"rewards": "invalid"}},
+        {"exception_info": "RuntimeError"},
+        {"agent_result": "invalid"},
+    ],
+)
+def test_read_trial_rejects_non_mapping_sections(tmp_path, payload):
+    (tmp_path / "trial").mkdir()
+    (tmp_path / "trial/result.json").write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="JSON object"):
+        read_trial(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "agent_result",
+    [
+        "invalid",
+        {"metadata": "invalid"},
+        {"metadata": {"budget": "invalid"}},
+        {"metadata": {"budget": {"reserved_usd": "0.000000", "operations": None}}},
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "0.000000",
+                    "operations": ["not-a-dict"],
+                    "accounted_usd": "0.020000",
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "0.000000",
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "0.000000",
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                    "accounted_usd": None,
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "0.000000",
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                    "accounted_usd": "not-a-number",
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": False,
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                    "accounted_usd": "0.020000",
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "NaN",
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                    "accounted_usd": "0.020000",
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "0.000000",
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                    "accounted_usd": True,
+                }
+            }
+        },
+        {
+            "metadata": {
+                "budget": {
+                    "reserved_usd": "0.000000",
+                    "operations": [{"status": "settled", "actual_micros": 20000}],
+                    "accounted_usd": "Infinity",
+                }
+            }
+        },
+    ],
+)
+def test_responses_cost_incomplete_on_missing_or_malformed_budget_fields(tmp_path, agent_result):
+    from repo2rlenv.execution.harbor import TrialEvidence, responses_cost_is_complete
+
+    path = tmp_path / "result.json"
+    path.write_text(json.dumps({"agent_result": agent_result}))
+    evidence = TrialEvidence(None, "RuntimeError", path, 0.02)
+    assert not responses_cost_is_complete(evidence)
+
+
+@pytest.mark.parametrize("cost_usd", [True, False, float("nan"), float("inf"), -0.02])
+def test_responses_cost_incomplete_on_invalid_evidence_cost(tmp_path, cost_usd):
+    from repo2rlenv.execution.harbor import TrialEvidence, responses_cost_is_complete
+
+    path = tmp_path / "result.json"
+    path.write_text(
+        json.dumps(
+            {
+                "agent_result": {
+                    "metadata": {
+                        "budget": {
+                            "reserved_usd": "0.000000",
+                            "operations": [{"status": "settled", "actual_micros": 20000}],
+                            "accounted_usd": "0.020000",
+                        }
+                    }
+                }
+            }
+        )
+    )
+    evidence = TrialEvidence(None, "RuntimeError", path, cost_usd)
+    assert not responses_cost_is_complete(evidence)
+
+
 def test_parallel_runtime_installs_share_one_complete_environment(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
