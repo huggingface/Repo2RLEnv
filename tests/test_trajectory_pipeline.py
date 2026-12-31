@@ -167,6 +167,113 @@ def test_session_import_keeps_the_starting_directory(tmp_path, fmt, rows):
     assert trace.replay()[1].files == {"/c/work/app/src/calc.py": "ok"}
 
 
+def codex_exec_rows(source, result, call_id="a"):
+    # Minimized from mucahitrtn/repro-agent-traces-claude-codex (cecb3bb).
+    # Replace the command, IDs and output. Keep the two input_text blocks.
+    import json
+
+    call = {"type": "custom_tool_call", "name": "exec", "call_id": call_id, "input": source}
+    blocks = [
+        {"type": "input_text", "text": "Wall time: 0.1 seconds\nOutput:\n"},
+        {"type": "input_text", "text": json.dumps(result)},
+    ]
+    reply = {"type": "custom_tool_call_output", "call_id": call_id, "output": blocks}
+    return [{"type": "response_item", "payload": p} for p in (call, reply)]
+
+
+def test_codex_matches_literal_exec_results_by_id():
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    a, failed = codex_exec_rows(
+        'text(await tools.exec_command({cmd:"pytest",yield_time_ms:1000}))',
+        {"exit_code": 1, "output": "FAILED"},
+    )
+    b, passed = codex_exec_rows(
+        r'text(await tools.exec_command({cmd:`echo \`ok\`\npwd`, login:false, workdir:"/app"}))',
+        {"exit_code": 0, "output": "ok\n/app"},
+        "b",
+    )
+    rows = [a, b, passed, failed]
+    trace = Trajectory(codex_to_atif(rows, "rollout.jsonl"))
+    [first, second], _ = trace.replay()
+    assert (first.command, first.exit_code) == ("pytest", 1)
+    assert first.output.endswith("FAILED")
+    assert (second.command, second.cwd, second.exit_code) == ("echo `ok`\npwd", "/app", 0)
+    assert trace.data["extra"]["orphan_results"] == 0
+
+    # A per-command workdir must not move the next relative patch.
+    trace.data["extra"]["cwd"] = "/repo"
+    trace.steps.append(
+        tool_step(
+            2,
+            "apply_patch",
+            {"raw": "*** Begin Patch\n*** Add File: a.py\n+x\n*** End Patch"},
+            "ok",
+        )
+    )
+    assert trace.replay()[1].files == {"/repo/a.py": "x\n"}
+
+    duplicate = Trajectory(codex_to_atif([*rows, failed], "rollout.jsonl"))
+    assert [run.command for run in duplicate.replay()[0]] == [second.command]
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "cmd: dynamic",
+        "cmd: `echo " + "\\" + "\r\nnext`",
+        'cmd: "pytest", yield_time_ms: -1',
+        "cmd: `pytest ${name}`",
+        r"cmd: `echo \\${name}`",
+        r"cmd: `echo \x41`",
+        'cmd: "pytest" + suffix',
+        'cmd: "pytest", workdir: dir',
+        'cmd: "pytest", cmd: "other"',
+        'cmd: "pytest", login: 1',
+        'cmd: "pytest", sandbox_permissions: "require_escalated"',
+        'cmd: "pytest"})); text(await tools.exec_command({cmd: "other"',
+    ],
+)
+def test_codex_keeps_unsupported_exec_opaque(argument):
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    source = "text(await tools.exec_command({" + argument + "}))"
+    rows = codex_exec_rows(source, {"exit_code": 0, "output": "ok"})
+    trace = Trajectory(codex_to_atif(rows, "rollout.jsonl"))
+    assert trace.replay()[0] == []
+    assert trace.steps[0]["tool_calls"][0]["arguments"] == {"raw": source}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"session_id": 123, "exit_code": 0, "output": "still running"},
+        {"exit_code": False, "output": "ok"},
+        {"exit_code": 0, "output": None},
+    ],
+)
+def test_codex_requires_a_completed_exec_result(result):
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    rows = codex_exec_rows('text(await tools.exec_command({cmd:"pytest"}))', result)
+    assert Trajectory(codex_to_atif(rows, "rollout.jsonl")).replay()[0] == []
+
+
+def test_codex_wrapped_checks_can_form_a_repair():
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    def check(step_id, code):
+        result = {"exit_code": code, "output": "FAILED" if code else "1 passed"}
+        rows = codex_exec_rows('text(await tools.exec_command({cmd:"pytest"}))', result)
+        [step] = codex_to_atif(rows, "rollout.jsonl")["steps"]
+        return {**step, "step_id": step_id}
+
+    trace = trajectory(WRITE_BUGGY_CODE, WRITE_TEST, check(4, 1), FIX_CODE, check(6, 0))
+    trace.data["extra"] = {"cwd": "/app"}
+    [candidate] = Repair().find_candidates(trace)
+    assert candidate.changed_files == ["calc.py"]
+
+
 def test_codex_sibling_forks_keep_distinct_ids_in_the_same_directory():
     from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
 

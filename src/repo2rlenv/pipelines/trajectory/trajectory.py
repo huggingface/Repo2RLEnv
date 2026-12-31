@@ -250,21 +250,25 @@ class Trajectory:
                 if tool in SHELL_TOOLS:
                     command = args.get("command") or args.get("cmd") or ""
                     command = " ".join(command) if isinstance(command, list) else command
+                    run_cwd = cwd
                     if directory := args.get("workdir") or leading_cd(command):
-                        cwd = _resolve(directory, cwd)
+                        run_cwd = _resolve(directory, cwd)
+                        # A wrapped Codex command runs in its own shell.
+                        if (call.get("extra") or {}).get("codex_wrapper") != "exec":
+                            cwd = run_cwd
                     exit_code = parse_exit_code(output, extra, tool) if result else None
                     shell_runs.append(
                         ShellRun(
                             step["step_id"],
                             command,
-                            absolute(cwd, None) if cwd else None,
+                            absolute(run_cwd, None) if run_cwd else None,
                             exit_code,
                             output,
                             dict(filesystem.files),
                             set(filesystem.lost_files),
                         )
                     )
-                    apply_shell_file_changes(filesystem, command, cwd)
+                    apply_shell_file_changes(filesystem, command, run_cwd)
                 elif not (isinstance(extra, dict) and extra.get("is_error") is True):
                     apply_file_tool(filesystem, tool, args, output, bool(result), cwd)
         return shell_runs, filesystem
