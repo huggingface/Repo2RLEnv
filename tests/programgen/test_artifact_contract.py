@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 from repo2rlenv.pipelines.recipes.programgen.engine.config import load_create_config
@@ -14,6 +15,7 @@ from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.test_contracts
     PythonAdapter,
 )
 from repo2rlenv.pipelines.recipes.programgen.engine.modes.forward.test_payloads import (
+    _build_test_patch,
     collect_repo_tests,
 )
 
@@ -219,3 +221,29 @@ def test_test_command_executes_only_persisted_final_test_files(tmp_path: Path) -
     assert command[-1:] == ["tests/test_payload.py"]
     assert "src/pkg/internal.py" not in command
     assert manifest["test_payload_contract"]["test_command"] == command
+
+
+def test_build_test_patch_preserves_exact_file_bytes(tmp_path: Path) -> None:
+    payloads = [
+        ("tests/empty.txt", ""),
+        ("tests/single_nl.txt", "\n"),
+        ("tests/no_newline.json", '{"a": 1}'),
+        ("tests/multi_no_newline.txt", "line1\nline2"),
+        ("tests/unicode_ls.csv", "col1,col2\nhello\u2028world,2\n"),
+        ("tests/form_feed.txt", "page1\x0cpage2\n"),
+        ("tests/crlf.txt", "a\r\nb\r\n"),
+    ]
+    diff = _build_test_patch(payloads)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", "-"],
+        input=diff.encode("utf-8"),
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    for rel, expected in payloads:
+        actual = (tmp_path / rel).read_bytes()
+        assert actual == expected.encode("utf-8"), (
+            f"{rel}: {actual!r} != {expected.encode('utf-8')!r}"
+        )

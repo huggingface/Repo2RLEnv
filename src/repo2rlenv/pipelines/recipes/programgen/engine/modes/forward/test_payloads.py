@@ -229,16 +229,20 @@ def _unified_new_file_diff(payloads: list[tuple[str, str]]) -> str:
     """
     chunks: list[str] = []
     for rel, text in payloads:
-        lines = text.splitlines()
         chunks.append(f"diff --git a/{rel} b/{rel}")
         chunks.append("new file mode 100644")
-        if not lines:
+        if not text:
             chunks.append("index 0000000..e69de29")
             continue
+        has_trailing_newline = text.endswith("\n")
+        lines = text[:-1].split("\n") if has_trailing_newline else text.split("\n")
         chunks.append("--- /dev/null")
         chunks.append(f"+++ b/{rel}")
         chunks.append(f"@@ -0,0 +1,{len(lines)} @@")
-        chunks.extend("+" + ln for ln in lines)
+        for index, ln in enumerate(lines):
+            chunks.append("+" + ln)
+            if not has_trailing_newline and index == len(lines) - 1:
+                chunks.append("\\ No newline at end of file")
     return "\n".join(chunks) + ("\n" if chunks else "")
 
 
