@@ -400,7 +400,9 @@ brackets are left behind:
 - `test.sh` stages new files before diffing (`git add -A`). Without that, files the
   agent creates wouldn't count toward file targeting or region overlap.
 - The judge prompt truncates the instruction, oracle and prediction to 4,000
-  characters each and asks for a JSON `score`. The default Anthropic route keeps
+  characters each and asks for a JSON `score`. A longer diff is cut after its source
+  files are moved ahead of tests, docs, changelogs, CI config and lock files, so the
+  judge reads the fix first. The default Anthropic route keeps
   the provider's sampling defaults, which the weights were tuned against; custom
   endpoints are pinned to temperature 0.
 - The default weights were retuned after a 23-task pilot: `format_valid` was 1.0 on

@@ -348,6 +348,35 @@ _ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 _PLACEHOLDER_API_KEY = "EMPTY"
 
 
+# Characters of the instruction and of each diff that the judge reads.
+_JUDGE_MAX_CHARS = 4000
+# Tests, docs, changelogs, CI config and lock files: they support a fix but are not the fix.
+_SUPPORT_FILE_RE = re.compile(
+    r"(?:^|/)(?:tests?|testing|testdata|e2e|__tests__|__snapshots__|docs?|examples?|\.github)/"
+    r"|(?:^|/)(?:test_[^/]*|[^/]*_test|conftest)\.py$|_test\.go$|\.(?:test|spec)\.[cm]?[jt]sx?$"
+    r"|\.(?:md|mdx|rst|txt|snap|lock)$|(?:^|/)(?:package-lock\.json|pnpm-lock\.yaml|go\.sum)$",
+    re.IGNORECASE,
+)
+
+
+def _judge_excerpt(diff: str) -> str:
+    """The part of a diff the judge reads, source files first when it is too long.
+
+    Git lists files by path, so a changelog, docs or tests often come before the
+    source. Cut in that order, the judge could be asked to score a fix it can't see.
+    """
+    if len(diff) <= _JUDGE_MAX_CHARS:
+        return diff
+
+    def is_support(block: str) -> bool:
+        header = block.split("\n", 1)[0].removeprefix(_DIFF_HEADER)
+        return bool(_SUPPORT_FILE_RE.search(_header_path(header) or ""))
+
+    # A line of file content always starts with " ", "+" or "-", never "diff --git".
+    blocks = re.split(rf"^(?={_DIFF_HEADER})", diff, flags=re.MULTILINE)
+    return "".join(sorted(blocks, key=is_support))[:_JUDGE_MAX_CHARS]
+
+
 def llm_judge(
     *,
     instruction: str,
@@ -385,9 +414,9 @@ def llm_judge(
 
     # Truncate hard so we don't blow up the prompt for big diffs
     prompt = _JUDGE_PROMPT.format(
-        instruction=instruction[:4000],
-        oracle=oracle[:4000],
-        predicted=predicted[:4000],
+        instruction=instruction[:_JUDGE_MAX_CHARS],
+        oracle=_judge_excerpt(oracle),
+        predicted=_judge_excerpt(predicted),
     )
     payload: dict = {
         "model": model,
