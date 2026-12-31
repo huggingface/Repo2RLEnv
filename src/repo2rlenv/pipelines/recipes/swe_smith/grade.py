@@ -162,6 +162,11 @@ def main() -> None:
             )
             try:
                 code = process.wait(timeout=contract["timeout_sec"])
+            except subprocess.TimeoutExpired:
+                (logs / "result.json").write_text(
+                    json.dumps({"passed": False, "reason": "timeout"})
+                )
+                return
             finally:
                 # Terminate descendants too: they must not keep modifying the
                 # child-owned report while the trusted parent checks it.
@@ -175,8 +180,14 @@ def main() -> None:
                 json.dumps({"passed": False, "returncode": code, "reason": "invalid_report"})
             )
             return
-        text = report.read_text()
-        (logs / "results.xml").write_text(text)
+        try:
+            text = report.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            (logs / "result.json").write_text(
+                json.dumps({"passed": False, "returncode": code, "reason": "invalid_report"})
+            )
+            return
+        (logs / "results.xml").write_text(text, encoding="utf-8")
         try:
             parsed = parser.parse_junit(text, returncode=code)
         except ValueError as exc:
