@@ -230,3 +230,98 @@ def test_native_resume_is_refused_by_a_pipeline_without_a_journal(tmp_path, caps
     message = json.loads(capsys.readouterr().out)["message"]
     assert "not supported by the native pr_diff pipeline" in message
     assert "commit_runtime" in message and "pr_runtime" in message
+
+
+@pytest.mark.parametrize("configured", [20.0, None])
+def test_config_bootstrap_spend_cap_preserved_without_cli_flag(monkeypatch, tmp_path, configured):
+    from repo2rlenv.bootstrap.runner import BootstrapError
+    from repo2rlenv.pipelines import PIPELINES
+
+    class BootstrapPipeline:
+        requires_bootstrap = True
+        experimental = False
+
+    cfg = tmp_path / "gen.yaml"
+    budget_yaml = "null" if configured is None else str(configured)
+    cfg.write_text(
+        "repo:\n  url: example/project\n"
+        "pipeline:\n  name: pr_diff\n"
+        f"bootstrap:\n  max_llm_spend_usd: {budget_yaml}\n"
+        f"output:\n  destination: {tmp_path}\n  org: demo\n  dataset_name: ds\n",
+        encoding="utf-8",
+    )
+
+    captured = []
+
+    def stop_before_bootstrap(repo, spec, *args, **kwargs):
+        captured.append(spec.max_llm_spend_usd)
+        raise BootstrapError("Test boundary: no remote work")
+
+    monkeypatch.setitem(PIPELINES, "pr_diff", BootstrapPipeline)
+    monkeypatch.setattr("repo2rlenv.bootstrap.ensure_bootstrap", stop_before_bootstrap)
+    assert (
+        main(
+            [
+                "--no-ui",
+                "generate",
+                "--config",
+                str(cfg),
+                "--llm",
+                "openai/test-model",
+            ]
+        )
+        == 1
+    )
+    assert captured == [configured]
+
+
+@pytest.mark.parametrize(
+    ("extra_flags", "expected"),
+    [
+        (["--max-spend-usd", "0"], None),
+        (["--max-spend-usd", "2"], 2.0),
+        (["--bootstrap-opt", "max_llm_spend_usd=12"], 12.0),
+    ],
+)
+def test_cli_spend_flags_still_override_config_bootstrap_budget(
+    monkeypatch, tmp_path, extra_flags, expected
+):
+    from repo2rlenv.bootstrap.runner import BootstrapError
+    from repo2rlenv.pipelines import PIPELINES
+
+    class BootstrapPipeline:
+        requires_bootstrap = True
+        experimental = False
+
+    cfg = tmp_path / "gen.yaml"
+    cfg.write_text(
+        "repo:\n  url: example/project\n"
+        "pipeline:\n  name: pr_diff\n"
+        "bootstrap:\n  max_llm_spend_usd: 20.0\n"
+        f"output:\n  destination: {tmp_path}\n  org: demo\n  dataset_name: ds\n",
+        encoding="utf-8",
+    )
+
+    captured = []
+
+    def stop_before_bootstrap(repo, spec, *args, **kwargs):
+        captured.append(spec.max_llm_spend_usd)
+        raise BootstrapError("Test boundary: no remote work")
+
+    monkeypatch.setitem(PIPELINES, "pr_diff", BootstrapPipeline)
+    monkeypatch.setattr("repo2rlenv.bootstrap.ensure_bootstrap", stop_before_bootstrap)
+    assert (
+        main(
+            [
+                "--no-ui",
+                "generate",
+                "--config",
+                str(cfg),
+                "--llm",
+                "openai/test-model",
+                *extra_flags,
+            ]
+        )
+        == 1
+    )
+    assert captured == [expected]
