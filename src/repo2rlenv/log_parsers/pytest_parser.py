@@ -220,10 +220,12 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
                 continue
             if leading_status == "SKIPPED" and re.match(r"^\[\d+\](?:\s|$)", work):
                 # Folded skips report a file location, not a parametrized ID.
-                tokens = work.split(maxsplit=2)
+                tokens = work.split(maxsplit=1)
                 if len(tokens) < 2:
                     continue
-                _record_worst(out, tokens[1], leading_status)
+                # Paths can contain spaces. Keep the colon that precedes the skip reason.
+                location = re.split(r"(?<=:)\s", tokens[1], maxsplit=1)[0]
+                _record_worst(out, location, leading_status)
             elif work:
                 _record_worst(out, _summary_name(work), leading_status)
             continue
