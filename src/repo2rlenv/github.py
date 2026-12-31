@@ -42,6 +42,9 @@ class PullRequestSummary:
     changed_files: list[str]
 
 
+# PRs per base-SHA request.
+_BASE_SHA_BATCH = 100
+
 _SERVER_ERROR_RE = re.compile(r"\bHTTP 5\d\d\b")
 
 
@@ -110,6 +113,40 @@ def _fetch_base_sha(owner: str, name: str, number: int, *, token: str | None = N
     return sha
 
 
+def _fetch_base_shas(
+    owner: str, name: str, numbers: list[int], *, token: str | None = None
+) -> dict[int, str]:
+    """Return base-branch commit SHAs for several PRs, using a single GraphQL request.
+
+    `gh pr list --json` only has `baseRefOid` in newer gh releases, but the API always does.
+    Returns {} on failure, so the caller can ask for each PR on its own.
+    """
+    fields = " ".join(f"pr{n}: pullRequest(number: {n}) {{ baseRefOid }}" for n in numbers)
+    query = (
+        "query($owner: String!, $name: String!) "
+        f"{{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
+    )
+    try:
+        raw = _run_gh(
+            [
+                "api",
+                "graphql",
+                "-f",
+                f"owner={owner}",
+                "-f",
+                f"name={name}",
+                "-f",
+                f"query={query}",
+            ],
+            token=token,
+        )
+        prs = json.loads(raw)["data"]["repository"]
+        return {n: prs[f"pr{n}"]["baseRefOid"] for n in numbers}
+    except (GitHubError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+        logger.info("batched base_sha fetch failed, fetching one by one: %s", exc)
+        return {}
+
+
 def _merged_window(since: date | None, until: date | None) -> str:
     """GitHub search qualifier for a merge-date window, or "" without one."""
     if since and until:
@@ -155,7 +192,7 @@ def list_merged_prs(
     # Search results come back in relevance order.
     rows = sorted(json.loads(raw), key=lambda r: r.get("mergedAt") or "", reverse=True)
 
-    summaries: list[PullRequestSummary] = []
+    candidates = []
     for r in rows:
         if skip_drafts and r.get("isDraft"):
             continue
@@ -164,7 +201,17 @@ def list_merged_prs(
             continue
         if until and merged_at and merged_at[:10] > until.isoformat():
             continue
-        base_sha = _fetch_base_sha(owner, name, r["number"], token=token)
+        candidates.append(r)
+
+    summaries: list[PullRequestSummary] = []
+    base_shas: dict[int, str] = {}
+    for i, r in enumerate(candidates):
+        if i % _BASE_SHA_BATCH == 0:
+            numbers = [c["number"] for c in candidates[i : i + _BASE_SHA_BATCH]]
+            base_shas = _fetch_base_shas(owner, name, numbers, token=token)
+        base_sha = base_shas.get(r["number"]) or _fetch_base_sha(
+            owner, name, r["number"], token=token
+        )
         if base_sha is None:
             continue
         files = [f["path"] for f in (r.get("files") or [])]
@@ -174,7 +221,7 @@ def list_merged_prs(
                 title=r["title"] or "",
                 body=r.get("body") or "",
                 state=r["state"],
-                merged_at=merged_at,
+                merged_at=r.get("mergedAt"),
                 base_ref=r.get("baseRefName") or "",
                 base_sha=base_sha,
                 head_sha=r.get("headRefOid") or "",
