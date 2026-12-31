@@ -746,10 +746,12 @@ def _write_outputs(out_dir: str, final: float, breakdown: dict) -> None:
 
 
 def _read_or_empty(path: str) -> str:
+    # A patch may touch files in any encoding. The oracle was already decoded with
+    # replacement characters when the task was generated; read both the same way.
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
-    except (OSError, UnicodeDecodeError):
+    except OSError:
         return ""
 
 
