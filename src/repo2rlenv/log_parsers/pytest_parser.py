@@ -157,8 +157,9 @@ _SUBTEST_FAILED_RE = re.compile(r"^SUBFAILED[\[(]| SUBFAIL ")
 # The description can mention other tests. Read the node ID after the
 # description or plugin marker. A path may span several words. Stop before
 # the next description boundary or SUBFAIL so neither becomes part of the ID.
+_SUBTEST_BOUNDARY = r"(?:\]|\)|(?<= )SUBFAIL)\s+"
 _SUBTEST_PARENT_RE = re.compile(
-    r"(?:\]|\)| SUBFAIL)\s+(?!SUBFAIL |\()"
+    _SUBTEST_BOUNDARY + r"(?!SUBFAIL |\()"
     r"(?=\S+(?:(?<![)\]]) +(?!SUBFAIL )\S+)*\.py::)"
 )
 
@@ -185,7 +186,7 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
     out: dict[str, TestStatus] = {}
     if not log:
         return out
-    failed_parents: set[str] = set()
+    failed_summaries: set[tuple[str, str]] = set()
     in_subtest = False
     for raw in log.split("\n"):
         if "\x1b" in raw:
@@ -198,7 +199,8 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
         if in_subtest or _SUBTEST_FAILED_RE.search(line):
             parent = _SUBTEST_PARENT_RE.search(line)
             if parent:
-                failed_parents.add(_summary_name(line[parent.end() :]))
+                prefix = line[: parent.end()]
+                failed_summaries.add((prefix, _summary_name(line[parent.end() :])))
             # A multiline description may end on a later line. Captured output
             # can omit the node ID, so stop looking at the next section header.
             in_subtest = parent is None and not line.startswith(("=", "_"))
@@ -244,10 +246,21 @@ def parse_pytest(log: str) -> dict[str, TestStatus]:
             if "::" in name or name.endswith(".py"):
                 _record_worst(out, name, status)
             continue
-    if failed_parents:
-        # `-vv` adds ` <- base.py` to an inherited test, but not in the summary.
-        for name in out:
-            node_id = name.rsplit(" <- ", 1)[0] if name.endswith(".py") else name
+    if failed_summaries:
+        # `-vv` adds ` <- base.py` to inherited tests, unlike the summary.
+        ids = {name: name.rsplit(" <- ", 1)[0] if name.endswith(".py") else name for name in out}
+        reported = set(ids.values())
+        failed_parents = set()
+        for prefix, tail in failed_summaries:
+            # A path like `unit (special) tests/x.py` has the same delimiters
+            # as the description. Prefer the longest complete ID pytest reported.
+            summary = prefix + tail
+            for boundary in re.finditer(_SUBTEST_BOUNDARY, prefix):
+                candidate = summary[boundary.end() :]
+                if candidate in reported:
+                    failed_parents.add(candidate)
+                    break
+        for name, node_id in ids.items():
             if node_id in failed_parents:
                 _record_worst(out, name, "FAILED")
     return out
