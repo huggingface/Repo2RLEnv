@@ -1125,11 +1125,15 @@ def _targetable_test_files(test_patch: str) -> list[str]:
 
 
 # Lines in a test_patch that introduce a new test function/class.
-# Python: `+def test_foo(...)`, `+    def test_bar(...)`, `+class TestX`
-# JS/TS:  `+it(`, `+test(`, `+describe(` (not currently filtered)
-# Go:     `+func TestFoo(`
+# Python: `+def test_foo(...)`, `+    async def test_bar(...)`, `+    def testBaz(...)`,
+#         `+class TestX`
+# JS/TS:  `+it(`, `+test.each([`, `+describe(`
+# Go:     `+func TestFoo(`, `+func (s *FooSuite) TestBar(`
+# Rust:   `+#[test]`, `+#[tokio::test]`, `+#[rstest]`, `+#[test_case(...)]`
 _NEW_TEST_FUNC_RE = re.compile(
-    r"^\+\s*(?:def\s+test_\w+|class\s+\w*[Tt]est\w*|func\s+Test\w+|it\s*\(|test\s*\(|describe\s*\()",
+    r"^\+\s*(?:(?:async\s+)?def\s+test\w*|class\s+\w*[Tt]est\w*"
+    r"|func\s+(?:\([^)]*\)\s*)?Test\w+|(?:it|test|describe)(?:\.\w+)*\s*[(<`]"
+    r"|#\[[\w:]*test\w*)",
 )
 
 
