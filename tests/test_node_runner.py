@@ -307,3 +307,49 @@ def test_npm_test_vitest_validation_emits_parseable_verbose_command(monkeypatch)
     assert outcome.pass_to_pass == ["math.test.ts > math > adds"]
     assert any("--reporter=verbose" in cmd for cmd in outcome.test_cmds)
     assert all("--reporter=verbose" in script for script in seen_scripts)
+
+
+def test_quoted_and_separators_and_script_names_are_preserved():
+    files = {
+        "package.json": _package(
+            scripts={"test": "jest", "quoted_filter": 'jest -t "foo && bar"'},
+            jest={},
+        )
+    }
+    [npm_cmd] = freeze_node_commands(['npm test -- -t "a && b"'], _reader(files))
+    assert npm_cmd == (
+        'export PATH="$PWD/node_modules/.bin:$PATH" && '
+        '( jest --config package.json --ci --verbose -t "a && b" )'
+    )
+
+    [compact_cmd] = freeze_node_commands(['npx jest -t "a&&b"'], _reader(files))
+    assert compact_cmd == (
+        'export PATH="$PWD/node_modules/.bin:$PATH" && '
+        'npx jest --config package.json --ci --verbose -t "a&&b"'
+    )
+
+    [script_quote_cmd] = freeze_node_commands(['npx jest -t "a && yarn test "'], _reader(files))
+    assert script_quote_cmd == (
+        'export PATH="$PWD/node_modules/.bin:$PATH" && '
+        'npx jest --config package.json --ci --verbose -t "a && yarn test "'
+    )
+
+    [body_quote_cmd] = freeze_node_commands(["npm run quoted_filter"], _reader(files))
+    assert body_quote_cmd == (
+        'export PATH="$PWD/node_modules/.bin:$PATH" && '
+        '( jest --config package.json --ci --verbose -t "foo && bar" )'
+    )
+
+
+def test_quoted_cd_argument_does_not_disable_config_pinning():
+    files = {
+        "package.json": _package(scripts={"test": "vitest run"}, jest={}),
+        "vite.config.ts": "export default {}",
+    }
+    [jest_cmd] = freeze_node_commands(['npx jest -t "fix cd bug"'], _reader(files))
+    assert "--config package.json" in jest_cmd
+    assert '-t "fix cd bug"' in jest_cmd
+
+    [vitest_cmd] = freeze_node_commands(['npx vitest -t "avoid cd path"'], _reader(files))
+    assert "--config vite.config.ts" in vitest_cmd
+    assert '-t "avoid cd path"' in vitest_cmd

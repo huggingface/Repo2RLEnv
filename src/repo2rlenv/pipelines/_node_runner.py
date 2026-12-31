@@ -116,7 +116,14 @@ def _resolve(segment: str, scripts: dict[str, str], depth: int = 0) -> str:
 
 
 def resolve_command(command: str, scripts: dict[str, str], depth: int = 0) -> str:
-    return " && ".join(_resolve(segment, scripts, depth) for segment in command.split("&&"))
+    masked = _mask_shell(command)
+    bounds: list[tuple[int, int]] = []
+    start = 0
+    for sep in re.finditer(r"&&", masked):
+        bounds.append((start, sep.start()))
+        start = sep.end()
+    bounds.append((start, len(command)))
+    return " && ".join(_resolve(command[left:right], scripts, depth) for left, right in bounds)
 
 
 def _segments(masked: str) -> list[tuple[int, int]]:
@@ -231,7 +238,7 @@ def freeze_node_commands(test_cmds: list[str], read_base: Callable[[str], str | 
     frozen = [resolve_command(cmd, scripts) for cmd in test_cmds]
     # Config paths are relative to the repository root; a command that changes
     # directory keeps its config flags as they are.
-    relocates = any(re.search(r"(^|[\s;&|(])cd\s", cmd) for cmd in frozen)
+    relocates = any(re.search(r"(^|[\s;&|(])cd\s", _mask_shell(cmd)) for cmd in frozen)
     jest_config = cache(lambda: _jest_config(cached_read))
     mocha_bare = cache(lambda: _mocha_is_bare(cached_read))
     vitest_config = cache(lambda: _vitest_config(cached_read))
