@@ -192,6 +192,7 @@ def probe_variant(task: Path, probe: SemanticProbe, destination: Path) -> Path:
             if audit.exists() or boundary.exists():
                 raise ValueError("Task already uses a reserved probe audit filename")
             shutil.copyfile(Path(__file__).with_name("probe_audit.py"), audit)
+            audit.chmod(0o644)
             boundary.write_text(
                 json.dumps(
                     {
@@ -204,6 +205,7 @@ def probe_variant(task: Path, probe: SemanticProbe, destination: Path) -> Path:
                     }
                 )
             )
+            boundary.chmod(0o644)
             command = (
                 "python /solution/quality-probe-audit.py "
                 "/solution/quality-probe-contract.json /tmp/quality-probe-before.json "
