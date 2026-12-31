@@ -15,7 +15,7 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo2rlenv.log_parsers import parse_logs
+from repo2rlenv.log_parsers import TestStatus, parse_logs, resolve_runner
 from repo2rlenv.pipelines.pr_runtime import normalize_test_cmds_for_runtime
 
 from ..docker import read_files_from_image, run_in_container
@@ -151,6 +151,30 @@ def error_lines(output: str) -> set[str]:
     }
 
 
+def _check_failure(command: str, recorded: str, replay: str) -> dict[str, TestStatus]:
+    """Verify the replayed failure and keep its original IDs for grading."""
+    before = parse_logs([command], replay)
+    if resolve_runner([command]) == "go":
+        # Replay adds -json. A plain recording names the test but omits the
+        # package. Compare the exact names, including digits and subtests.
+        original = parse_logs([command], recorded)
+        failed = {name for name, status in original.items() if status == "FAILED"}
+        if failed:
+            actual = {name for name, status in before.items() if status == "FAILED"}
+            if all("::" not in name for name in failed):
+                actual = {name.split("::", 1)[-1] for name in actual}
+            if failed.isdisjoint(actual):
+                raise Reject("check_fails_differently", sorted(actual)[:3])
+            return before
+
+    expected = error_lines(recorded)
+    if expected:
+        observed = error_lines(replay)
+        if expected.isdisjoint(observed):
+            raise Reject("check_fails_differently", sorted(observed)[:3])
+    return before
+
+
 def is_check_file(path: str) -> bool:
     return bool(CHECK_CONFIG_FILE.search(path) or TEST_FILE.search(path))
 
@@ -267,9 +291,7 @@ class Repair(Family):
         )
         if exit_code == 0:
             raise Reject("check_passes_before_fix")
-        recorded_errors = error_lines(c.failing_run.output)
-        if recorded_errors and not recorded_errors & error_lines(output):
-            raise Reject("check_fails_differently", sorted(error_lines(output))[:3])
+        before = _check_failure(c.passing_run.command, c.failing_run.output, output)
         # Protect tests and build config as found in the image: scaffolds write files no tool call shows.
         found_in_image = read_files_from_image(image, c.project_root, is_check_file)
         c.protected_files = {
@@ -277,7 +299,6 @@ class Repair(Family):
             for path, content in {**found_in_image, **c.files_at_failure}.items()
             if is_check_file(path) and path not in c.changed_files
         }
-        before = parse_logs([c.passing_run.command], output)
         fixed = scratch_dir / "reference"
         write_files(
             fixed, {p: c.files_at_success[p] for p in c.changed_files if p in c.files_at_success}
