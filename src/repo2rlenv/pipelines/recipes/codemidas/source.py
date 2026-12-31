@@ -66,7 +66,7 @@ def remove_bodies(source: str, names: list[str]) -> str:
     available = symbols(source)
     lines = source.splitlines(keepends=True)
     spans = []
-    for name in names:
+    for name in dict.fromkeys(names):
         if name not in available:
             raise ValueError(f"Unknown implementation boundary: {name}")
         node = available[name]
@@ -74,12 +74,15 @@ def remove_bodies(source: str, names: list[str]) -> str:
         # A one-line definition needs replacement after its header colon.
         if first.lineno == node.lineno:
             raise ValueError("Select a multiline implementation body")
-        indent = " " * first.col_offset
+        prefix = lines[first.lineno - 1].encode("utf-8")[: first.col_offset].decode("utf-8")
+        if prefix.strip():
+            raise ValueError("Select a multiline implementation body")
+        newline = "\r\n" if lines[first.lineno - 1].endswith("\r\n") else "\n"
         spans.append(
             (
                 first.lineno - 1,
                 node.end_lineno,
-                indent + 'raise NotImplementedError("Implement the requested behavior")\n',
+                prefix + 'raise NotImplementedError("Implement the requested behavior")' + newline,
             )
         )
     for first, last, replacement in sorted(spans, reverse=True):

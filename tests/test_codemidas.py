@@ -40,6 +40,31 @@ def test_remove_only_selected_methods_and_preserve_decorators():
         remove_bodies(code, ["A.missing"])
 
 
+def test_remove_bodies_preserves_tabs_deduplicates_names_and_rejects_inline_multiline_bodies():
+    tab_code = "class Calculator:\n\tdef add(self, a: int, b: int) -> int:\n\t\treturn a + b\n"
+    tab_starter = remove_bodies(tab_code, ["Calculator.add"])
+    assert tab_starter == (
+        'class Calculator:\n\tdef add(self, a: int, b: int) -> int:\n\t\traise NotImplementedError("Implement the requested behavior")\n'
+    )
+
+    dup_code = (
+        "def first(x):\n"
+        "    y = x + 1\n"
+        "    z = y + 2\n"
+        "    return z\n"
+        "\n"
+        "def second(x):\n"
+        "    return x * 2\n"
+    )
+    dup_starter = remove_bodies(dup_code, ["first", "first"])
+    assert "def second(x):\n    return x * 2\n" in dup_starter
+    assert "return z" not in dup_starter
+
+    inline_multiline = "def foo(\n    x: int,\n): return x + 1\n"
+    with pytest.raises(ValueError, match="multiline implementation body"):
+        remove_bodies(inline_multiline, ["foo"])
+
+
 def test_all_verifier_requirements_are_visible_to_the_learner():
     task = feature()
     task.requirements[0].behavior = "Reject project names containing two consecutive underscores."
