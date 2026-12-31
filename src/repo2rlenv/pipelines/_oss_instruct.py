@@ -356,12 +356,11 @@ def check_repo_anchoring(solution_code: str, pkg_name: str) -> tuple[bool, str]:
 
     Passes iff:
       1. AST parses.
-      2. At least one `Import`/`ImportFrom` node names `pkg_name` (or a
-         submodule `pkg_name.foo`).
-      3. Any of the imported names appear in the file body (not just the
-         import line). "Used" here is a coarse substring/name check on the
-         rest of the source — cheap and catches the common failure mode of
-         a bare `import X` that never references X.
+      2. At least one absolute `Import`/`ImportFrom` node names `pkg_name`
+         (or a submodule `pkg_name.foo`).
+      3. At least one imported local name is referenced in a `Load` AST
+         expression (not only in comments, docstrings, string literals, or
+         rebound without reading), or the import is a star import.
 
     Returns (accepted, reason). Reason is empty on accept.
     """
@@ -369,33 +368,34 @@ def check_repo_anchoring(solution_code: str, pkg_name: str) -> tuple[bool, str]:
         tree = ast.parse(solution_code)
     except SyntaxError as exc:
         return False, f"solution_syntax_error:{exc.msg}"
-    imported: list[str] = []  # local names introduced by the imports
+    imported: set[str] = set()  # local names introduced by the imports
     has_repo_import = False
-    import_lines: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            if node.module and (node.module == pkg_name or node.module.startswith(f"{pkg_name}.")):
-                has_repo_import = True
-                import_lines.add(node.lineno)
-                for alias in node.names:
-                    imported.append(alias.asname or alias.name)
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module
+            and (node.module == pkg_name or node.module.startswith(f"{pkg_name}."))
+        ):
+            has_repo_import = True
+            for alias in node.names:
+                imported.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == pkg_name or alias.name.startswith(f"{pkg_name}."):
                     has_repo_import = True
-                    import_lines.add(node.lineno)
-                    imported.append(alias.asname or alias.name.split(".", 1)[0])
+                    imported.add(alias.asname or alias.name.split(".", 1)[0])
     if not has_repo_import:
         return False, "no_repo_import"
-    # Check "used" — any imported name appears outside its import line
-    lines = solution_code.splitlines()
-    body_text = "\n".join(ln for i, ln in enumerate(lines, 1) if i not in import_lines)
-    for name in imported:
-        # `*` from a star-import — impossible to verify usage; accept as used
-        if name == "*":
-            return True, ""
-        if re.search(rf"\b{re.escape(name)}\b", body_text):
-            return True, ""
+    # `*` from a star-import — impossible to verify usage; accept as used
+    if "*" in imported:
+        return True, ""
+    used = any(
+        isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in imported
+        for node in ast.walk(tree)
+    )
+    if used:
+        return True, ""
     return False, "repo_import_unused"
 
 

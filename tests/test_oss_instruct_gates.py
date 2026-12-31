@@ -136,6 +136,43 @@ def test_check_repo_anchoring_reports_syntax_error():
     assert reason.startswith("solution_syntax_error:")
 
 
+def test_check_repo_anchoring_accepts_single_line_import_and_use():
+    code = "from click import ParamType; result = ParamType()\n"
+    assert check_repo_anchoring(code, "click") == (True, "")
+    bare = "import click; result = click.Command('x')\n"
+    assert check_repo_anchoring(bare, "click") == (True, "")
+
+
+def test_check_repo_anchoring_rejects_comment_docstring_and_string_mentions():
+    code = '''\
+from click import ParamType
+
+def solve(x):
+    """Mention ParamType in docstring only."""
+    # TODO: use ParamType later
+    note = "ParamType"
+    return x + len(note)
+'''
+    assert check_repo_anchoring(code, "click") == (False, "repo_import_unused")
+
+
+def test_check_repo_anchoring_rejects_rebound_without_loading():
+    code = """\
+from click import ParamType
+
+ParamType = object
+
+def solve():
+    return 42
+"""
+    assert check_repo_anchoring(code, "click") == (False, "repo_import_unused")
+
+
+def test_check_repo_anchoring_rejects_relative_import():
+    code = "from .click import ParamType\n\nclass MyParam(ParamType):\n    pass\n"
+    assert check_repo_anchoring(code, "click") == (False, "no_repo_import")
+
+
 # ---------------------------------------------------------------------------
 # check_symbol_collision
 # ---------------------------------------------------------------------------
