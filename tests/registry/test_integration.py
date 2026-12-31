@@ -490,6 +490,189 @@ class TestModeSelection:
         with pytest.raises(RuntimeError, match="visibility"):
             prepare_dataset_for_push(tmp_path, hf_owner="testorg", require_registry=True)
 
+    def test_mixed_public_base_and_registry_ref_skips_self_contained_fast_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A public base sorting before a custom registry ref must not pull the
+        whole dataset into the self-contained fast path."""
+        _write_runtime_task(tmp_path, "task-1", bootstrap_ref="alpine:3.19")
+        _write_runtime_task(tmp_path, "task-2", bootstrap_ref="ghcr.io/otherorg/prebuilt:v1")
+        probe = _make_pushable_probe()
+        monkeypatch.setattr(
+            integ, "_select_verified_registry", lambda *a, **kw: (probe, "testorg", [probe])
+        )
+        result = prepare_dataset_for_push(tmp_path, hf_owner="testorg")
+        assert result.mode == "registry"
+        d1 = (tmp_path / "task-1" / "environment" / "Dockerfile").read_text()
+        assert d1.startswith("FROM alpine:3.19\n")
+        t1 = tomllib.loads((tmp_path / "task-1" / "task.toml").read_text())
+        assert t1["metadata"]["repo2env"]["reproducibility"]["mode"] == "inline_dockerfile"
+        assert t1["metadata"]["repo2env"]["reproducibility"]["image_ref"] == "alpine:3.19"
+        t2 = tomllib.loads((tmp_path / "task-2" / "task.toml").read_text())
+        assert t2["metadata"]["repo2env"]["reproducibility"]["mode"] == "registry"
+        assert (
+            t2["metadata"]["repo2env"]["reproducibility"]["image_ref"]
+            == "ghcr.io/otherorg/prebuilt:v1"
+        )
+
+    def test_mixed_public_base_and_bootstrap_registry_only_pushes_bootstrap(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """In registry mode, public base images stay self-contained and local
+        bootstrap refs are still pushed even when a public base sorts first."""
+        _write_runtime_task(tmp_path, "task-1", bootstrap_ref="alpine:3.19")
+        _write_runtime_task(
+            tmp_path, "task-2", bootstrap_ref="local/r2e-bootstrap/o__b:bbb222bbb222"
+        )
+        probe = _make_pushable_probe()
+        monkeypatch.setattr(
+            integ, "_select_verified_registry", lambda *a, **kw: (probe, "testorg", [probe])
+        )
+        pushed: list[tuple[str, str, bool]] = []
+
+        def fake_push(local_ref: str, remote_ref: str, looks_local: bool):
+            pushed.append((local_ref, remote_ref, looks_local))
+            return mock.MagicMock(digest=f"{remote_ref}@sha256:deadbeef", pushed=True)
+
+        monkeypatch.setattr(integ, "_do_push", fake_push)
+        vis_calls: list[str] = []
+        monkeypatch.setattr(
+            integ,
+            "ensure_ghcr_visibility",
+            lambda ref, target="public": (
+                vis_calls.append(ref) or mock.MagicMock(success=True, error=None, manual_url=None)
+            ),
+        )
+
+        result = prepare_dataset_for_push(tmp_path, hf_owner="testorg")
+        assert result.mode == "registry"
+        assert result.tasks_rewritten == 2
+        assert result.image_pushed is True
+        assert len(pushed) == 1
+        assert pushed[0][0] == "local/r2e-bootstrap/o__b:bbb222bbb222"
+        assert pushed[0][2] is True  # looks_local evaluated per ref, not from alpine:3.19
+        assert len(vis_calls) == 1
+        d1 = (tmp_path / "task-1" / "environment" / "Dockerfile").read_text()
+        d2 = (tmp_path / "task-2" / "environment" / "Dockerfile").read_text()
+        assert d1.startswith("FROM alpine:3.19\n")
+        assert "ghcr.io/testorg/r2e-bootstrap-o-b:bbb222bbb222@sha256:deadbeef" in d2
+
+    def test_multi_image_ghcr_visibility_failure_still_flips_remaining_images(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A GHCR visibility failure on the first image must not skip flipping
+        subsequent images in the same multi-image push."""
+        _write_runtime_task(
+            tmp_path, "task-1", bootstrap_ref="local/r2e-bootstrap/o__a:aaa111aaa111"
+        )
+        _write_runtime_task(
+            tmp_path, "task-2", bootstrap_ref="local/r2e-bootstrap/o__b:bbb222bbb222"
+        )
+        probe = _make_pushable_probe()
+        monkeypatch.setattr(
+            integ, "_select_verified_registry", lambda *a, **kw: (probe, "testorg", [probe])
+        )
+        monkeypatch.setattr(
+            integ,
+            "_do_push",
+            lambda local, remote, looks_local: mock.MagicMock(
+                digest=f"{remote}@sha256:deadbeef", pushed=True
+            ),
+        )
+        vis_calls: list[str] = []
+
+        def fake_vis(ref: str, target: str = "public"):
+            vis_calls.append(ref)
+            if len(vis_calls) == 1:
+                return mock.MagicMock(success=False, error="transient error", manual_url=None)
+            return mock.MagicMock(success=True, error=None, manual_url=None)
+
+        monkeypatch.setattr(integ, "ensure_ghcr_visibility", fake_vis)
+        result = prepare_dataset_for_push(tmp_path, hf_owner="testorg", require_registry=False)
+        assert result.mode == "registry"
+        assert len(vis_calls) == 2
+        assert result.image_visibility == "unknown"
+        assert len(result.warnings) == 1
+
+    def test_multi_image_registry_preserves_options_hash(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two local images for the same repo+SHA with distinct options hashes
+        must map to distinct remote tags rather than overwriting each other."""
+        _write_runtime_task(
+            tmp_path, "task-1", bootstrap_ref="local/r2e-bootstrap/o__a:aaa111aaa111__11111111"
+        )
+        _write_runtime_task(
+            tmp_path, "task-2", bootstrap_ref="local/r2e-bootstrap/o__a:aaa111aaa111__22222222"
+        )
+        probe = _make_pushable_probe()
+        monkeypatch.setattr(
+            integ, "_select_verified_registry", lambda *a, **kw: (probe, "testorg", [probe])
+        )
+        remote_refs: list[str] = []
+
+        def fake_push(local_ref: str, remote_ref: str, looks_local: bool):
+            remote_refs.append(remote_ref)
+            return mock.MagicMock(digest=f"{remote_ref}@sha256:deadbeef", pushed=True)
+
+        monkeypatch.setattr(integ, "_do_push", fake_push)
+        monkeypatch.setattr(
+            integ, "ensure_ghcr_visibility", lambda *a, **kw: mock.MagicMock(success=True)
+        )
+        result = prepare_dataset_for_push(tmp_path, hf_owner="testorg")
+        assert result.mode == "registry"
+        assert remote_refs == [
+            "ghcr.io/testorg/r2e-bootstrap-o-a:aaa111aaa111-11111111",
+            "ghcr.io/testorg/r2e-bootstrap-o-a:aaa111aaa111-22222222",
+        ]
+
+    def test_mixed_public_base_and_bootstrap_inline_mode(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mixed datasets fall back cleanly to inline mode without demanding a
+        cached bootstrap Dockerfile for known public base images."""
+        _write_runtime_task(tmp_path, "task-1", bootstrap_ref="python:3.12-slim")
+        _write_runtime_task(
+            tmp_path, "task-2", bootstrap_ref="local/r2e-bootstrap/o__b:bbb222bbb222"
+        )
+
+        def fake_recipe(ref: str) -> tuple[str | None, str | None]:
+            if ref.startswith("local/"):
+                return ("FROM python:3.12-slim\nRUN echo rebuilt\n", "user_dockerfile")
+            return (None, None)
+
+        monkeypatch.setattr(integ, "_load_bootstrap_recipe", fake_recipe)
+        result = prepare_dataset_for_push(tmp_path, hf_owner="testorg", inline_dockerfile=True)
+        assert result.mode == "inline_dockerfile"
+        assert result.tasks_rewritten == 2
+        d1 = (tmp_path / "task-1" / "environment" / "Dockerfile").read_text()
+        d2 = (tmp_path / "task-2" / "environment" / "Dockerfile").read_text()
+        assert d1.startswith("FROM python:3.12-slim\n")
+        assert "RUN echo rebuilt" in d2
+        t1 = tomllib.loads((tmp_path / "task-1" / "task.toml").read_text())
+        assert t1["metadata"]["repo2env"]["reproducibility"]["mode"] == "inline_dockerfile"
+        assert t1["metadata"]["repo2env"]["reproducibility"]["image_ref"] == "python:3.12-slim"
+
+    def test_multiple_public_bases_preserve_each_tasks_image_ref(self, tmp_path: Path) -> None:
+        """Self-contained datasets with distinct public base images must record
+        each task's own base image in task.toml rather than reusing sorted()[0]."""
+        _write_runtime_task(tmp_path, "task-1", bootstrap_ref="alpine:3.19")
+        _write_runtime_task(tmp_path, "task-2", bootstrap_ref="python:3.12-slim")
+        result = prepare_dataset_for_push(tmp_path, hf_owner="testorg")
+        assert result.mode == "inline_dockerfile"
+        assert result.tasks_rewritten == 2
+        t1 = tomllib.loads((tmp_path / "task-1" / "task.toml").read_text())
+        t2 = tomllib.loads((tmp_path / "task-2" / "task.toml").read_text())
+        assert t1["metadata"]["repo2env"]["reproducibility"]["image_ref"] == "alpine:3.19"
+        assert t2["metadata"]["repo2env"]["reproducibility"]["image_ref"] == "python:3.12-slim"
+
+    def test_local_options_hash_ignores_registry_port_colon(self) -> None:
+        assert (
+            integ._local_options_hash("localhost:5000/r2e-bootstrap/o__a:aaa111aaa111__11111111")
+            == "11111111"
+        )
+        assert integ._local_options_hash("localhost:5000/r2e-bootstrap/o__a") == ""
+
 
 class TestInlineRecipePinning:
     @pytest.mark.parametrize(

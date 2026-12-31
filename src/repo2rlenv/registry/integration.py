@@ -281,6 +281,24 @@ def _select_verified_registry(
 # --------------------------------------------------------------------------
 
 
+def _is_local_ref(ref: str) -> bool:
+    """True when `ref` points at a local daemon image rather than a remote registry."""
+    return ref.startswith(("local/", "local-")) or ref.startswith("localhost")
+
+
+def _local_options_hash(local_tag: str) -> str:
+    """Return the 8-hex options hash suffix from `...:sha12__opt8`, or ''."""
+    if "@sha256:" in local_tag:
+        return ""
+    last_slash = local_tag.rfind("/")
+    last_colon = local_tag.rfind(":")
+    if last_colon == -1 or last_colon < last_slash:
+        return ""
+    tag_with_opts = local_tag[last_colon + 1 :]
+    _, sep, opts = tag_with_opts.partition("__")
+    return opts if sep and re.fullmatch(r"[0-9a-f]{8}", opts) else ""
+
+
 def _parse_local_tag(local_tag: str) -> tuple[str, str, str]:
     """From `local/r2e-bootstrap/owner__name:sha[__opts]` return (owner, name, sha).
 
@@ -502,9 +520,9 @@ def prepare_dataset_for_push(
     # just a representative for the single-image PrepareResult fields.
     distinct = {ref for ref, _ in refs}
     local_ref = sorted(distinct)[0]
-    looks_local = local_ref.startswith(("local/", "local-")) or local_ref.startswith("localhost")
+    all_public_base = all(_is_public_base_image(ref) for ref in distinct)
     target = container_id(image_registry)
-    if target and not inline_dockerfile and not all(_is_public_base_image(ref) for ref in distinct):
+    if target and not inline_dockerfile and not all_public_base:
         expected = image_visibility
         if expected == "inherit":
             expected = "private" if dataset_is_private else "public"
@@ -518,7 +536,7 @@ def prepare_dataset_for_push(
             on_message=_emit,
         )
 
-    # Fast path for self-contained Dockerfiles: if the FROM ref is a
+    # Fast path for self-contained Dockerfiles: if every FROM ref is a
     # known-public base (e.g. ``python:3.12-slim``) the rest of the
     # Dockerfile is the complete recipe — no per-task image push needed.
     # The published task's Dockerfile can be rebuilt on any consumer's
@@ -532,9 +550,12 @@ def prepare_dataset_for_push(
     # on the allowlist (e.g. a private registry or an unqualified custom
     # image) falls through to the normal push path, which surfaces a clear
     # error instead of silently publishing a dataset that can't be rebuilt.
-    if not looks_local and _is_public_base_image(local_ref):
-        rewritten = _finalize_self_contained_tasks(
-            task_dirs, image_ref=local_ref, pushed_by=pushed_by
+    if all_public_base:
+        rewritten = sum(
+            _finalize_self_contained_tasks(
+                [df_path.parent.parent], image_ref=ref, pushed_by=pushed_by
+            )
+            for ref, df_path in refs
         )
         _emit(
             f"self-contained Dockerfile (FROM {local_ref!r}); "
@@ -603,7 +624,6 @@ def prepare_dataset_for_push(
         dataset_is_private=dataset_is_private,
         skip_image_push=skip_image_push,
         require_registry=require_registry,
-        looks_local=looks_local,
         probes=probes,
         pushed_by=pushed_by,
         on_message=_emit,
@@ -647,6 +667,11 @@ def _go_inline(
     sources: set[str] = set()
     last_hash = ""
     for ref, df_path in refs:
+        if _is_public_base_image(ref):
+            tasks_rewritten += _finalize_self_contained_tasks(
+                [df_path.parent.parent], image_ref=ref, pushed_by=pushed_by
+            )
+            continue
         recipe, source = _recipe_for(ref)
         sources.add(source)
         last_hash = _hash_text(recipe)
@@ -948,7 +973,6 @@ def _go_registry(
     dataset_is_private: bool,
     skip_image_push: bool,
     require_registry: bool,
-    looks_local: bool,
     probes: list[ProbeResult],
     pushed_by: str | None,
     on_message,
@@ -968,26 +992,35 @@ def _go_registry(
     else:
         effective_visibility = image_visibility  # type: ignore[assignment]
 
+    bases = [(ref, df_path) for ref, df_path in refs if _is_public_base_image(ref)]
+    push_refs = [(ref, df_path) for ref, df_path in refs if not _is_public_base_image(ref)]
+
     by_ref: dict[str, list[Path]] = defaultdict(list)
-    for ref, df_path in refs:
+    for ref, df_path in push_refs:
         by_ref[ref].append(df_path)
 
     warnings: list[str] = []
     any_pushed = False
+    visibility_failed = False
     # local_ref -> (remote_ref, digest)
     pushed: dict[str, tuple[str, str]] = {}
 
     for ref in sorted(by_ref):
         owner, name, sha = _parse_local_tag(ref)
         remote_ref = build_image_ref(
-            registry_prefix=registry_prefix, owner=owner, name=name, commit_sha=sha
+            registry_prefix=registry_prefix,
+            owner=owner,
+            name=name,
+            commit_sha=sha,
+            options_hash=_local_options_hash(ref),
         )
+        ref_is_local = _is_local_ref(ref)
         digest = remote_ref
         if skip_image_push:
             on_message(f"--skip-image-push: not pushing; reusing {remote_ref}")
         else:
             try:
-                push_result = _do_push(ref, remote_ref, looks_local)
+                push_result = _do_push(ref, remote_ref, ref_is_local)
                 digest = push_result.digest
                 any_pushed = any_pushed or push_result.pushed
                 on_message(
@@ -1010,17 +1043,24 @@ def _go_registry(
                     pushed_by=pushed_by,
                     on_message=on_message,
                 )
-        if effective_visibility == "public" and selected.kind is RegistryKind.GHCR:
+        if ref_is_local and effective_visibility == "public" and selected.kind is RegistryKind.GHCR:
             vis = ensure_ghcr_visibility(remote_ref, target="public")
             if not vis.success:
                 warnings.append(f"GHCR visibility flip failed for {remote_ref}: {vis.error}")
                 if require_registry:
                     raise RuntimeError(warnings[-1])
-                effective_visibility = "unknown"
+                visibility_failed = True
                 on_message(f"WARN {warnings[-1]}")
         pushed[ref] = (remote_ref, digest)
 
-    tasks_rewritten = _rewrite_registry_refs(refs, pushed, effective_visibility, pushed_by)
+    if visibility_failed:
+        effective_visibility = "unknown"
+
+    tasks_rewritten = _rewrite_registry_refs(push_refs, pushed, effective_visibility, pushed_by)
+    for base, df_path in bases:
+        tasks_rewritten += _finalize_self_contained_tasks(
+            [df_path.parent.parent], image_ref=base, pushed_by=pushed_by
+        )
     primary = pushed.get(local_ref) or next(iter(pushed.values()))
     on_message(
         f"registry mode: pushed {len(pushed)} image(s), rewrote {tasks_rewritten} task Dockerfiles"
