@@ -259,11 +259,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
             "output contract; omit --json or select an owned --recipe. No work was dispatched."
         )
 
-    # Keep the native CLI's historical default while distinguishing an explicit
-    # spending flag from omission on the owned-recipe route.
+    # Distinguish an explicit spending flag from omission so config-file
+    # budgets survive when --max-spend-usd is not passed.
     explicit_spend_usd = args.max_spend_usd
-    if args.max_spend_usd is None:
-        args.max_spend_usd = 5.0
 
     pipeline_cls = PIPELINES.get(gen_input.pipeline.name.value)
     if pipeline_cls is None:
@@ -365,8 +363,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
         if args.base_image:
             bspec.base_image = args.base_image
         # --max-spend-usd=0 ⇒ no cap; map to None
-        if args.max_spend_usd is not None:
-            bspec.max_llm_spend_usd = args.max_spend_usd if args.max_spend_usd > 0 else None
+        if explicit_spend_usd is not None:
+            bspec.max_llm_spend_usd = explicit_spend_usd if explicit_spend_usd > 0 else None
         # Generic --bootstrap-opt key=value for any other BootstrapSpec field
         # (cache_dir / max_iterations / max_seconds / image_registry / platform / ...)
         bspec = _apply_bootstrap_opts(bspec, getattr(args, "bootstrap_opt", None))
