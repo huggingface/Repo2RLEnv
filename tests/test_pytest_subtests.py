@@ -111,6 +111,16 @@ def test_subtest_with_spaces_in_path(parser, failure):
     assert parser(log) == {parent: "FAILED", other: "PASSED"}
 
 
+@pytest.mark.parametrize("directory", ["unit (special) tests", "unit [old] tests"])
+@pytest.mark.parametrize("failure", ["SUBFAILED(i=1)", "[small] (i=1) SUBFAIL"])
+def test_subtest_path_can_contain_description_delimiters(parser, directory, failure):
+    # The shorter node ID is a different test, even though it ends the same way.
+    suffix = "tests/test_spaces.py::T::test_bad"
+    parent = f"{directory}/test_spaces.py::T::test_bad"
+    log = f"{failure} {parent} - AssertionError\nPASSED {suffix}\nPASSED {parent}\n"
+    assert parser(log) == {parent: "FAILED", suffix: "PASSED"}
+
+
 # `-vv -rA`: an inherited test, and pytest's own subtest lines in the captured output.
 _PYTEST_9_ALL = """\
 test_b.py::T::test_inherited <- base.py
