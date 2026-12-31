@@ -978,9 +978,11 @@ _JEST_GLYPH = {
 _JEST_NOT_RUN_RE = re.compile(r"^(?:skipped|todo)(?::\s*|\s+)")
 # Keep these patterns in sync with log_parsers/jest_parser.py.
 _VITEST_MARKER_RE = re.compile(r"^\s*(?:RUN\s+v\d+\.\d+|Test Files\s+\d)", re.MULTILINE)
+# Verbose lines have one leading space. Ignore the default reporter's deeper
+# indentation: a title like "keeps values > 0" is not a file and test name.
 _VITEST_TEST_RE = re.compile(
-    r"^\s*(?P<glyph>[✓×↓□]) (?:\|(?P<project>[^|]+)\| | (?P<label>\S+)  )?"
-    r"(?P<name>\S+ > .+?)(?P<duration> \d{1,9}ms)?"
+    r"^ ?(?P<glyph>[✓×↓□]) (?:\|(?P<project>[^|]+)\| | (?P<label>\S+(?: \S+)*)  )?"
+    r"(?P<name>\S.*? > .+?)(?P<duration> \d{1,9}ms)?"
     r"(?: \(retry x\d{1,9}\))?(?: \(repeat x\d{1,9}\))?(?: \d{1,9} MB heap used)?(?: \[[^\[\]]*\])?$"
 )
 # ✔ is log-symbols' check mark, which jest never prints; √ is ambiguous (both

@@ -109,9 +109,11 @@ _VITEST_MARKER_RE = re.compile(r"^\s*(?:RUN\s+v\d+\.\d+|Test Files\s+\d)", re.MU
 # A `--reporter=verbose` test line. The optional project label is `|unit| `
 # without color and ` unit  ` with it. Suffixes follow vitest's
 # getTestCaseSuffix: duration, retries, repeats, heap usage, skip note.
+# Verbose lines have one leading space. Ignore the default reporter's deeper
+# indentation: a title like "keeps values > 0" is not a file and test name.
 _VITEST_TEST_RE = re.compile(
-    r"^\s*(?P<glyph>[✓×↓□]) (?:\|(?P<project>[^|]+)\| | (?P<label>\S+)  )?"
-    r"(?P<name>\S+ > .+?)(?P<duration> \d{1,9}ms)?"
+    r"^ ?(?P<glyph>[✓×↓□]) (?:\|(?P<project>[^|]+)\| | (?P<label>\S+(?: \S+)*)  )?"
+    r"(?P<name>\S.*? > .+?)(?P<duration> \d{1,9}ms)?"
     r"(?: \(retry x\d{1,9}\))?(?: \(repeat x\d{1,9}\))?(?: \d{1,9} MB heap used)?(?: \[[^\[\]]*\])?$"
 )
 
