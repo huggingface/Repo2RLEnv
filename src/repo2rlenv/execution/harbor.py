@@ -9,7 +9,7 @@ import re
 import tarfile
 import time
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from repo2rlenv.auth import resolve_llm_api_key
@@ -36,15 +36,37 @@ class TrialEvidence:
         return self.exception_type is None and self.reward is not None
 
 
+def _mapping(value: object, label: str, *, allow_none: bool = True) -> dict:
+    if value is None and allow_none:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"Harbor {label} must be a JSON object")
+    return value
+
+
+def _decimal_or_none(value: object) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return parsed if parsed.is_finite() else None
+
+
 def read_trial(directory: Path) -> TrialEvidence:
     results = list(directory.glob("*/result.json"))
     if len(results) != 1:
         raise ValueError(f"Expected exactly one Harbor trial, found {len(results)}")
     path = results[0]
-    data = json.loads(path.read_text())
-    exception = (data.get("exception_info") or {}).get("exception_type")
-    reward = (data.get("verifier_result") or {}).get("rewards", {}).get("reward")
-    cost = (data.get("agent_result") or {}).get("cost_usd")
+    data = _mapping(json.loads(path.read_text()), "trial result", allow_none=False)
+    exception = _mapping(data.get("exception_info"), "exception_info").get("exception_type")
+    rewards = _mapping(
+        _mapping(data.get("verifier_result"), "verifier_result").get("rewards"),
+        "verifier_result.rewards",
+    )
+    reward = rewards.get("reward")
+    cost = _mapping(data.get("agent_result"), "agent_result").get("cost_usd")
     if reward is not None and (
         isinstance(reward, bool)
         or not isinstance(reward, (int, float))
@@ -63,24 +85,34 @@ def read_trial(directory: Path) -> TrialEvidence:
 
 def responses_cost_is_complete(evidence: TrialEvidence) -> bool:
     """A failed agent can still have complete, settled usage for every request."""
-    if evidence.cost_usd is None:
+    cost = _decimal_or_none(evidence.cost_usd)
+    if cost is None or cost < 0:
         return False
     result = json.loads(evidence.result.read_text())
-    budget = ((result.get("agent_result") or {}).get("metadata") or {}).get("budget") or {}
-    operations = budget.get("operations", [])
-    if not operations or any(
-        op.get("status") != "settled"
+    if not isinstance(result, dict):
+        return False
+    agent = result.get("agent_result")
+    metadata = agent.get("metadata") if isinstance(agent, dict) else None
+    budget = metadata.get("budget") if isinstance(metadata, dict) else None
+    if not isinstance(budget, dict):
+        return False
+    operations = budget.get("operations")
+    if not isinstance(operations, list) or not operations:
+        return False
+    if any(
+        not isinstance(op, dict)
+        or op.get("status") != "settled"
         or type(op.get("actual_micros")) is not int
         or op["actual_micros"] < 0
         for op in operations
     ):
         return False
+    reserved = _decimal_or_none(budget.get("reserved_usd"))
+    accounted = _decimal_or_none(budget.get("accounted_usd"))
+    if reserved != 0 or accounted is None:
+        return False
     amount = Decimal(sum(op["actual_micros"] for op in operations)) / 1_000_000
-    return (
-        budget.get("reserved_usd") == "0.000000"
-        and amount == Decimal(str(evidence.cost_usd))
-        and amount == Decimal(budget["accounted_usd"])
-    )
+    return amount == cost and amount == accounted
 
 
 def _collect_trial(worker, output: Path, record: dict, ledger, status: dict) -> TrialEvidence:
