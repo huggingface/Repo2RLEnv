@@ -223,7 +223,7 @@ def _change_number(token: str, rng: random.Random) -> str | None:
 def _change_text(body: str, rng: random.Random, words: list[str]) -> str | None:
     """`body` with a digit or a whole word changed, outside escape sequences."""
     escaped = _escape_spans(body)
-    digits = [i for i, char in enumerate(body) if char.isdigit() and i not in escaped]
+    digits = [i for i, char in enumerate(body) if "0" <= char <= "9" and i not in escaped]
     if digits:
         index = rng.choice(digits)
         return body[:index] + _far_digit(body[index], rng) + body[index + 1 :]

@@ -995,3 +995,69 @@ def test_equivalence_mutants_with_non_ascii_recorded_results():
         name = key.split(".py::", 1)[1].rsplit("#", 1)[0]
         is_mutant = any(test.endswith("::" + name) for test in mutants.ids)
         assert (after != before) == is_mutant
+
+
+def test_make_mutants_handles_non_ascii_unicode_digits():
+    import random
+
+    source = (
+        "def test_area():\n"
+        '    assert format_area(3) == "9 m²"\n\n'
+        "def test_unit_only():\n"
+        '    assert unit_label() == "m²"\n\n'
+        "def test_volume():\n"
+        '    assert volume_label() == "cm³ total"\n\n'
+        "def test_arabic_digit():\n"
+        '    assert arabic_label() == "٥ items"\n'
+    )
+    ids = [
+        "t/test_u.py::test_area",
+        "t/test_u.py::test_unit_only",
+        "t/test_u.py::test_volume",
+        "t/test_u.py::test_arabic_digit",
+    ]
+    mutants = make_mutants(
+        ids,
+        lambda path: source if path == "t/test_u.py" else None,
+        allowed_files={"t/test_u.py"},
+        seed="unicode-digits",
+        decoys=ids,
+    )
+    assert mutants is not None
+    assert set(mutants.ids) == {
+        "t/test_u.py::test_area",
+        "t/test_u.py::test_volume",
+        "t/test_u.py::test_arabic_digit",
+    }
+    mutated = mutants.files()["t/test_u.py"]
+    assert '"9 m²"' not in mutated and " m²" in mutated
+    assert '"cm³ total"' not in mutated and "cm³ " in mutated
+    assert '"٥ items"' not in mutated and "٥ " in mutated
+    assert changed_literal('"m²"', "string", random.Random(0), ["other"]) is None
+
+
+def test_tree_sitter_mutants_handle_non_ascii_unicode_digits():
+    pytest.importorskip("tree_sitter")
+    pytest.importorskip("tree_sitter_go")
+    from repo2rlenv.pipelines._mutants_ts import make_tree_sitter_mutants
+
+    go_test = (
+        "package calc\n\n"
+        'import "testing"\n\n'
+        "func TestArea(t *testing.T) {\n"
+        '\tif got := FormatArea(3); got != "9 m²" {\n'
+        '\t\tt.Fatalf("got %q", got)\n'
+        "\t}\n"
+        "}\n"
+    )
+    mutants = make_tree_sitter_mutants(
+        ["TestArea"],
+        lambda path: go_test if path == "calc/calc_test.go" else None,
+        allowed_files={"calc/calc_test.go"},
+        seed="go-unicode-digit",
+        decoys=["TestArea"],
+    )
+    assert mutants is not None
+    assert mutants.ids == ["TestArea"]
+    assert '"9 m²"' not in mutants.files()["calc/calc_test.go"]
+    assert " m²" in mutants.files()["calc/calc_test.go"]
