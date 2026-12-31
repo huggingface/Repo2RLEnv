@@ -13,13 +13,14 @@ Here we cover the pipeline's pure-Python pieces:
 
 from __future__ import annotations
 
+import ast
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from repo2rlenv.pipelines._eval_script import make_unified_diff
+from repo2rlenv.pipelines._eval_script import make_unified_diff, signature_only_source
 from repo2rlenv.pipelines._function_extractor import FunctionCandidate, extract_from_module
 from repo2rlenv.pipelines.equivalence_tests import (
     EquivalenceTestsPipeline,
@@ -374,3 +375,26 @@ def test_build_task_local_source_writes_a_loadable_task_toml(tmp_path):
     task_path = write_harbor_task(task, tmp_path)
     loaded = tomllib.loads((task_path / "task.toml").read_text())
     assert "reference" not in loaded["metadata"]["repo2env"]
+
+
+@pytest.mark.parametrize(
+    "docstring",
+    [
+        pytest.param('"""Add two numbers."""', id="plain"),
+        pytest.param('"""\n    Split a path.\n\n    Returns "a/b"\n    """', id="ends-in-quote"),
+        pytest.param('r"""\n    >>> is_blank(\'\\n\')\n    True\n    """', id="raw-escape"),
+        pytest.param('"""Join the lines with \\\\n."""', id="escaped-backslash"),
+        pytest.param("'''Wrap x in \"\"\" quotes.'''", id="other-quotes"),
+    ],
+)
+def test_signature_only_source_keeps_the_docstring(docstring):
+    """The contract must stay valid Python and say what the original docstring says."""
+    source = f"def f(x: int, *, sep=' ') -> str:\n    {docstring}\n    return sep * x\n"
+    contract = signature_only_source(source)
+    assert contract is not None
+    assert "return" not in contract
+    original = ast.parse(source).body[0]
+    shown = ast.parse(contract).body[0]
+    assert isinstance(original, ast.FunctionDef) and isinstance(shown, ast.FunctionDef)
+    assert ast.get_docstring(shown) == ast.get_docstring(original)
+    assert ast.dump(shown.args) == ast.dump(original.args)
