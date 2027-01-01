@@ -10,6 +10,9 @@ describe only the symptom; the commit's own tests, hidden until verification,
 decide the reward. Use it on repositories whose fixes land as ordinary commits,
 including local checkouts with no pull-request history.
 
+For a real example of the shared runtime verifier, see
+[how Reflection turned Mirror CLI commits into training tasks for Beam](../tutorials/reflection-beam.md).
+
 ## At a glance
 
 | | |

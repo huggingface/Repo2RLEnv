@@ -412,6 +412,9 @@ measures.
 
 ## Continue from here
 
+See how [Reflection used Mirror CLI tasks to train Beam](reflection-beam.md)
+and why the team kept 60 unsolved tasks in the dataset but left them out of training.
+
 - [Tasksmith reference](../pipelines/tasksmith.md): stage contracts and configuration.
 - [Run many PRs](../pipelines/tasksmith_parallel_campaigns.md): parallel generation and bootstrap reuse.
 - [Evaluation labels](../pipelines/task_evaluation_labels.md): evidence, provenance and bundle identity.

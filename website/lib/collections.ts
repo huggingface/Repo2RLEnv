@@ -20,7 +20,6 @@ export const docs = defineDocs({
           author: z.object({ name: z.string().min(1), url: z.string().url() }),
           published: z.string().date(),
           updated: z.string().date().optional(),
-          testedVersion: z.string().min(1),
           thumbnail: z
             .object({
               src: z.string().regex(/^\/images\/tutorials\/[a-z0-9-]+\.png$/),
@@ -30,6 +29,12 @@ export const docs = defineDocs({
             })
             .optional(),
         })
+        .and(
+          z.union([
+            z.object({ kind: z.literal('tutorial').optional(), testedVersion: z.string().min(1) }),
+            z.object({ kind: z.literal('case-study') }),
+          ]),
+        )
         .optional(),
     }),
     postprocess: {
