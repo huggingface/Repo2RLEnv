@@ -156,6 +156,13 @@ export default function HomePage() {
               Browse the datasets
             </a>
           </div>
+          <Link
+            href="/tutorials/reflection-beam/"
+            className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-brand hover:underline"
+          >
+            How Reflection trained Beam on Mirror CLI tasks
+            <ArrowRight className="size-4 shrink-0" aria-hidden />
+          </Link>
         </div>
       </section>
 
