@@ -443,18 +443,30 @@ def llm_judge(
     if text is None:
         return None, "parse"
 
-    # Pull the first JSON object out of the model's response
-    m = re.search(r"\{[^{}]*\"score\"[^{}]*\}", text, re.DOTALL)
-    if not m:
+    answer = _judge_answer(text)
+    if answer is None:
         return None, "missing_score"
-    try:
-        obj = json.loads(m.group(0))
-        score = obj.get("score")
-    except (json.JSONDecodeError, ValueError, TypeError):
-        return None, "missing_score"
+    score = answer["score"]
     if type(score) not in (int, float) or not 0 <= score <= 1 or not math.isfinite(score):
         return None, "invalid_score"
     return float(score), "ok"
+
+
+def _judge_answer(text: str) -> dict | None:
+    """The first JSON object in the judge's reply that has a ``score``.
+
+    The JSON decoder finds where the object ends. The reasoning is about a
+    patch, so it can quote code, and a brace in it is not the object's own.
+    """
+    decoder = json.JSONDecoder()
+    for brace in re.finditer(r"\{", text):
+        try:
+            answer, _ = decoder.raw_decode(text, brace.start())
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(answer, dict) and "score" in answer:
+            return answer
+    return None
 
 
 def _judge_text(payload: object, *, openai_compatible: bool) -> str | None:
