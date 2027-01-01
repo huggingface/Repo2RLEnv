@@ -345,6 +345,55 @@ def test_llm_judge_happy_path() -> None:
     assert status == "ok"
 
 
+def _judge_prompt(oracle: str, predicted: str) -> tuple[str, str]:
+    """The oracle and predicted diffs as the judge receives them."""
+    body = b'{"content": [{"type": "text", "text": "{\\"score\\": 1}"}]}'
+    with mock.patch("urllib.request.urlopen") as m:
+        m.return_value.__enter__.return_value.read.return_value = body
+        llm_judge(instruction="i", oracle=oracle, predicted=predicted, api_key="k")
+    prompt = json.loads(m.call_args.args[0].data)["messages"][0]["content"]
+    shown_oracle, shown_predicted = prompt.split("Predicted:\n", 1)
+    return shown_oracle, shown_predicted
+
+
+def _file_diff(path: str, line: str, count: int = 1) -> str:
+    return (
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+        f"@@ -1,0 +1,{count} @@\n" + f"+{line}\n" * count
+    )
+
+
+@pytest.mark.parametrize(
+    "support",
+    [
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md",
+        "docs/guide.rst",
+        "package-lock.json",
+        "pkg/client_test.go",
+        "packages/core/src/fix.test.ts",
+        "python/tests/test_fix.py",
+    ],
+)
+def test_llm_judge_sees_the_fix_after_a_long_support_file(support: str) -> None:
+    """Git puts these before the source; the cut used to leave the judge only them."""
+    diff = _file_diff(support, "support", 1000) + _file_diff("src/zlib/core.py", "the_fix()")
+    for shown in _judge_prompt(diff, diff):
+        assert "+the_fix()" in shown
+        assert f"+++ b/{support}" in shown  # the rest of the budget still goes to it
+        assert shown.count("+support") < 500
+
+
+def test_llm_judge_keeps_file_order_within_the_limit() -> None:
+    diff = _file_diff("CHANGELOG.md", "note", 10) + _file_diff("src/core.py", "the_fix()")
+    assert all(diff in shown for shown in _judge_prompt(diff, diff))
+
+
+def test_llm_judge_long_diff_without_support_files_is_only_cut() -> None:
+    diff = _file_diff("src/a.py", "a", 500) + _file_diff("src/b.py", "b", 5000)
+    assert all(diff[:4000] in s and diff[:4001] not in s for s in _judge_prompt(diff, diff))
+
+
 def test_llm_judge_network_error_returns_none() -> None:
     import urllib.error
 
