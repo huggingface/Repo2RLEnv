@@ -61,6 +61,90 @@ def test_gitlab_url_without_a_group_is_rejected():
 
 
 @pytest.mark.parametrize(
+    ("url", "expected_url", "expected_kind", "expected_owner_name"),
+    [
+        (
+            "git@github.com:pallets/click.git",
+            "git@github.com:pallets/click",
+            SourceKind.GITHUB,
+            ("pallets", "click"),
+        ),
+        (
+            "ssh://git@github.com/pallets/click.git",
+            "ssh://git@github.com/pallets/click",
+            SourceKind.GITHUB,
+            ("pallets", "click"),
+        ),
+        (
+            "ssh://git@github.com:2222/pallets/click.git",
+            "ssh://git@github.com:2222/pallets/click",
+            SourceKind.GITHUB,
+            ("pallets", "click"),
+        ),
+        (
+            "ssh://git@gitlab.com/acme/team/repo.git",
+            "ssh://git@gitlab.com/acme/team/repo",
+            SourceKind.GITLAB,
+            ("acme/team", "repo"),
+        ),
+        (
+            "SSH://git@gitlab.com:2222/acme/team/repo.git",
+            "ssh://git@gitlab.com:2222/acme/team/repo",
+            SourceKind.GITLAB,
+            ("acme/team", "repo"),
+        ),
+        (
+            "HTTPS://github.com/pallets/click.git",
+            "https://github.com/pallets/click",
+            SourceKind.GITHUB,
+            ("pallets", "click"),
+        ),
+        (
+            "git://github.com/pallets/click.git",
+            "git://github.com/pallets/click",
+            SourceKind.GITHUB,
+            ("pallets", "click"),
+        ),
+        (
+            "git://gitlab.com/acme/team/repo.git",
+            "git://gitlab.com/acme/team/repo",
+            SourceKind.GITLAB,
+            ("acme/team", "repo"),
+        ),
+    ],
+)
+def test_ssh_and_git_scheme_urls_are_preserved(
+    url, expected_url, expected_kind, expected_owner_name
+):
+    spec = RepoSpec(url=url)
+    assert spec.url == expected_url
+    assert spec.source_kind == expected_kind
+    assert spec.owner_name == expected_owner_name
+
+
+@pytest.mark.parametrize("prefix", ["FILE://", "file://localhost", "FILE://LOCALHOST"])
+def test_case_insensitive_and_localhost_file_urls_are_local(tmp_path, prefix):
+    uri_path = tmp_path.as_uri().removeprefix("file://")
+    spec = RepoSpec(url=f"{prefix}{uri_path}")
+    assert spec.url == f"file://{tmp_path.resolve()}"
+    assert spec.source_kind == SourceKind.LOCAL
+    assert spec.owner_name == ("local", tmp_path.name)
+
+
+def test_file_url_path_handles_uppercase_and_localhost():
+    assert _file_url_path("FILE:///C:/repos/demo", windows=True) == "C:/repos/demo"
+    assert _file_url_path("file://localhost/C:/repos/demo", windows=True) == "C:/repos/demo"
+    assert _file_url_path("FILE://LOCALHOST/C:/repos/demo", windows=True) == "C:/repos/demo"
+    assert _file_url_path("file://localhost/tmp/demo", windows=False) == "/tmp/demo"
+    assert _file_url_path("FILE://LOCALHOST/tmp/demo", windows=False) == "/tmp/demo"
+
+
+def test_ssh_github_url_without_repo_is_rejected():
+    with pytest.raises(ValueError, match="cannot parse owner/name"):
+        _ = RepoSpec(url="ssh://git@github.com/onlyone").owner_name
+
+
+@pytest.mark.parametrize(
     ("owner", "expected"),
     [("acme", "acme__repo"), ("acme/team", "acme__team__repo")],
 )
