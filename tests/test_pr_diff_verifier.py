@@ -378,6 +378,43 @@ def test_llm_judge_rejects_invalid_score(value) -> None:
     assert status == "invalid_score"
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"score": 0.9, "reasoning": "Returns {} instead of None for an empty config."},
+        {"reasoning": "The f-string now uses {user.name}.", "score": 0.9},
+        {"score": 0.9, "reasoning": "Adds the missing } to the template."},
+        {"score": 0.9, "reasoning": "ok", "checks": {"region": True}},
+    ],
+)
+@pytest.mark.parametrize("layout", ["{}", "```json\n{}\n```", "Replaces {{x}} in `f`. {}"])
+def test_llm_judge_reads_a_score_next_to_braces(answer, layout) -> None:
+    """The judge comments on code, so its reasoning can hold braces of its own."""
+    text = layout.format(json.dumps(answer))
+    fake_response = json.dumps({"content": [{"type": "text", "text": text}]}).encode()
+    with mock.patch("urllib.request.urlopen") as m:
+        m.return_value.__enter__.return_value.read.return_value = fake_response
+        score, status = llm_judge(instruction="i", oracle="o", predicted="p", api_key="sk-test")
+    assert (score, status) == (0.9, "ok")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"score": 0.9, "reasoning": "cut off {',
+        '{"verdict": "good", "details": {"region": 1}}',
+        '"score" {0.9}',
+        "{" * 5_000,
+    ],
+)
+def test_llm_judge_without_a_readable_score_is_missing_score(text) -> None:
+    fake_response = json.dumps({"content": [{"type": "text", "text": text}]}).encode()
+    with mock.patch("urllib.request.urlopen") as m:
+        m.return_value.__enter__.return_value.read.return_value = fake_response
+        score, status = llm_judge(instruction="i", oracle="o", predicted="p", api_key="sk-test")
+    assert (score, status) == (None, "missing_score")
+
+
 # ---------------------------------------------------------------------------
 # llm_judge — routing: Anthropic by default, OpenAI-compatible via endpoint
 # ---------------------------------------------------------------------------
