@@ -44,6 +44,9 @@ def _is_local_path(v: str, *, windows: bool) -> bool:
     return windows and (bool(PureWindowsPath(v).drive) or "\\" in v)
 
 
+_REMOTE_SCHEMES = ("http://", "https://", "ssh://", "git://")
+
+
 def _file_url_path(url: str, *, windows: bool) -> str:
     """The path in a file:// URL.
 
@@ -51,6 +54,8 @@ def _file_url_path(url: str, *, windows: bool) -> str:
     `C:/x`; read naively it is the root-relative `/C:/x`.
     """
     path = url[len("file://") :]
+    if path.lower().startswith("localhost/"):
+        path = path[len("localhost") :]
     if windows and path.startswith("/") and PureWindowsPath(path[1:]).drive:
         path = path[1:]
     return path
@@ -78,7 +83,7 @@ class RepoSpec(BaseModel):
         v = v.strip()
         windows = os.name == "nt"
         # Local checkout — canonicalize to an absolute file:// URL.
-        if v.startswith("file://"):
+        if v.lower().startswith("file://"):
             return "file://" + str(Path(_file_url_path(v, windows=windows)).expanduser().resolve())
         if _is_local_path(v, windows=windows):
             return "file://" + str(Path(v).expanduser().resolve())
@@ -88,8 +93,14 @@ class RepoSpec(BaseModel):
             raise ValueError(
                 f"repo url must be 'owner/name', a full git URL, or a local path, got {v!r}"
             )
-        if not v.startswith(("http://", "https://", "git@")):
-            v = f"https://github.com/{v}"
+        lower = v.lower()
+        for scheme in _REMOTE_SCHEMES:
+            if lower.startswith(scheme):
+                v = scheme + v[len(scheme) :]
+                break
+        else:
+            if not v.startswith("git@"):
+                v = f"https://github.com/{v}"
         return v.rstrip("/").removesuffix(".git")
 
     @property
@@ -110,17 +121,15 @@ class RepoSpec(BaseModel):
         u = self.url
         if u.startswith("file://"):
             return "local", Path(u[len("file://") :]).name
+        path = urlparse(u).path if "://" in u else u.partition(":")[2]
+        parts = [part for part in path.strip("/").split("/") if part]
         if self.source_kind == SourceKind.GITLAB:
-            path = urlparse(u).path if "://" in u else u.partition(":")[2]
-            owner, _, name = path.strip("/").rpartition("/")
-            if not owner:
+            if len(parts) < 2:
                 raise ValueError(f"cannot parse owner/name from {self.url!r}")
-            return owner, name
-        path = u.replace("https://github.com/", "").replace("git@github.com:", "")
-        parts = path.rstrip("/").split("/")
-        if len(parts) < 2:
+            return "/".join(parts[:-1]), parts[-1]
+        if len(parts) != 2:
             raise ValueError(f"cannot parse owner/name from {self.url!r}")
-        return parts[-2], parts[-1]
+        return parts[0], parts[1]
 
 
 class RepositorySource(BaseModel):
