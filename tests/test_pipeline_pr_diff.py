@@ -406,15 +406,19 @@ def test_verify_time_assets_grade_edits_and_remove_forged_rewards(tmp_path: Path
     assert result.returncode == 0, result.stdout + result.stderr
     # Harbor reads reward.json before reward.txt; a forged JSON must not survive.
     assert not (rewards / "reward.json").exists()
-    # Ungraded: no reward file either, so Harbor reports VERIFIER_FAILED.
-    assert not (rewards / "reward.txt").exists()
     details = json.loads((rewards / "reward-details.json").read_text(encoding="utf-8"))
-    assert details["evaluation_status"] == "ungraded"
-    assert details["eval_trustworthy"] is False
-    assert details["judge_status"] == "no_api_key"
     if apply_oracle:
+        # Ungraded: no reward file either, so Harbor reports VERIFIER_FAILED.
+        assert not (rewards / "reward.txt").exists()
+        assert details["evaluation_status"] == "ungraded"
+        assert details["eval_trustworthy"] is False
+        assert details["judge_status"] == "no_api_key"
         assert details["diagnostic_similarity"] == 1.0
         assert (rewards / "predicted.patch").read_text() == oracle
+    else:
+        assert (rewards / "reward.txt").read_text() == "0.000000\n"
+        assert details["evaluation_status"] == "graded"
+        assert details["judge_status"] == "empty_predicted"
 
 
 def test_eval_script_exits_zero() -> None:

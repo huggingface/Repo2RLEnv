@@ -376,12 +376,12 @@ def llm_judge(
     bearer token, at temperature 0, and ``model`` must be given explicitly;
     otherwise it goes to Anthropic's Messages API unchanged.
     """
+    if not predicted.strip():
+        return 0.0, "empty_predicted"
     if not api_key:
         return None, "no_api_key"
     if endpoint and not model:
         return None, "no_judge_model"
-    if not predicted.strip():
-        return 0.0, "empty_predicted"
 
     # Truncate hard so we don't blow up the prompt for big diffs
     prompt = _JUDGE_PROMPT.format(

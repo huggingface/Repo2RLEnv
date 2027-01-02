@@ -107,7 +107,7 @@ uv tool install --upgrade 'repo2rlenv[harbor]'
 
 Set `ANTHROPIC_API_KEY` in your shell, then run the reference (`oracle`) and the
 untouched baseline (`nop`). The oracle uses a paid judge call. An empty patch
-skips the call but still requires a configured judge.
+skips the call and scores 0 even without a judge key.
 
 ```bash
 harbor run -p ./tasks -a oracle --env docker \
@@ -118,8 +118,8 @@ harbor run -p ./tasks -a nop --env docker \
 
 The reference should receive a high score and the baseline should score zero.
 Unlike binary test tasks, the PR-diff reference score includes a model judgment.
-If the judge is unavailable, the trial is **ungraded** and has no reward file;
-Harbor reports `VERIFIER_FAILED`. Diagnose that separately from a scored failure.
+If the judge is unavailable, the reference trial is **ungraded** and has no reward
+file; Harbor reports `VERIFIER_FAILED`. Diagnose that separately from a scored failure.
 
 Now try a solver:
 
