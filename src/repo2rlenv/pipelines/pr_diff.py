@@ -245,10 +245,12 @@ def build_pr_diff_environment_dockerfile(*, repo_url: str, base_commit: str) -> 
         # Per-repo / per-commit / per-task layers below — cache-miss is OK.
         # Use the token-authed URL when the source host's build arg is set,
         # then reset the remote to the clean URL so no credential persists.
+        # No checkout here: `reset` below would keep files that the default
+        # branch's .gitattributes wrote with other line endings than the base's.
         f'RUN if [ -n "${token_arg}" ]; then \\\n'
-        f"        git clone --filter=blob:none {authed_url} /workspace; \\\n"
+        f"        git clone --no-checkout --filter=blob:none {authed_url} /workspace; \\\n"
         f"    else \\\n"
-        f"        git clone --filter=blob:none {repo_url} /workspace; \\\n"
+        f"        git clone --no-checkout --filter=blob:none {repo_url} /workspace; \\\n"
         f"    fi \\\n"
         f" && git -C /workspace remote set-url origin {repo_url}\n"
         "WORKDIR /workspace\n"
