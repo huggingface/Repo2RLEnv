@@ -143,6 +143,31 @@ Keep a copy first, inspect the report and rerun the controls. Migration is a loc
 artifact repair, not dataset publication or a quality acceptance check. See
 [older datasets](../pipelines/releases.md#using-older-datasets).
 
+`pr_runtime`, `commit_runtime` and `cve_patches` tasks that still grade inside the
+agent's container need new images and validation, so they are regenerated into a
+separate directory. The default is again a dry-run report:
+
+```bash
+repo2rlenv migrate runtime ./published
+repo2rlenv migrate runtime ./published --out ./regenerated \
+  --source OWNER/DATASET@FULL_COMMIT_SHA
+```
+
+The second command needs Docker and `repo2rlenv[harbor,mutants]`. For each task it
+rebuilds the recorded environment, validates the oracle again and runs reference,
+empty and config-tampering submissions through Harbor. Nothing is uploaded. A bundle
+with group-writable files is refused, so run `chmod -R go-w` on the download if needed.
+
+| Under `--out` | Contents |
+|---|---|
+| `tasks/` | Tasks that passed every control. No published test was lost, except pass-to-pass tests found flaky |
+| `candidates/` | Tasks emitted but stopped by a control |
+| `evidence/` | One JSON record per task tried: source, oracle changes, control rewards or the reason it stopped |
+| `jobs/` | Validation logs and Harbor trials |
+
+Run it again to continue: tasks already in `tasks/` are kept. Each one records its
+source revision in `regenerated_from`. Scores from that revision do not apply to it.
+
 ## push
 
 Upload a local dataset directory to a Hugging Face dataset repository.

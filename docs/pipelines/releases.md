@@ -79,8 +79,9 @@ checks. Updating Repo2RLEnv does not change those artifacts.
 
 - Older PR-diff tasks need the oracle-isolation migration and fresh controls
   before republishing; tracked in [#155](https://github.com/huggingface/Repo2RLEnv/issues/155).
-- Older native runtime datasets need regeneration or verifier repair and fresh
-  validation for reward-forgery fixes; tracked in [#211](https://github.com/huggingface/Repo2RLEnv/issues/211).
+- Older native runtime datasets need regeneration and fresh validation for
+  reward-forgery fixes; tracked in [#211](https://github.com/huggingface/Repo2RLEnv/issues/211).
+  [`migrate runtime`](../reference/cli.mdx#migrate) does both on a local copy.
 - New Go and Rust runtime tasks block the standard package registries
   ([#257](https://github.com/huggingface/Repo2RLEnv/pull/257)). Older images
   and task configurations still need their network controls checked.

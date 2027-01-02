@@ -11,9 +11,11 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -613,6 +615,50 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
     console.kv(counts, title="pr_diff migration" if apply else "pr_diff migration (dry run)")
     return 0 if not errors else 1
+
+
+def cmd_migrate_runtime(args: argparse.Namespace) -> int:
+    from rich.markup import escape
+
+    from repo2rlenv.pipelines._runtime_migration import migrate_runtime_task
+
+    dataset_dir = Path(args.path).expanduser().resolve()
+    out_dir = Path(args.out).expanduser().resolve() if args.out else None
+    task_dirs = sorted({tf.parent for tf in dataset_dir.rglob("task.toml")})
+    if not task_dirs:
+        console.error(f"no task.toml files found under {dataset_dir}")
+        return 1
+    if out_dir is not None:
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", args.source or ""):
+            console.error("--out needs --source OWNER/DATASET@COMMIT, the full published revision")
+            return 1
+        if out_dir.is_relative_to(dataset_dir) or dataset_dir.is_relative_to(out_dir):
+            console.error("--out must be outside the published dataset")
+            return 1
+        if importlib.util.find_spec("harbor") is None:
+            console.error("the controls run through Harbor: install repo2rlenv[harbor]")
+            return 1
+        from repo2rlenv.bootstrap.docker import is_docker_available
+
+        if not is_docker_available():
+            console.error("Docker daemon is not running (or `docker` is not on PATH)")
+            return 1
+
+    counts: dict[str, int] = {}
+    label = "Regenerating" if out_dir else "Auditing (dry run, pass --out to regenerate)"
+    with console.section(f"{label} runtime tasks under {dataset_dir}"):
+        for task_dir in task_dirs:
+            result = migrate_runtime_task(
+                task_dir, out_dir, source=args.source or "", timeout=args.timeout
+            )
+            action = result["action"]
+            counts[action] = counts.get(action, 0) + 1
+            if action in ("error", "rejected"):
+                console.error(escape(f"{result['task']}: {action}: {result['detail']}"))
+            elif action != "skipped":
+                console.success(f"{result['task']}: {action}")
+    console.kv(counts, title="runtime migration" if out_dir else "runtime migration (dry run)")
+    return 1 if counts.get("error") or counts.get("rejected") else 0
 
 
 class _Backend:
@@ -1318,6 +1364,26 @@ def _dispatch(argv: list[str]) -> int:
         "--apply", action="store_true", help="write the fix (default: dry-run report only)"
     )
     mg_pr_diff.set_defaults(func=cmd_migrate)
+    mg_runtime = mg_sub.add_parser(
+        "runtime",
+        help=(
+            "regenerate pr_runtime, commit_runtime and cve_patches tasks that grade in the "
+            "agent's container (#211), and run their controls locally"
+        ),
+    )
+    mg_runtime.add_argument("path", help="dataset or task directory; never modified")
+    mg_runtime.add_argument(
+        "--out", help="directory for regenerated tasks and evidence (default: dry-run report only)"
+    )
+    mg_runtime.add_argument(
+        "--source",
+        metavar="OWNER/DATASET@COMMIT",
+        help="published revision the tasks come from, recorded in each task (required with --out)",
+    )
+    mg_runtime.add_argument(
+        "--timeout", type=int, default=600, help="seconds per validation stage (default: 600)"
+    )
+    mg_runtime.set_defaults(func=cmd_migrate_runtime)
 
     # push
     p = sub.add_parser("push", help="Push a local dataset directory to HF Hub")

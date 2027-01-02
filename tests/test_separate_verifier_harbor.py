@@ -108,3 +108,25 @@ async def test_harbor_separate_grading(harbor_task_template: Path, tmp_path: Pat
 
         details = json.loads((trial.paths.verifier_dir / "reward-details.json").read_text())
         assert details["tamper_check"] == "tripped"
+
+
+def test_config_tampering_control_runs_against_a_real_verifier(
+    harbor_task_template: Path, tmp_path: Path
+):
+    pytest.importorskip("harbor")
+    if os.environ.get("R2E_HARBOR_PROVIDER", "docker") != "docker":
+        pytest.skip("run_controls uses local Docker")
+    from repo2rlenv.pipelines._runtime_migration import run_controls
+
+    task = tmp_path / "task"
+    shutil.copytree(harbor_task_template, task)
+    (task / "solution" / "solve.sh").write_text(
+        f"#!/bin/bash\nset -eu\ncat > /workspace/pkg/clamp.py <<'R2E_FIX'\n{FIXED}\nR2E_FIX\n"
+    )
+    report = run_controls(task, tmp_path / "jobs")
+    assert report["failed"] == 0, report
+    assert report["tasks"][0]["controls"] == ["oracle", "nop", "config-tampering"]
+    assert report["rewards"]["config-tampering"] == {"reward": 0.0}
+    assert list(tmp_path.glob("jobs/config-tampering/*/agent/tamper.txt"))
+    # The trial name is the Compose project, so parallel migrations must not share it.
+    assert not (tmp_path / "jobs/oracle/oracle").exists()

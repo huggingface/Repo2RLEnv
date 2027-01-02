@@ -139,6 +139,7 @@ src/repo2rlenv/
 │   ├── code_instruct.py · equivalence_tests.py · cve_patches.py
 │   ├── trajectory/             # trajectory_to_env: ATIF replay, task families, Docker trials
 │   ├── pr_runtime_validate.py  # shared PR validation harness (pr_runtime, cve_patches)
+│   ├── _runtime_migration.py   # `migrate runtime`: old in-place bundles → separate verifier + controls
 │   ├── _env_guard.py           # anti-contamination: git-history scrub + egress guard (EVERY task)
 │   ├── _eval_script.py         # single-file test.sh + validation runs + diff helpers (make_unified_diff)
 │   ├── _grader_launcher.py     # runs a task's tests as an unprivileged user, then stops all it started
