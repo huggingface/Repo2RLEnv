@@ -326,6 +326,28 @@ def test_llm_judge_empty_predicted_returns_zero() -> None:
     assert status == "empty_predicted"
 
 
+@pytest.mark.parametrize("predicted", ["", " \n"])
+@pytest.mark.parametrize(
+    "judge",
+    [
+        {"api_key": ""},
+        {"api_key": "EMPTY", "model": "", "endpoint": "http://localhost:8000/v1"},
+    ],
+    ids=["no_api_key", "no_judge_model"],
+)
+def test_llm_judge_empty_predicted_needs_no_judge_config(judge, predicted) -> None:
+    """An empty patch scores 0 even when the judge is not configured.
+
+    Calls the judge with an empty or whitespace-only patch and no key or no model.
+    The score must be 0.0 with ``empty_predicted``, and no request may be sent.
+    """
+    with mock.patch("urllib.request.urlopen") as urlopen:
+        score, status = llm_judge(instruction="i", oracle="o", predicted=predicted, **judge)
+    assert score == 0.0
+    assert status == "empty_predicted"
+    urlopen.assert_not_called()
+
+
 def test_llm_judge_happy_path() -> None:
     """Mock the API to return a well-formed score."""
     fake_response = (
@@ -794,6 +816,21 @@ def test_main_removes_stale_reward_files_before_an_ungraded_result(tmp_path, mon
     assert result["evaluation_status"] == "ungraded"
     assert not (tmp_path / "out/reward.txt").exists()
     assert not (tmp_path / "out/reward.json").exists()
+
+
+def test_empty_patch_without_judge_key_is_a_graded_zero(tmp_path, monkeypatch):
+    """An empty patch gets a graded 0 and a reward file without a judge key.
+
+    Runs the whole verifier on an empty patch with no judge settings in the environment.
+    ``reward.txt`` must hold 0, so Harbor records a reward instead of a verifier failure.
+    """
+    for name in ("ANTHROPIC_API_KEY", "R2E_JUDGE_ENDPOINT", "R2E_JUDGE_MODEL", "R2E_W_JUDGE"):
+        monkeypatch.delenv(name, raising=False)
+    result = _run_main(tmp_path, _SMALL, "")
+    assert result["final_reward"] == 0
+    assert result["evaluation_status"] == "graded"
+    assert result["judge_status"] == "empty_predicted"
+    assert (tmp_path / "out/reward.txt").read_text() == "0.000000\n"
 
 
 def test_oversized_predicted_patch_is_a_graded_zero(tmp_path, monkeypatch):

@@ -60,8 +60,9 @@ Check `reward-details.json` before scoring agents.
 | `oracle` applies the reference patch | `judge_status = "ok"` and a high reward. An exact match with a judge score of 0.8 earns 0.9. |
 | `nop` leaves the repository unchanged | `judge_status = "empty_predicted"` and reward 0. The verifier skips the model call. |
 
-If the judge is disabled or missing its key, both controls are **ungraded**.
-Even an exact match with `diagnostic_similarity = 1` gets no reward file.
+Without a judge key, `nop` still earns 0 but `oracle` is **ungraded**. If the
+judge is disabled, both controls are **ungraded**. Even an exact match with
+`diagnostic_similarity = 1` gets no reward file.
 
 For a real agent, pass its credentials separately with `--ae`.
 
@@ -190,10 +191,11 @@ combines them as a weighted average:
 
 The result is clipped to [0, 1]. If `size_sanity` is below 0.10, the reward is
 capped at 0.40, so a lenient judge can't inflate a patch that is wildly the wrong
-size. With a judge configured and enabled, an empty patch scores 0.
+size. Unless the judge is disabled, an empty patch scores 0, even without a
+judge key.
 
-When the judge is unavailable (no key or model configured, or a network or API
-error) or disabled, the verifier writes `evaluation_status = "ungraded"`,
+When the judge is disabled, or is unavailable for a non-empty patch (no key or
+model configured, or a network or API error), the verifier writes `evaluation_status = "ungraded"`,
 `eval_trustworthy = false` and `final_reward = null` to `reward-details.json`
 and writes **no reward file**. Harbor raises `RewardFileNotFoundError`, classes the trial as `VERIFIER_FAILED` with `reward_valid = false` and does not retry it; the trial's `result.json` shows `verifier_result: null` and the exception under `exception_info` (the failure cause and `reward_valid` are computed from it, not stored). RL consumers drop the rollout
 rather than training on a 0, while Harbor's job mean and pass@k count it as 0.
