@@ -409,6 +409,77 @@ def test_reference_patch_that_needs_a_new_module(repo, candidates):
     check("B", fine)
 
 
+def _module(folder, version, *, go="1.21", tag="//go:build tools\n\n"):
+    """A nested module that imports DEP. The image for A has only v1.0.0 of it."""
+    return {
+        f"{folder}/go.mod": f"module example.com/app/{folder}\n\ngo {go}\n\nrequire {DEP} {version}\n",
+        f"{folder}/tools.go": f'{tag}package tools\n\nimport _ "{DEP}"\n',
+    }
+
+
+OTHER = {"tools/cmd/other.go": 'package cmd\n\nimport _ "example.com/other"\n'}
+TAGGED = {"tools/other.go": '//go:build tools\n\npackage tools\n\nimport _ "example.com/other"\n'}
+PLAIN = {"tools/plain.go": "package tools\n"}
+
+
+@pytest.mark.parametrize(
+    ("at_base", "patch", "refused"),
+    [
+        ({}, _module("tools", "v1.0.0"), None),
+        ({}, _module("tools", "v1.1.0"), DEP),
+        ({}, _module("tools", "v1.1.0", tag=""), DEP),
+        ({}, _module("tools", "v1.1.0", go="1.16"), DEP),
+        ({}, _module("a/b", "v1.1.0"), DEP),
+        # The default install step fetches only the root's modules, so this one never loads.
+        (_module("tools", "v1.1.0"), PLAIN, None),
+        (_module("tools", "v1.1.0"), OTHER, "example.com/other"),
+        # Go stops at the first problem in an older module, here another one after the patch.
+        (
+            _module("tools", "v1.1.0  // no go.sum", go="1.16"),
+            {"tools/go.sum": f"{DEP} v1.1.0/go.mod h1:{'A' * 43}=\n"},
+            None,
+        ),
+        ({"go.work": "go 1.21\n\nuse .\n"}, _module("tools", "v1.1.0"), DEP),
+        # Inside a workspace, a module can use its siblings without a version of them.
+        (
+            {"go.work": "go 1.21\n\nuse (\n\t.\n\t./tools\n)\n"} | _module("tools", "v1.0.0"),
+            {"tools/app.go": 'package tools\n\nimport _ "example.com/app"\n'},
+            None,
+        ),
+        ({}, _module("testdata/broken", "v1.1.0"), None),
+        # Without a module of its own, a folder belongs to the root.
+        ({}, TAGGED, None),
+    ],
+)
+def test_reference_patch_that_changes_a_nested_module(candidates, go_sums, at_base, patch, refused):
+    def with_sums(files):
+        sums = {
+            path.replace("go.mod", "go.sum"): go_sums["v1.1.0" if "v1.1.0" in text else "v1.0.0"]
+            for path, text in files.items()
+            if path.endswith("go.mod") and "no go.sum" not in text
+        }
+        return files | sums
+
+    diff = "".join(
+        f"diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n"
+        f"@@ -0,0 +1,{text.count(chr(10))} @@\n"
+        + "".join(f"+{line}\n" for line in text.splitlines())
+        for path, text in with_sums(patch).items()
+    )
+    with env.start_offline(candidates["A"].image_id) as sandbox:
+        for path, text in with_sums(at_base).items():
+            blob = base64.b64encode(text.encode()).decode()
+            made = f"mkdir -p $(dirname {path}) && echo {blob} | base64 -d > {path}"
+            assert sandbox.exec(made).ok
+        if refused is None:
+            env.check_reference_patch(sandbox, diff)
+            return
+        with pytest.raises(env.CandidateError) as failed:
+            env.check_reference_patch(sandbox, diff)
+    assert failed.value.code == "env_gold_needs_dependency"
+    assert refused in str(failed.value)
+
+
 def test_interrupted_build_leaves_no_image(build):
     slow = env.EnvironmentRecipe(system_cmds=RECIPE.system_cmds, install_cmds=("sleep 60",))
     images = _all_images()

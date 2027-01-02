@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import tempfile
 import uuid
@@ -37,6 +38,7 @@ from repo2rlenv.log_parsers import TestStatus, parse_logs
 from repo2rlenv.pipelines.pr_runtime import (
     _GIT_CLEAN_EXCLUDES,
     _child_path,
+    _files_in_patch,
     ensure_system_python,
     normalize_test_cmds_for_runtime,
 )
@@ -66,6 +68,16 @@ _LIMITED = 'timeout -k 10 "$1" bash -o pipefail -c "$2"; exit $?'
 # Go reports a package it couldn't compile or load in text or in an output event.
 _NOT_BUILT_RE = re.compile(r"^FAIL\t(\S+) \[(?:build|setup) failed\]$")
 _LIST_PACKAGES = "go list -deps -test ./... >/dev/null"
+# One line for each package that can't be loaded, in the module at "$1". A module that
+# `go.work` leaves out can only be listed without it. Tools are often imported only
+# under a `tools` tag, or named by a `tool` line (Go 1.24).
+_LIST_UNLOADABLE = r"""
+cd "$1" 2>/dev/null && [ -f go.mod ] || exit 0
+go list -m -f '{{.Dir}}' 2>/dev/null | grep -qxF "$PWD" || export GOWORK=off
+go list -e -deps -test -tags tools \
+  -f '{{with .Error}}{{printf "%s\t%q" $.ImportPath .Err}}{{end}}' \
+  ./... $(grep -qE '^tool[[:space:](]' go.mod && echo tool)
+"""
 # An interface may exist without a route (a kernel's default tunnels), so the
 # routes decide. Loopback is the only one allowed.
 _ANY_ROUTE = (
@@ -429,8 +441,22 @@ def replay(sandbox: DockerSandbox, test_cmds: Sequence[str], *, timeout: int = 6
     raise CandidateError(code, f"{detail}\n{result.truncated(1500)}", run)
 
 
+def _missing_packages(sandbox: DockerSandbox, module: str) -> tuple[bool, dict[str, str]]:
+    """Whether Go could load the nested `module`, and what it lacks, by package."""
+    listed = sandbox.exec(_go(f"set -- {shlex.quote(module)}\n{_LIST_UNLOADABLE}"), timeout=300)
+    # Without a package, Go stopped at the first module it lacks.
+    lines = (listed.stdout if listed.ok else listed.stderr).splitlines()
+    return listed.ok, {
+        line.partition("\t")[0]: line for line in lines if _MISSING_MODULE_RE.search(line)
+    }
+
+
 def check_reference_patch(sandbox: DockerSandbox, patch: str) -> None:
     """Raise if the reference patch needs a module the base commit doesn't have.
+
+    `./...` stops at a nested module, so each one the patch touches is listed on its
+    own. The install step may not have fetched its modules, so only what the patch
+    adds to the missing ones counts. One that Go can't load at the base isn't judged.
 
     The sandbox is changed: use one for this check alone. The error quotes Go's
     output, which can name what the fix depends on, so keep it out of the task.
@@ -438,6 +464,10 @@ def check_reference_patch(sandbox: DockerSandbox, patch: str) -> None:
     base = sandbox.exec(_go(_LIST_PACKAGES), timeout=300)
     if not base.ok:
         raise CandidateError("env_packages_failed", base.truncated(1500))
+    # Modules under `testdata` are fixtures, and can be broken on purpose.
+    folders = {str(p) for file in _files_in_patch(patch) for p in PurePosixPath(file).parents}
+    nested = sorted(f for f in folders - {"."} if "testdata" not in PurePosixPath(f).parts)
+    before = {module: _missing_packages(sandbox, module) for module in nested}
     with tempfile.TemporaryDirectory(prefix="r2e-patch-") as directory:
         file = Path(directory) / "reference.diff"
         file.write_bytes(patch.encode("utf-8"))
@@ -452,3 +482,9 @@ def check_reference_patch(sandbox: DockerSandbox, patch: str) -> None:
         raise CandidateError(
             "env_gold_needs_dependency" if missing else "env_gold_unrunnable", output
         )
+    for module, (loaded, known) in before.items():
+        added = _missing_packages(sandbox, module)[1]
+        new = [line for package, line in added.items() if package not in known]
+        if loaded and new:
+            detail = "\n".join(new)[:1500]
+            raise CandidateError("env_gold_needs_dependency", f"in {module}:\n{detail}")
